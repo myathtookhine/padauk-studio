@@ -1,15 +1,16 @@
 <script lang="ts">
 	import BrandLogo from '$components/BrandLogo.svelte';
 	import { i18n } from '$lib/i18n/index.svelte';
+	import { studioConfig } from '$lib/config/studio.config';
 </script>
 
 <svelte:head>
-	<title>About — Padauk Studio</title>
+	<title>About — {studioConfig.name}</title>
 </svelte:head>
 
 <article class="about">
 	<header class="about__header">
-		<a href="/" aria-label="Padauk Studio Home">
+		<a href="/" aria-label="{studioConfig.name} Home">
 			<BrandLogo variant="white" size="lg" />
 		</a>
 		<h1 class="about__title">{i18n.t.about.title}</h1>

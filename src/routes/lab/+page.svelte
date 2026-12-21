@@ -5,6 +5,7 @@
 	import EmptyState from '$components/ui/EmptyState.svelte';
 	import Button from '$components/ui/Button.svelte';
 	import { i18n } from '$lib/i18n/index.svelte';
+	import { studioConfig } from '$lib/config/studio.config';
 	import type { LabItem } from '$types/studio';
 
 	// Will be hydrated from Supabase in Phase 2
@@ -12,12 +13,12 @@
 </script>
 
 <svelte:head>
-	<title>Lab — Padauk Studio</title>
+	<title>Lab — {studioConfig.name}</title>
 </svelte:head>
 
 <div class="page">
 	<header class="page__header">
-		<a href="/" aria-label="Padauk Studio Home">
+		<a href="/" aria-label="{studioConfig.name} Home">
 			<BrandLogo variant="white" size="sm" />
 		</a>
 		<h1 class="page__title">{i18n.t.lab.title}</h1>

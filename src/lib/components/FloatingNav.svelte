@@ -5,6 +5,7 @@
 	import Info from 'phosphor-svelte/lib/Info';
 	import Translate from 'phosphor-svelte/lib/Translate';
 	import { i18n } from '$lib/i18n/index.svelte';
+	import { studioConfig } from '$lib/config/studio.config';
 
 	const pathname = $derived(page.url.pathname);
 
@@ -15,12 +16,16 @@
 			icon: House,
 			match: (p: string) => p === '/' || p.startsWith('/artworks')
 		},
-		{
-			href: '/lab',
-			label: i18n.t.nav.lab,
-			icon: Flask,
-			match: (p: string) => p.startsWith('/lab')
-		},
+		...(studioConfig.features.lab
+			? [
+					{
+						href: '/lab',
+						label: i18n.t.nav.lab,
+						icon: Flask,
+						match: (p: string) => p.startsWith('/lab')
+					}
+				]
+			: []),
 		{
 			href: '/about',
 			label: i18n.t.nav.about,
@@ -47,16 +52,18 @@
 		{/each}
 	</div>
 
-	<button
-		type="button"
-		class="lang-btn"
-		aria-label="Toggle language"
-		title={i18n.locale === 'en' ? 'Switch to Myanmar' : 'Switch to English'}
-		onclick={() => i18n.toggle()}
-	>
-		<Translate size={18} weight="regular" />
-		<span>{i18n.locale.toUpperCase()}</span>
-	</button>
+	{#if studioConfig.features.bilingual}
+		<button
+			type="button"
+			class="lang-btn"
+			aria-label="Toggle language"
+			title={i18n.locale === 'en' ? 'Switch to Myanmar' : 'Switch to English'}
+			onclick={() => i18n.toggle()}
+		>
+			<Translate size={18} weight="regular" />
+			<span>{i18n.locale.toUpperCase()}</span>
+		</button>
+	{/if}
 </nav>
 
 <style>

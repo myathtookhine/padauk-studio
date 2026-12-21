@@ -1,11 +1,12 @@
 import { browser } from '$app/environment';
+import { studioConfig } from '$lib/config/studio.config';
 import type { Locale } from '$types/studio';
 
 const STORAGE_KEY = 'padauk_locale';
 
 const dictionary = {
 	en: {
-		studioName: 'Padauk Studio',
+		studioName: studioConfig.name,
 		nav: {
 			artworks: 'Artworks',
 			lab: 'Lab',
@@ -27,7 +28,7 @@ const dictionary = {
 			emptySubtitle: 'Interactive apps and web experiments will be showcased here.'
 		},
 		about: {
-			title: 'About Padauk Studio',
+			title: `About ${studioConfig.name}`,
 			subtitle: 'Independent art studio and creative coding lab.',
 			contact: 'Contact',
 			socials: 'Socials'
@@ -43,7 +44,7 @@ const dictionary = {
 		}
 	},
 	my: {
-		studioName: 'Padauk Studio',
+		studioName: studioConfig.name,
 		nav: {
 			artworks: 'ပန်းချီများ',
 			lab: 'Lab',
@@ -65,7 +66,7 @@ const dictionary = {
 			emptySubtitle: 'အွန်လိုင်းပရောဂျက်များ ထည့်သွင်းပြီးပါက ဤနေရာတွင် ပြသပါမည်။'
 		},
 		about: {
-			title: 'Padauk Studio အကြောင်း',
+			title: `${studioConfig.name} အကြောင်း`,
 			subtitle: 'တစ်ကိုယ်တော် ပန်းချီစတူဒီယိုနှင့် ဖန်တီးမှုစမ်းသပ်ခန်း။',
 			contact: 'ဆက်သွယ်ရန်',
 			socials: 'လူမှုကွန်ရက်'
@@ -83,7 +84,7 @@ const dictionary = {
 } as const;
 
 class I18nStore {
-	locale = $state<Locale>('en');
+	locale = $state<Locale>(studioConfig.defaultLocale);
 
 	constructor() {
 		if (browser) {

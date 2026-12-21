@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { studioConfig } from '$lib/config/studio.config';
+
 	interface Props {
 		variant?: 'white' | 'gold';
 		showWordmark?: boolean;
@@ -22,7 +24,7 @@
 		<path d="M593 0H714V380H259V170H593V0Z" {fill} />
 	</svg>
 	{#if showWordmark}
-		<span class="brand__title">Padauk Studio</span>
+		<span class="brand__title">{studioConfig.name}</span>
 	{/if}
 </span>
 

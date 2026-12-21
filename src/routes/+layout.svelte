@@ -4,6 +4,7 @@
 	import { page } from '$app/state';
 	import FloatingNav from '$components/FloatingNav.svelte';
 	import Toast from '$components/ui/Toast.svelte';
+	import { studioConfig } from '$lib/config/studio.config';
 
 	let { children } = $props();
 
@@ -11,8 +12,8 @@
 </script>
 
 <svelte:head>
-	<title>Padauk Studio</title>
-	<meta name="description" content="Padauk Studio — Independent Art Studio & Creative Lab" />
+	<title>{studioConfig.name}</title>
+	<meta name="description" content="{studioConfig.name} — {studioConfig.description}" />
 </svelte:head>
 
 <div class="app-shell">

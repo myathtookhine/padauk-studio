@@ -6,6 +6,7 @@
 	import EmptyState from '$components/ui/EmptyState.svelte';
 	import Button from '$components/ui/Button.svelte';
 	import { i18n } from '$lib/i18n/index.svelte';
+	import { studioConfig } from '$lib/config/studio.config';
 	import type { Artwork } from '$types/studio';
 
 	let activeCategory = $state('featured');
@@ -20,12 +21,12 @@
 </script>
 
 <svelte:head>
-	<title>Padauk Studio</title>
+	<title>{studioConfig.name}</title>
 </svelte:head>
 
 <header class="studio-header">
 	<div class="studio-header__top">
-		<a href="/" aria-label="Padauk Studio Home">
+		<a href="/" aria-label="{studioConfig.name} Home">
 			<BrandLogo variant="white" size="md" />
 		</a>
 	</div>

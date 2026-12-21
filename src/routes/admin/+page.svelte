@@ -14,6 +14,7 @@
 	import EmptyState from '$components/ui/EmptyState.svelte';
 	import { toast } from '$lib/stores/toast.svelte';
 	import { i18n } from '$lib/i18n/index.svelte';
+	import { studioConfig } from '$lib/config/studio.config';
 
 	let activeTab = $state('artworks');
 	let title = $state('');
@@ -30,7 +31,7 @@
 </script>
 
 <svelte:head>
-	<title>Admin — Padauk Studio</title>
+	<title>Admin — {studioConfig.name}</title>
 </svelte:head>
 
 <div class="admin">

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Reusable artist template configuration (`src/lib/config/studio.config.ts`) for studio name, locale defaults, and feature toggles (`lab`, `products`, `bilingual`)
+- MIT `LICENSE` and template customization guide in `README.md`
+
 ### Planned
 - Supabase SQL schema, RLS policies, and Storage bucket setup (Phase 2)
 - Single-owner Admin authentication and CRUD for Artworks, Categories, Lab, and Settings
