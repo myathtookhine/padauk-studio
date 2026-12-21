@@ -1,0 +1,150 @@
+<script lang="ts">
+	import { browser } from '$app/environment';
+	import Stack from 'phosphor-svelte/lib/Stack';
+	import type { Artwork } from '$types/studio';
+	import { i18n } from '$lib/i18n/index.svelte';
+
+	interface Props {
+		artworks: Artwork[];
+	}
+
+	let { artworks }: Props = $props();
+
+	let width = $state(browser ? window.innerWidth : 1280);
+
+	$effect(() => {
+		if (!browser) return;
+		const onResize = () => {
+			width = window.innerWidth;
+		};
+		window.addEventListener('resize', onResize, { passive: true });
+		return () => window.removeEventListener('resize', onResize);
+	});
+
+	// Mobile: 2 cols, Tablet: 3-4 cols, Desktop: 5 cols
+	const columnCount = $derived(
+		width >= 1280 ? 5 : width >= 1024 ? 4 : width >= 720 ? 3 : 2
+	);
+
+	// Distribute left-to-right into shortest column using stored aspect ratio
+	const columns = $derived.by(() => {
+		const cols: Artwork[][] = Array.from({ length: columnCount }, () => []);
+		const heights = new Array<number>(columnCount).fill(0);
+
+		for (const item of artworks) {
+			let shortest = 0;
+			for (let i = 1; i < columnCount; i++) {
+				if (heights[i] < heights[shortest]) shortest = i;
+			}
+			cols[shortest].push(item);
+			const cover = item.images[0];
+			const ratio = cover && cover.width > 0 ? cover.height / cover.width : 1.25;
+			heights[shortest] += ratio;
+		}
+		return cols;
+	});
+</script>
+
+<div class="masonry" style:--cols={columnCount}>
+	{#each columns as col, colIdx (colIdx)}
+		<div class="masonry__col">
+			{#each col as item (item.id)}
+				<a href="/artworks/{item.slug}" class="art-card" aria-label={i18n.pick(item.title_en, item.title_my)}>
+					<div
+						class="art-card__media"
+						style:aspect-ratio={item.images[0] && item.images[0].width > 0
+							? `${item.images[0].width} / ${item.images[0].height}`
+							: '4 / 5'}
+					>
+						{#if item.images[0]}
+							<img
+								src={item.images[0].url}
+								alt={item.images[0].alt || i18n.pick(item.title_en, item.title_my)}
+								loading="lazy"
+								decoding="async"
+							/>
+						{/if}
+						{#if item.images.length > 1}
+							<span class="art-card__badge" aria-label="{item.images.length} images">
+								<Stack size={15} weight="bold" />
+							</span>
+						{/if}
+					</div>
+				</a>
+			{/each}
+		</div>
+	{/each}
+</div>
+
+<style>
+	.masonry {
+		display: grid;
+		grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+		gap: var(--grid-gap-mobile);
+		align-items: start;
+	}
+
+	@media (min-width: 1024px) {
+		.masonry {
+			gap: var(--grid-gap-desktop);
+		}
+	}
+
+	.masonry__col {
+		display: flex;
+		flex-direction: column;
+		gap: var(--grid-gap-mobile);
+		min-width: 0;
+	}
+
+	@media (min-width: 1024px) {
+		.masonry__col {
+			gap: var(--grid-gap-desktop);
+		}
+	}
+
+	.art-card {
+		display: block;
+		border-radius: var(--radius-sm);
+		overflow: hidden;
+		background-color: var(--bg-surface);
+		transition: transform var(--duration-base) var(--ease-out);
+
+		&:hover {
+			transform: translateY(-2px);
+		}
+
+		&:hover img {
+			transform: scale(1.02);
+		}
+	}
+
+	.art-card__media {
+		position: relative;
+		width: 100%;
+		overflow: hidden;
+		background-color: var(--bg-surface);
+	}
+
+	.art-card__media img {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+		transition: transform var(--duration-slow) var(--ease-out);
+	}
+
+	.art-card__badge {
+		position: absolute;
+		top: 0.55rem;
+		right: 0.55rem;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 26px;
+		height: 26px;
+		border-radius: var(--radius-xs);
+		background-color: rgba(18, 18, 18, 0.72);
+		backdrop-filter: blur(8px);
+		color: #ffffff;
+	}
+</style>

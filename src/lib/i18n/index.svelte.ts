@@ -1,0 +1,119 @@
+import { browser } from '$app/environment';
+import type { Locale } from '$types/studio';
+
+const STORAGE_KEY = 'padauk_locale';
+
+const dictionary = {
+	en: {
+		studioName: 'Padauk Studio',
+		nav: {
+			artworks: 'Artworks',
+			lab: 'Lab',
+			about: 'About',
+			admin: 'Admin'
+		},
+		gallery: {
+			featured: 'Featured',
+			all: 'All',
+			emptyTitle: 'No artworks yet',
+			emptySubtitle: 'Paintings and visual works will appear here once published.',
+			openAdmin: 'Open Admin'
+		},
+		lab: {
+			title: 'Lab',
+			subtitle: 'Online projects, web apps, and creative experiments.',
+			visit: 'Visit project',
+			emptyTitle: 'Lab is warming up',
+			emptySubtitle: 'Interactive apps and web experiments will be showcased here.'
+		},
+		about: {
+			title: 'About Padauk Studio',
+			subtitle: 'Independent art studio and creative coding lab.',
+			contact: 'Contact',
+			socials: 'Socials'
+		},
+		admin: {
+			title: 'Studio Admin',
+			subtitle: 'Manage artworks, categories, lab showcases, and studio settings.',
+			designPreview: 'Design System Preview',
+			signIn: 'Sign In',
+			save: 'Save changes',
+			cancel: 'Cancel',
+			create: 'Create'
+		}
+	},
+	my: {
+		studioName: 'Padauk Studio',
+		nav: {
+			artworks: 'ပန်းချီများ',
+			lab: 'Lab',
+			about: 'အကြောင်း',
+			admin: 'Admin'
+		},
+		gallery: {
+			featured: 'ရွေးချယ်ထားသော',
+			all: 'အားလုံး',
+			emptyTitle: 'ပန်းချီကားများ မရှိသေးပါ',
+			emptySubtitle: 'ပန်းချီကားများ တင်ပြီးပါက ဤနေရာတွင် ပြသပေးပါမည်။',
+			openAdmin: 'Admin ဖွင့်ရန်'
+		},
+		lab: {
+			title: 'Lab',
+			subtitle: 'အွန်လိုင်းပရောဂျက်များ၊ web app များနှင့် ဖန်တီးမှုစမ်းသပ်ချက်များ။',
+			visit: 'ကြည့်ရှုရန်',
+			emptyTitle: 'Lab ပရောဂျက်များ မရှိသေးပါ',
+			emptySubtitle: 'အွန်လိုင်းပရောဂျက်များ ထည့်သွင်းပြီးပါက ဤနေရာတွင် ပြသပါမည်။'
+		},
+		about: {
+			title: 'Padauk Studio အကြောင်း',
+			subtitle: 'တစ်ကိုယ်တော် ပန်းချီစတူဒီယိုနှင့် ဖန်တီးမှုစမ်းသပ်ခန်း။',
+			contact: 'ဆက်သွယ်ရန်',
+			socials: 'လူမှုကွန်ရက်'
+		},
+		admin: {
+			title: 'Studio Admin',
+			subtitle: 'ပန်းချီကားများ၊ အမျိုးအစားများ၊ Lab နှင့် စတူဒီယိုဆက်တင်များ စီမံရန်။',
+			designPreview: 'Design System နမူနာ',
+			signIn: 'ဝင်ရန်',
+			save: 'သိမ်းဆည်းရန်',
+			cancel: 'မလုပ်တော့ပါ',
+			create: 'အသစ်ဖန်တီးရန်'
+		}
+	}
+} as const;
+
+class I18nStore {
+	locale = $state<Locale>('en');
+
+	constructor() {
+		if (browser) {
+			const saved = localStorage.getItem(STORAGE_KEY);
+			if (saved === 'en' || saved === 'my') {
+				this.locale = saved;
+			}
+		}
+	}
+
+	get t() {
+		return dictionary[this.locale];
+	}
+
+	setLocale(next: Locale) {
+		this.locale = next;
+		if (browser) {
+			localStorage.setItem(STORAGE_KEY, next);
+			document.documentElement.lang = next;
+		}
+	}
+
+	toggle() {
+		this.setLocale(this.locale === 'en' ? 'my' : 'en');
+	}
+
+	pick(enText: string, myText?: string) {
+		if (this.locale === 'my' && myText?.trim()) return myText;
+		return enText;
+	}
+}
+
+export const i18n = new I18nStore();

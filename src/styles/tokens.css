@@ -1,0 +1,79 @@
+:root {
+	/* Brand & Surface Colors */
+	--bg-base: #1e1e1e;
+	--bg-surface: #262626;
+	--bg-elevated: #2e2e2e;
+	--bg-hover: #353535;
+	--bg-glass: rgba(30, 30, 30, 0.78);
+
+	/* Primary Accent — Padauk Gold */
+	--color-primary: #fab304;
+	--color-primary-hover: #ffc229;
+	--color-primary-active: #e09f00;
+	--color-primary-ink: #1e1e1e;
+	--color-primary-soft: rgba(250, 179, 4, 0.14);
+
+	/* Text */
+	--text-primary: #f5f5f5;
+	--text-secondary: #c4c4c4;
+	--text-muted: #8e8e8e;
+	--text-subtle: #666666;
+
+	/* Semantic */
+	--color-danger: #ef5350;
+	--color-danger-soft: rgba(239, 83, 80, 0.14);
+	--color-success: #4caf50;
+	--color-success-soft: rgba(76, 175, 80, 0.14);
+
+	/* Borders */
+	--border-subtle: rgba(255, 255, 255, 0.08);
+	--border-default: rgba(255, 255, 255, 0.12);
+	--border-strong: rgba(255, 255, 255, 0.2);
+
+	/* Typography */
+	--font-display: 'Space Grotesk', 'Noto Sans Myanmar', system-ui, sans-serif;
+	--font-body: 'Inter', 'Noto Sans Myanmar', system-ui, -apple-system, sans-serif;
+
+	--text-xs: 0.75rem;    /* 12px */
+	--text-sm: 0.875rem;   /* 14px */
+	--text-base: 0.9375rem;/* 15px */
+	--text-lg: 1.125rem;   /* 18px */
+	--text-xl: 1.375rem;   /* 22px */
+	--text-2xl: 1.75rem;   /* 28px */
+	--text-3xl: 2.25rem;   /* 36px */
+
+	/* Radii (Cosmos-inspired soft geometry) */
+	--radius-xs: 6px;
+	--radius-sm: 8px;
+	--radius-md: 14px;
+	--radius-lg: 20px;
+	--radius-pill: 9999px;
+
+	/* Spacing */
+	--space-1: 0.25rem;
+	--space-2: 0.5rem;
+	--space-3: 0.75rem;
+	--space-4: 1rem;
+	--space-5: 1.25rem;
+	--space-6: 1.5rem;
+	--space-8: 2rem;
+	--space-10: 2.5rem;
+	--space-12: 3rem;
+
+	/* Layout */
+	--grid-gap-mobile: 10px;
+	--grid-gap-desktop: 14px;
+	--nav-height: 60px;
+	--container-max: 1600px;
+
+	/* Motion */
+	--ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+	--duration-fast: 140ms;
+	--duration-base: 220ms;
+	--duration-slow: 360ms;
+
+	/* Elevation */
+	--shadow-pill: 0 10px 32px rgba(0, 0, 0, 0.45);
+	--shadow-toast: 0 8px 28px rgba(0, 0, 0, 0.5);
+	--focus-ring: 0 0 0 2px var(--bg-base), 0 0 0 4px var(--color-primary);
+}
