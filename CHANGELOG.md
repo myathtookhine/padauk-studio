@@ -10,7 +10,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Planned
 - Image crop modal before WebP upload
 - Cloudflare Pages deployment & custom domain guide
-- Optional Products module (`enable_products`)
+- Optional Products and Journal/Notes modules
+
+## [0.2.1] - 2026-12-22
+
+### Added
+- Unified sticky `StudioHeader` across all public pages (`/`, `/artworks/[slug]`, `/lab`, `/about`)
+- `4:3` Lab media support for static WebP images, animated GIFs, and short auto-looping MP4/WebM videos (`uploadLabMedia`, `isVideoUrl`)
+- Category join and bilingual metadata labels on the Artwork Detail page (`/artworks/[slug]`)
+
+### Changed
+- Unified container width (`--container-max: 1120px`) and center-aligned page layouts across Home, Artwork Detail, Lab, and About
+- Updated Artworks and Lab grids to 2 columns on mobile and 3 columns on tablet/desktop
+- Added distinct `--bg-input` surface and crisp `1px` borders to `Input`, `Textarea`, `Select`, and `InputGroup`
+
+### Fixed
+- Hide the `Featured` gallery tab automatically when no published artwork is marked featured
+- Bidirectional `i18n.pick()` fallback so artwork metadata filled in only one language still displays in both `EN` and `MM`
 
 ## [0.2.0] - 2026-12-22
 

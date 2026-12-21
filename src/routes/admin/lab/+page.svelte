@@ -11,7 +11,7 @@
 	import Select from '$components/ui/Select.svelte';
 	import EmptyState from '$components/ui/EmptyState.svelte';
 	import { getSupabase } from '$lib/supabase';
-	import { uploadStudioImage } from '$lib/utils/image';
+	import { uploadLabMedia, isVideoUrl } from '$lib/utils/image';
 	import { slugify } from '$lib/utils/slug';
 	import { toast } from '$lib/stores/toast.svelte';
 	import type { LabItem } from '$types/studio';
@@ -81,9 +81,8 @@
 		if (!file) return;
 		uploading = true;
 		try {
-			const uploaded = await uploadStudioImage(file, 'lab');
-			coverUrl = uploaded.url;
-			toast.success('Cover image uploaded');
+			coverUrl = await uploadLabMedia(file);
+			toast.success('Cover media uploaded');
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : 'Upload failed');
 		} finally {
@@ -168,9 +167,30 @@
 
 		<label class="upload-trigger">
 			<UploadSimple size={18} />
-			<span>{uploading ? 'Uploading cover...' : coverUrl ? 'Replace Cover Image' : 'Upload Cover Image (WebP)'}</span>
-			<input type="file" accept="image/*" disabled={uploading} onchange={handleCoverUpload} />
+			<span>
+				{uploading
+					? 'Uploading media...'
+					: coverUrl
+						? 'Replace Cover (Image, GIF, or MP4/WebM)'
+						: 'Upload Cover (4:3 Image, GIF, or Short MP4/WebM)'}
+			</span>
+			<input
+				type="file"
+				accept="image/*,video/mp4,video/webm"
+				disabled={uploading}
+				onchange={handleCoverUpload}
+			/>
 		</label>
+
+		{#if coverUrl}
+			<div class="cover-preview">
+				{#if isVideoUrl(coverUrl)}
+					<video src={coverUrl} autoplay muted loop playsinline></video>
+				{:else}
+					<img src={coverUrl} alt="Lab cover preview" />
+				{/if}
+			</div>
+		{/if}
 
 		<div class="grid-2">
 			<Input label="Title (EN)" bind:value={titleEn} placeholder="Shader Playground" required />
@@ -288,6 +308,24 @@
 
 	.upload-trigger input {
 		display: none;
+	}
+
+	.cover-preview {
+		width: 100%;
+		max-width: 280px;
+		aspect-ratio: 4 / 3;
+		border-radius: var(--radius-md);
+		overflow: hidden;
+		background-color: var(--bg-base);
+		border: 1px solid var(--border-subtle);
+	}
+
+	.cover-preview img,
+	.cover-preview video {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+		display: block;
 	}
 
 	.grid-2 {

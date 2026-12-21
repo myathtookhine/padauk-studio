@@ -83,8 +83,8 @@
 	.field__textarea {
 		width: 100%;
 		padding: 0.9rem 1rem;
-		background-color: var(--bg-surface);
-		border: 1px solid transparent;
+		background-color: var(--bg-input);
+		border: 1px solid var(--border-default);
 		border-radius: var(--radius-md);
 		font-size: var(--text-base);
 		color: var(--text-primary);
@@ -99,12 +99,12 @@
 		}
 
 		&:hover {
-			background-color: var(--bg-elevated);
+			border-color: var(--border-strong);
 		}
 
 		&:focus {
 			outline: none;
-			background-color: var(--bg-surface);
+			background-color: var(--bg-input);
 			border-color: var(--color-primary);
 			box-shadow: none;
 		}

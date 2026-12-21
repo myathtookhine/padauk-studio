@@ -7,10 +7,14 @@
 	import { getSupabase } from '$lib/supabase';
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
-	import type { Artwork } from '$types/studio';
+	import type { Artwork, Category } from '$types/studio';
+
+	type ArtworkWithCategory = Artwork & {
+		category?: Pick<Category, 'id' | 'slug' | 'name_en' | 'name_my'> | null;
+	};
 
 	const slug = $derived(page.params.slug);
-	let artwork = $state<Artwork | null>(null);
+	let artwork = $state<ArtworkWithCategory | null>(null);
 	let activeIndex = $state(0);
 	let loading = $state(true);
 
@@ -33,19 +37,26 @@
 		activeIndex = 0;
 		const { data } = await supabase
 			.from('artworks')
-			.select('*')
+			.select('*, category:categories(id, slug, name_en, name_my)')
 			.eq('slug', currentSlug)
 			.maybeSingle();
 
-		artwork = (data as Artwork) ?? null;
+		artwork = (data as ArtworkWithCategory) ?? null;
 		loading = false;
 	}
 
 	const activeImage = $derived(artwork?.images[activeIndex] ?? null);
+	const displayTitle = $derived(artwork ? i18n.pick(artwork.title_en, artwork.title_my) : '');
+	const displayCategory = $derived(
+		artwork?.category ? i18n.pick(artwork.category.name_en, artwork.category.name_my) : ''
+	);
+	const displayMedium = $derived(artwork ? i18n.pick(artwork.medium_en, artwork.medium_my) : '');
+	const displayStory = $derived(artwork ? i18n.pick(artwork.description_en, artwork.description_my) : '');
+	const hasMeta = $derived(Boolean(displayCategory || displayMedium || artwork?.dimensions || artwork?.year));
 </script>
 
 <svelte:head>
-	<title>{artwork ? `${i18n.pick(artwork.title_en, artwork.title_my)} — ` : ''}{studioConfig.name}</title>
+	<title>{displayTitle ? `${displayTitle} — ` : ''}{studioConfig.name}</title>
 </svelte:head>
 
 <div class="detail-page">
@@ -62,10 +73,7 @@
 			<div class="detail-media">
 				{#if activeImage}
 					<div class="detail-frame">
-						<img
-							src={activeImage.url}
-							alt={activeImage.alt || i18n.pick(artwork.title_en, artwork.title_my)}
-						/>
+						<img src={activeImage.url} alt={activeImage.alt || displayTitle} />
 					</div>
 				{/if}
 
@@ -86,31 +94,47 @@
 			</div>
 
 			<aside class="detail-info">
-				<h1>{i18n.pick(artwork.title_en, artwork.title_my)}</h1>
+				<div class="detail-head">
+					{#if displayCategory}
+						<span class="detail-category">{displayCategory}</span>
+					{/if}
+					<h1>{displayTitle}</h1>
+				</div>
 
-				<dl class="meta-list">
-					{#if artwork.medium_en || artwork.medium_my}
-						<div>
-							<dt>Medium</dt>
-							<dd>{i18n.pick(artwork.medium_en, artwork.medium_my)}</dd>
-						</div>
-					{/if}
-					{#if artwork.dimensions}
-						<div>
-							<dt>Dimensions</dt>
-							<dd>{artwork.dimensions}</dd>
-						</div>
-					{/if}
-					{#if artwork.year}
-						<div>
-							<dt>Year</dt>
-							<dd>{artwork.year}</dd>
-						</div>
-					{/if}
-				</dl>
+				{#if hasMeta}
+					<dl class="meta-list">
+						{#if displayCategory}
+							<div>
+								<dt>{i18n.t.gallery.category}</dt>
+								<dd>{displayCategory}</dd>
+							</div>
+						{/if}
+						{#if displayMedium}
+							<div>
+								<dt>{i18n.t.gallery.medium}</dt>
+								<dd>{displayMedium}</dd>
+							</div>
+						{/if}
+						{#if artwork.dimensions}
+							<div>
+								<dt>{i18n.t.gallery.dimensions}</dt>
+								<dd>{artwork.dimensions}</dd>
+							</div>
+						{/if}
+						{#if artwork.year}
+							<div>
+								<dt>{i18n.t.gallery.year}</dt>
+								<dd>{artwork.year}</dd>
+							</div>
+						{/if}
+					</dl>
+				{/if}
 
-				{#if artwork.description_en || artwork.description_my}
-					<p class="detail-story">{i18n.pick(artwork.description_en, artwork.description_my)}</p>
+				{#if displayStory}
+					<section class="detail-story-wrap">
+						<h2>{i18n.t.gallery.story}</h2>
+						<p class="detail-story">{displayStory}</p>
+					</section>
 				{/if}
 			</aside>
 		</div>
@@ -130,9 +154,15 @@
 
 <style>
 	.detail-page {
-		max-width: 1240px;
+		max-width: var(--container-max);
 		margin: 0 auto;
-		padding: 1.25rem 1.25rem 3rem;
+		padding: 1.25rem 1rem 5rem;
+	}
+
+	@media (min-width: 1024px) {
+		.detail-page {
+			padding: 1.5rem 1.75rem 5rem;
+		}
 	}
 
 	.detail-topbar {
@@ -148,7 +178,7 @@
 
 	@media (min-width: 960px) {
 		.detail-layout {
-			grid-template-columns: minmax(0, 1.55fr) minmax(280px, 0.85fr);
+			grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.85fr);
 			gap: 2.75rem;
 		}
 	}
@@ -212,7 +242,25 @@
 	.detail-info {
 		display: flex;
 		flex-direction: column;
-		gap: 1.25rem;
+		gap: 1.35rem;
+	}
+
+	.detail-head {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 0.5rem;
+	}
+
+	.detail-category {
+		font-size: var(--text-xs);
+		font-weight: 600;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+		padding: 0.22rem 0.65rem;
+		border-radius: var(--radius-pill);
+		background-color: var(--color-primary-soft);
+		color: var(--color-primary);
 	}
 
 	.detail-info h1 {
@@ -223,8 +271,8 @@
 	.meta-list {
 		display: flex;
 		flex-direction: column;
-		gap: 0.7rem;
-		padding: 1rem 1.15rem;
+		gap: 0.75rem;
+		padding: 1.1rem 1.2rem;
 		border-radius: var(--radius-md);
 		background-color: var(--bg-surface);
 		border: 1px solid var(--border-subtle);
@@ -239,11 +287,26 @@
 
 	.meta-list dt {
 		color: var(--text-muted);
+		flex-shrink: 0;
 	}
 
 	.meta-list dd {
 		color: var(--text-primary);
 		text-align: right;
+	}
+
+	.detail-story-wrap {
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+	}
+
+	.detail-story-wrap h2 {
+		font-size: var(--text-xs);
+		font-weight: 600;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--text-muted);
 	}
 
 	.detail-story {

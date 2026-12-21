@@ -1,6 +1,7 @@
 :root {
 	/* Brand & Surface Colors */
 	--bg-base: #1e1e1e;
+	--bg-input: #191919;
 	--bg-surface: #262626;
 	--bg-elevated: #2e2e2e;
 	--bg-hover: #353535;
@@ -64,7 +65,7 @@
 	--grid-gap-mobile: 10px;
 	--grid-gap-desktop: 14px;
 	--nav-height: 60px;
-	--container-max: 1600px;
+	--container-max: 1120px;
 
 	/* Motion */
 	--ease-out: cubic-bezier(0.22, 1, 0.36, 1);

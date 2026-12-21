@@ -1,12 +1,12 @@
 <script lang="ts">
 	import Flask from 'phosphor-svelte/lib/Flask';
 	import ArrowUpRight from 'phosphor-svelte/lib/ArrowUpRight';
-	import BrandLogo from '$components/BrandLogo.svelte';
 	import EmptyState from '$components/ui/EmptyState.svelte';
 	import Button from '$components/ui/Button.svelte';
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
 	import { getSupabase } from '$lib/supabase';
+	import { isVideoUrl } from '$lib/utils/image';
 	import type { LabItem } from '$types/studio';
 
 	let labItems = $state<LabItem[]>([]);
@@ -33,9 +33,6 @@
 
 <div class="page">
 	<header class="page__header">
-		<a href="/" aria-label="{studioConfig.name} Home">
-			<BrandLogo variant="white" size="sm" />
-		</a>
 		<h1 class="page__title">{i18n.t.lab.title}</h1>
 		<p class="page__subtitle">{i18n.t.lab.subtitle}</p>
 	</header>
@@ -46,7 +43,11 @@
 				<a href={item.live_url} target="_blank" rel="noopener noreferrer" class="lab-card">
 					{#if item.cover_url}
 						<div class="lab-card__cover">
-							<img src={item.cover_url} alt={i18n.pick(item.title_en, item.title_my)} loading="lazy" />
+							{#if isVideoUrl(item.cover_url)}
+								<video src={item.cover_url} autoplay muted loop playsinline></video>
+							{:else}
+								<img src={item.cover_url} alt={i18n.pick(item.title_en, item.title_my)} loading="lazy" />
+							{/if}
 						</div>
 					{/if}
 					<div class="lab-card__body">
@@ -84,20 +85,27 @@
 
 <style>
 	.page {
-		max-width: 1120px;
+		max-width: var(--container-max);
 		margin: 0 auto;
-		padding: 1.5rem 1.25rem 3rem;
+		padding: 1.75rem 1rem 3rem;
+	}
+
+	@media (min-width: 1024px) {
+		.page {
+			padding: 2rem 1.75rem 3.5rem;
+		}
 	}
 
 	.page__header {
 		display: flex;
 		flex-direction: column;
+		align-items: center;
+		text-align: center;
 		gap: 0.65rem;
-		margin-bottom: 2.5rem;
+		margin-bottom: 2.25rem;
 	}
 
 	.page__title {
-		margin-top: 1.25rem;
 		font-size: var(--text-3xl);
 		font-weight: 700;
 	}
@@ -114,8 +122,15 @@
 
 	.lab-grid {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
-		gap: 1.25rem;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: var(--grid-gap-mobile);
+	}
+
+	@media (min-width: 768px) {
+		.lab-grid {
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+			gap: var(--grid-gap-desktop);
+		}
 	}
 
 	.lab-card {
@@ -136,15 +151,17 @@
 	}
 
 	.lab-card__cover {
-		aspect-ratio: 16 / 10;
+		aspect-ratio: 4 / 3;
 		background-color: var(--bg-elevated);
 		overflow: hidden;
 	}
 
-	.lab-card__cover img {
+	.lab-card__cover img,
+	.lab-card__cover video {
 		width: 100%;
 		height: 100%;
 		object-fit: cover;
+		display: block;
 	}
 
 	.lab-card__body {

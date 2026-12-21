@@ -81,3 +81,45 @@ export async function uploadStudioImage(
 		alt: ''
 	};
 }
+
+export function isVideoUrl(url: string): boolean {
+	return /\.(mp4|webm)(\?.*)?$/i.test(url);
+}
+
+/**
+ * Uploads Lab cover media:
+ * - Static images -> compressed to WebP
+ * - Animated GIF -> uploaded directly (max 8MB)
+ * - Short MP4/WebM loop -> uploaded directly (max 12MB)
+ */
+export async function uploadLabMedia(file: File): Promise<string> {
+	const supabase = getSupabase();
+	if (!supabase) throw new Error('Supabase is not configured');
+
+	const isGif = file.type === 'image/gif';
+	const isVideo = file.type === 'video/mp4' || file.type === 'video/webm';
+
+	if (!isGif && !isVideo) {
+		const uploaded = await uploadStudioImage(file, 'lab');
+		return uploaded.url;
+	}
+
+	const maxBytes = isVideo ? 12 * 1024 * 1024 : 8 * 1024 * 1024;
+	if (file.size > maxBytes) {
+		throw new Error(`File too large. Max ${isVideo ? '12MB' : '8MB'} for ${isVideo ? 'video' : 'GIF'}.`);
+	}
+
+	const ext = isGif ? 'gif' : file.type === 'video/webm' ? 'webm' : 'mp4';
+	const baseName = file.name.replace(/\.[^.]+$/, '').replace(/[^a-z0-9-_]/gi, '-').toLowerCase();
+	const path = `lab/${Date.now()}-${baseName || 'media'}.${ext}`;
+
+	const { error } = await supabase.storage.from('studio-media').upload(path, file, {
+		contentType: file.type,
+		cacheControl: '31536000',
+		upsert: false
+	});
+
+	if (error) throw new Error(error.message);
+	const { data } = supabase.storage.from('studio-media').getPublicUrl(path);
+	return data.publicUrl;
+}

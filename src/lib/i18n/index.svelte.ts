@@ -18,7 +18,12 @@ const dictionary = {
 			all: 'All',
 			emptyTitle: 'No artworks yet',
 			emptySubtitle: 'Paintings and visual works will appear here once published.',
-			openAdmin: 'Open Admin'
+			openAdmin: 'Open Admin',
+			category: 'Category',
+			medium: 'Medium',
+			dimensions: 'Dimensions',
+			year: 'Year',
+			story: 'Notes'
 		},
 		lab: {
 			title: 'Lab',
@@ -56,7 +61,12 @@ const dictionary = {
 			all: 'အားလုံး',
 			emptyTitle: 'ပန်းချီကားများ မရှိသေးပါ',
 			emptySubtitle: 'ပန်းချီကားများ တင်ပြီးပါက ဤနေရာတွင် ပြသပေးပါမည်။',
-			openAdmin: 'Admin ဖွင့်ရန်'
+			openAdmin: 'Admin ဖွင့်ရန်',
+			category: 'အမျိုးအစား',
+			medium: 'အသုံးပြုပစ္စည်း',
+			dimensions: 'အရွယ်အစား',
+			year: 'ခုနှစ်',
+			story: 'မှတ်စု'
 		},
 		lab: {
 			title: 'Lab',
@@ -111,9 +121,11 @@ class I18nStore {
 		this.setLocale(this.locale === 'en' ? 'my' : 'en');
 	}
 
-	pick(enText: string, myText?: string) {
-		if (this.locale === 'my' && myText?.trim()) return myText;
-		return enText;
+	pick(enText?: string | null, myText?: string | null) {
+		const en = enText?.trim() ?? '';
+		const my = myText?.trim() ?? '';
+		if (this.locale === 'my') return my || en;
+		return en || my;
 	}
 }
 

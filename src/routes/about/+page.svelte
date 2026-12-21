@@ -1,7 +1,6 @@
 <script lang="ts">
 	import ArrowUpRight from 'phosphor-svelte/lib/ArrowUpRight';
 	import EnvelopeSimple from 'phosphor-svelte/lib/EnvelopeSimple';
-	import BrandLogo from '$components/BrandLogo.svelte';
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
 	import { getSupabase } from '$lib/supabase';
@@ -42,9 +41,6 @@
 
 <article class="about">
 	<header class="about__header">
-		<a href="/" aria-label="{studioConfig.name} Home">
-			<BrandLogo variant="white" size="lg" />
-		</a>
 		<h1 class="about__title">{i18n.t.about.title}</h1>
 		<p class="about__lead">{tagline}</p>
 	</header>
@@ -80,22 +76,31 @@
 
 <style>
 	.about {
-		max-width: 720px;
+		max-width: var(--container-max);
 		margin: 0 auto;
-		padding: 2rem 1.25rem 3rem;
+		padding: 1.75rem 1rem 3rem;
 		display: flex;
 		flex-direction: column;
+		align-items: center;
 		gap: 1.75rem;
+	}
+
+	@media (min-width: 1024px) {
+		.about {
+			padding: 2rem 1.75rem 3.5rem;
+		}
 	}
 
 	.about__header {
 		display: flex;
 		flex-direction: column;
+		align-items: center;
+		text-align: center;
 		gap: 0.75rem;
+		max-width: 680px;
 	}
 
 	.about__title {
-		margin-top: 1.25rem;
 		font-size: var(--text-3xl);
 		font-weight: 700;
 	}
@@ -106,16 +111,19 @@
 	}
 
 	.about__card {
-		padding: 1.5rem;
+		width: 100%;
+		padding: 1.75rem;
 		background-color: var(--bg-surface);
 		border: 1px solid var(--border-subtle);
 		border-radius: var(--radius-lg);
 		color: var(--text-secondary);
 		line-height: 1.75;
+		text-align: center;
 		white-space: pre-line;
 	}
 
 	.about__links {
+		width: 100%;
 		display: flex;
 		flex-direction: column;
 		background-color: var(--bg-surface);

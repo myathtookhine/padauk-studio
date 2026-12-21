@@ -54,10 +54,10 @@
 	}
 
 	.group__body {
-		background-color: var(--bg-surface);
+		background-color: var(--bg-input);
 		border-radius: var(--radius-md);
 		overflow: hidden;
-		border: 1px solid var(--border-subtle);
+		border: 1px solid var(--border-default);
 	}
 
 	.group__body :global(> * + *) {

@@ -35,6 +35,6 @@ export const studioConfig: StudioConfig = {
 	},
 	gallery: {
 		mobileColumns: 2,
-		desktopColumns: 5
+		desktopColumns: 3
 	}
 };

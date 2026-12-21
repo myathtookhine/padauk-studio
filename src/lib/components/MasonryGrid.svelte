@@ -21,10 +21,8 @@
 		return () => window.removeEventListener('resize', onResize);
 	});
 
-	// Mobile: 2 cols, Tablet: 3-4 cols, Desktop: 5 cols
-	const columnCount = $derived(
-		width >= 1280 ? 5 : width >= 1024 ? 4 : width >= 720 ? 3 : 2
-	);
+	// Mobile: 2 cols, Tablet & Desktop: 3 cols
+	const columnCount = $derived(width >= 768 ? 3 : 2);
 
 	// Distribute left-to-right into shortest column using stored aspect ratio
 	const columns = $derived.by(() => {

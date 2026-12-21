@@ -1,6 +1,5 @@
 <script lang="ts">
 	import Images from 'phosphor-svelte/lib/Images';
-	import BrandLogo from '$components/BrandLogo.svelte';
 	import MasonryGrid from '$components/MasonryGrid.svelte';
 	import Tabs from '$components/ui/Tabs.svelte';
 	import EmptyState from '$components/ui/EmptyState.svelte';
@@ -10,7 +9,7 @@
 	import { getSupabase } from '$lib/supabase';
 	import type { Artwork, Category } from '$types/studio';
 
-	let activeCategory = $state('featured');
+	let activeCategory = $state('all');
 	let artworks = $state<Artwork[]>([]);
 	let categories = $state<Category[]>([]);
 	let loading = $state(false);
@@ -36,21 +35,21 @@
 
 		artworks = (artRes.data as Artwork[]) ?? [];
 		categories = (catRes.data as Category[]) ?? [];
+		activeCategory = artworks.some((a) => a.featured) ? 'featured' : 'all';
 		loading = false;
 	}
 
+	const hasFeatured = $derived(artworks.some((a) => a.featured));
+
 	const categoryTabs = $derived([
-		{ id: 'featured', label: i18n.t.gallery.featured },
+		...(hasFeatured ? [{ id: 'featured', label: i18n.t.gallery.featured }] : []),
 		{ id: 'all', label: i18n.t.gallery.all },
 		...categories.map((c) => ({ id: c.id, label: i18n.pick(c.name_en, c.name_my) }))
 	]);
 
 	const filteredArtworks = $derived.by(() => {
 		if (activeCategory === 'all') return artworks;
-		if (activeCategory === 'featured') {
-			const featured = artworks.filter((a) => a.featured);
-			return featured.length > 0 ? featured : artworks;
-		}
+		if (activeCategory === 'featured') return artworks.filter((a) => a.featured);
 		return artworks.filter((a) => a.category_id === activeCategory);
 	});
 </script>
@@ -59,17 +58,11 @@
 	<title>{studioConfig.name}</title>
 </svelte:head>
 
-<header class="studio-header">
-	<div class="studio-header__top">
-		<a href="/" aria-label="{studioConfig.name} Home">
-			<BrandLogo variant="white" size="md" />
-		</a>
-	</div>
-
-	<div class="studio-header__tabs">
+<div class="category-bar">
+	<div class="category-bar__inner">
 		<Tabs items={categoryTabs} bind:active={activeCategory} variant="minimal" />
 	</div>
-</header>
+</div>
 
 <main class="gallery-wrap">
 	{#if loading}
@@ -97,31 +90,25 @@
 </main>
 
 <style>
-	.studio-header {
+	.category-bar {
 		position: sticky;
-		top: 0;
+		top: var(--nav-height);
 		z-index: 20;
 		background: linear-gradient(to bottom, var(--bg-base) 78%, rgba(30, 30, 30, 0));
-		padding: 1rem 1rem 0.65rem;
+	}
+
+	.category-bar__inner {
 		max-width: var(--container-max);
 		margin: 0 auto;
+		padding: 0.65rem 1rem 0.55rem;
+		display: flex;
+		justify-content: center;
 	}
 
 	@media (min-width: 1024px) {
-		.studio-header {
-			padding: 1.35rem 1.75rem 0.75rem;
+		.category-bar__inner {
+			padding: 0.75rem 1.75rem 0.65rem;
 		}
-	}
-
-	.studio-header__top {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		margin-bottom: 0.75rem;
-	}
-
-	.studio-header__tabs {
-		padding-bottom: 0.25rem;
 	}
 
 	.gallery-wrap {
@@ -147,9 +134,9 @@
 		gap: var(--grid-gap-mobile);
 	}
 
-	@media (min-width: 1280px) {
+	@media (min-width: 768px) {
 		.skeleton-grid {
-			grid-template-columns: repeat(5, minmax(0, 1fr));
+			grid-template-columns: repeat(3, minmax(0, 1fr));
 			gap: var(--grid-gap-desktop);
 		}
 	}

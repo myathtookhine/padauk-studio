@@ -2,6 +2,7 @@
 	import '$styles/tokens.css';
 	import '$styles/global.css';
 	import { page } from '$app/state';
+	import StudioHeader from '$components/StudioHeader.svelte';
 	import FloatingNav from '$components/FloatingNav.svelte';
 	import Toast from '$components/ui/Toast.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
@@ -17,6 +18,9 @@
 </svelte:head>
 
 <div class="app-shell">
+	{#if !isAdmin}
+		<StudioHeader />
+	{/if}
 	{@render children()}
 </div>
 

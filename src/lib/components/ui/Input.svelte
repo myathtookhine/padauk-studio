@@ -111,19 +111,19 @@
 		gap: 0.65rem;
 		min-height: 50px;
 		padding: 0 1rem;
-		background-color: var(--bg-surface);
-		border: 1px solid transparent;
+		background-color: var(--bg-input);
+		border: 1px solid var(--border-default);
 		border-radius: var(--radius-md);
 		transition:
 			background-color var(--duration-fast) var(--ease-out),
 			border-color var(--duration-fast) var(--ease-out);
 
 		&:hover {
-			background-color: var(--bg-elevated);
+			border-color: var(--border-strong);
 		}
 
 		&:focus-within {
-			background-color: var(--bg-surface);
+			background-color: var(--bg-input);
 			border-color: var(--color-primary);
 		}
 	}
@@ -134,6 +134,7 @@
 
 	.field--grouped .field__control {
 		border-radius: 0;
+		border: none;
 		background-color: transparent;
 
 		&:focus-within {

@@ -84,8 +84,8 @@
 		min-height: 50px;
 		padding: 0 2.5rem 0 1rem;
 		appearance: none;
-		background-color: var(--bg-surface);
-		border: 1px solid transparent;
+		background-color: var(--bg-input);
+		border: 1px solid var(--border-default);
 		border-radius: var(--radius-md);
 		font-size: var(--text-base);
 		color: var(--text-primary);
@@ -95,7 +95,7 @@
 			border-color var(--duration-fast) var(--ease-out);
 
 		&:hover {
-			background-color: var(--bg-elevated);
+			border-color: var(--border-strong);
 		}
 
 		&:focus {
