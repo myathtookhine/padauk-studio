@@ -7,9 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Removed unused GitHub Actions workflows (`.github/workflows/`) and documented Cloudflare Pages direct Git deployment in `README.md`
+
 ### Planned
 - Image crop modal before WebP upload
-- Cloudflare Pages deployment & custom domain guide
 - Optional Products and Journal/Notes modules
 
 ## [0.2.3] - 2026-12-22

@@ -39,17 +39,21 @@ Designed to be both an independent artist portfolio and a **reusable starter tem
      ```
    - Fill `PUBLIC_SUPABASE_URL` and `PUBLIC_SUPABASE_ANON_KEY` in `.env`.
 
-## Automated Supabase Migrations & Keep-Alive (GitHub Actions)
+## Deploy to Cloudflare Pages
 
-This repository includes two free GitHub Actions workflows:
+1. Open **Cloudflare Dashboard → Workers & Pages → Create → Pages → Connect to Git** and select your repository.
+2. Set build settings:
+   - **Framework preset:** `SvelteKit` (or `None`)
+   - **Build command:** `npm run build`
+   - **Build output directory:** `.svelte-kit/cloudflare`
+3. Add Environment Variables (Production & Preview):
+   - `PUBLIC_SUPABASE_URL`
+   - `PUBLIC_SUPABASE_ANON_KEY`
+4. Click **Save and Deploy**. Every push to `main` will automatically build and deploy on Cloudflare Pages.
 
-- **Auto DB Migrations** ([`.github/workflows/supabase-migrate.yml`](./.github/workflows/supabase-migrate.yml)): Automatically runs new SQL files added under `supabase/migrations/` whenever pushed to `main`. Add these GitHub Actions secrets:
-  - `SUPABASE_ACCESS_TOKEN` (from Supabase Account → Access Tokens)
-  - `SUPABASE_DB_PASSWORD` (your database password)
-  - `SUPABASE_PROJECT_ID` (your project ref ID)
-- **Free-Tier Keep-Alive** ([`.github/workflows/supabase-keep-alive.yml`](./.github/workflows/supabase-keep-alive.yml)): Pings `studio_settings` twice a week to prevent Supabase free-tier 7-day auto-pause. Add these GitHub Actions secrets:
-  - `PUBLIC_SUPABASE_URL`
-  - `PUBLIC_SUPABASE_ANON_KEY`
+## Database Migrations
+
+SQL migrations live in [`supabase/migrations/`](./supabase/migrations/). When adding new modules (e.g. Products or Journal), add a new timestamped `.sql` file there and apply it in the Supabase SQL Editor or locally with `npx supabase db push`.
 
 ## Development Commands
 
