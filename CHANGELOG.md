@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cloudflare Pages deployment & custom domain guide
 - Optional Products and Journal/Notes modules
 
+## [0.2.3] - 2026-12-22
+
+### Added
+- Idempotent initial Supabase migration (`supabase/migrations/20261222000001_initial_schema.sql`)
+- GitHub Actions workflow `.github/workflows/supabase-migrate.yml` to automatically apply new SQL migrations on push to `main`
+- GitHub Actions workflow `.github/workflows/supabase-keep-alive.yml` to prevent Supabase free-tier 7-day auto-pause
+- Full Supabase & GitHub Actions setup instructions in `README.md`
+
 ## [0.2.2] - 2026-12-22
 
 ### Added

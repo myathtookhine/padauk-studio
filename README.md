@@ -31,7 +31,25 @@ Designed to be both an independent artist portfolio and a **reusable starter tem
    - Set your `name`, `description`, `defaultLocale`, and feature toggles (`lab`, `products`, `bilingual`).
 3. **Swap your brand colors & fonts** in [`src/styles/tokens.css`](./src/styles/tokens.css) (`--bg-base`, `--color-primary`, `--font-display`, `--font-body`).
 4. **Replace the logo** in `static/logo-white.svg` and [`src/lib/components/BrandLogo.svelte`](./src/lib/components/BrandLogo.svelte).
-5. **Connect Supabase** by filling `PUBLIC_SUPABASE_URL` and `PUBLIC_SUPABASE_ANON_KEY` in `.env` *(SQL schema & setup guide coming in `v0.2.0`)*.
+5. **Connect Supabase:**
+   - Run [`supabase/migrations/20261222000001_initial_schema.sql`](./supabase/migrations/20261222000001_initial_schema.sql) in your Supabase SQL Editor (or automate it via GitHub Actions below).
+   - Create your owner account in **Authentication → Users**, disable public signups, and allowlist your User UUID:
+     ```sql
+     INSERT INTO public.studio_owners (user_id) VALUES ('YOUR-USER-UUID-HERE');
+     ```
+   - Fill `PUBLIC_SUPABASE_URL` and `PUBLIC_SUPABASE_ANON_KEY` in `.env`.
+
+## Automated Supabase Migrations & Keep-Alive (GitHub Actions)
+
+This repository includes two free GitHub Actions workflows:
+
+- **Auto DB Migrations** ([`.github/workflows/supabase-migrate.yml`](./.github/workflows/supabase-migrate.yml)): Automatically runs new SQL files added under `supabase/migrations/` whenever pushed to `main`. Add these GitHub Actions secrets:
+  - `SUPABASE_ACCESS_TOKEN` (from Supabase Account → Access Tokens)
+  - `SUPABASE_DB_PASSWORD` (your database password)
+  - `SUPABASE_PROJECT_ID` (your project ref ID)
+- **Free-Tier Keep-Alive** ([`.github/workflows/supabase-keep-alive.yml`](./.github/workflows/supabase-keep-alive.yml)): Pings `studio_settings` twice a week to prevent Supabase free-tier 7-day auto-pause. Add these GitHub Actions secrets:
+  - `PUBLIC_SUPABASE_URL`
+  - `PUBLIC_SUPABASE_ANON_KEY`
 
 ## Development Commands
 
