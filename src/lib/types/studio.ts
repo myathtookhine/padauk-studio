@@ -54,9 +54,12 @@ export interface LabItem {
 }
 
 export interface SocialLink {
-	platform: string;
-	handle: string;
+	id?: string;
+	icon: string;
+	label: string;
+	handle?: string;
 	url: string;
+	platform?: string;
 }
 
 export interface StudioSettings {

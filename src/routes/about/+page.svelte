@@ -1,6 +1,8 @@
 <script lang="ts">
 	import ArrowUpRight from 'phosphor-svelte/lib/ArrowUpRight';
 	import EnvelopeSimple from 'phosphor-svelte/lib/EnvelopeSimple';
+	import SocialIcon from '$components/SocialIcon.svelte';
+	import { getSocialIcon } from '$lib/config/social-icons';
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
 	import { getSupabase } from '$lib/supabase';
@@ -61,11 +63,16 @@
 				</a>
 			{/if}
 
-			{#each settings.socials ?? [] as social (social.url)}
+			{#each settings.socials ?? [] as social (social.id ?? social.url)}
 				<a href={social.url} target="_blank" rel="noopener noreferrer" class="link-row">
 					<span class="link-row__left">
-						<strong class="platform">{social.platform}</strong>
-						<span>{social.handle}</span>
+						<span class="link-row__icon">
+							<SocialIcon icon={social.icon || social.platform} size={19} />
+						</span>
+						<strong class="platform">{social.label || getSocialIcon(social.icon || social.platform).name}</strong>
+						{#if social.handle}
+							<span class="handle">{social.handle}</span>
+						{/if}
 					</span>
 					<ArrowUpRight size={16} />
 				</a>
@@ -76,7 +83,7 @@
 
 <style>
 	.about {
-		max-width: var(--container-max);
+		width: 100%;
 		margin: 0 auto;
 		padding: 1.75rem 1rem 3rem;
 		display: flex;
@@ -87,7 +94,9 @@
 
 	@media (min-width: 1024px) {
 		.about {
-			padding: 2rem 1.75rem 3.5rem;
+			width: 50%;
+			min-width: 520px;
+			padding: 2.25rem 0 3.5rem;
 		}
 	}
 
@@ -154,11 +163,24 @@
 	.link-row__left {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.6rem;
+		gap: 0.65rem;
+		min-width: 0;
+	}
+
+	.link-row__icon {
+		display: inline-flex;
+		align-items: center;
+		color: var(--text-secondary);
 	}
 
 	.platform {
-		text-transform: capitalize;
 		font-weight: 600;
+	}
+
+	.handle {
+		color: var(--text-muted);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 </style>

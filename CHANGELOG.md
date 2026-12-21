@@ -12,6 +12,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cloudflare Pages deployment & custom domain guide
 - Optional Products and Journal/Notes modules
 
+## [0.2.2] - 2026-12-22
+
+### Added
+- Dynamic Social Links builder in Admin Settings (`/admin/settings`) supporting unlimited links, reordering, custom display names, optional handles, and a 22-icon Phosphor social icon picker (`src/lib/config/social-icons.ts`, `src/lib/components/SocialIcon.svelte`)
+
+### Changed
+- Centered the About page at 50% width (`min-width: 520px`) on desktop while keeping full width on mobile and tablet
+- Centered the Admin Settings container (`max-width: 640px`)
+
+### Fixed
+- Excluded `phosphor-svelte` from Vite `optimizeDeps` in `vite.config.ts` to prevent duplicate Svelte runtime `effect_orphan` errors during dev HMR
+
 ## [0.2.1] - 2026-12-22
 
 ### Added
