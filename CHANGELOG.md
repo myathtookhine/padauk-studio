@@ -7,15 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Planned
+- Image crop modal before WebP upload
+- Cloudflare Pages deployment & custom domain guide
+- Optional Products module (`enable_products`)
+
+## [0.2.0] - 2026-12-22
+
 ### Added
 - Reusable artist template configuration (`src/lib/config/studio.config.ts`) for studio name, locale defaults, and feature toggles (`lab`, `products`, `bilingual`)
 - MIT `LICENSE` and template customization guide in `README.md`
-
-### Planned
-- Supabase SQL schema, RLS policies, and Storage bucket setup (Phase 2)
-- Single-owner Admin authentication and CRUD for Artworks, Categories, Lab, and Settings
-- Client-side image cropping, WebP compression, and automatic dimension extraction
-- Public Artwork detail view (`/artworks/[slug]`) and live Supabase hydration
+- Complete Supabase SQL schema (`supabase/schema.sql`) with single-owner RLS (`studio_owners`, `is_studio_owner()`), `categories`, `artworks`, `lab_items`, `studio_settings`, and `studio-media` Storage bucket policies
+- Supabase Auth store (`src/lib/stores/auth.svelte.ts`), `/admin/login`, and route guard in `/admin/+layout.svelte`
+- Client-side WebP image compressor + automatic dimension extractor (`src/lib/utils/image.ts`)
+- Modular Admin CMS routes: Overview + 1-click JSON Backup (`/admin`), Artworks CRUD (`/admin/artworks`), Categories CRUD (`/admin/categories`), Lab CRUD (`/admin/lab`), and Studio Settings (`/admin/settings`)
+- Public Artwork detail page (`/artworks/[slug]`) with multi-image thumbnail switcher
+- Live Supabase hydration for Home gallery (`/`), Lab (`/lab`), and About (`/about`)
 
 ## [0.1.0] - 2026-12-22
 

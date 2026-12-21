@@ -1,0 +1,340 @@
+<script lang="ts">
+	import Plus from 'phosphor-svelte/lib/Plus';
+	import Trash from 'phosphor-svelte/lib/Trash';
+	import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
+	import UploadSimple from 'phosphor-svelte/lib/UploadSimple';
+	import Flask from 'phosphor-svelte/lib/Flask';
+	import X from 'phosphor-svelte/lib/X';
+	import Button from '$components/ui/Button.svelte';
+	import Input from '$components/ui/Input.svelte';
+	import Textarea from '$components/ui/Textarea.svelte';
+	import Select from '$components/ui/Select.svelte';
+	import EmptyState from '$components/ui/EmptyState.svelte';
+	import { getSupabase } from '$lib/supabase';
+	import { uploadStudioImage } from '$lib/utils/image';
+	import { slugify } from '$lib/utils/slug';
+	import { toast } from '$lib/stores/toast.svelte';
+	import type { LabItem } from '$types/studio';
+
+	let items = $state<LabItem[]>([]);
+	let showForm = $state(false);
+	let editingId = $state<string | null>(null);
+
+	let titleEn = $state('');
+	let titleMy = $state('');
+	let summaryEn = $state('');
+	let summaryMy = $state('');
+	let coverUrl = $state('');
+	let liveUrl = $state('');
+	let repoUrl = $state('');
+	let tagsText = $state('');
+	let status = $state<'live' | 'experiment' | 'archived'>('live');
+	let uploading = $state(false);
+	let saving = $state(false);
+
+	$effect(() => {
+		loadLab();
+	});
+
+	async function loadLab() {
+		const supabase = getSupabase();
+		if (!supabase) return;
+		const { data } = await supabase
+			.from('lab_items')
+			.select('*')
+			.order('sort_order')
+			.order('created_at', { ascending: false });
+		items = (data as LabItem[]) ?? [];
+	}
+
+	function openNew() {
+		editingId = null;
+		titleEn = '';
+		titleMy = '';
+		summaryEn = '';
+		summaryMy = '';
+		coverUrl = '';
+		liveUrl = '';
+		repoUrl = '';
+		tagsText = '';
+		status = 'live';
+		showForm = true;
+	}
+
+	function openEdit(item: LabItem) {
+		editingId = item.id;
+		titleEn = item.title_en;
+		titleMy = item.title_my;
+		summaryEn = item.summary_en;
+		summaryMy = item.summary_my;
+		coverUrl = item.cover_url;
+		liveUrl = item.live_url;
+		repoUrl = item.repo_url ?? '';
+		tagsText = (item.tags ?? []).join(', ');
+		status = item.status;
+		showForm = true;
+	}
+
+	async function handleCoverUpload(e: Event) {
+		const input = e.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		if (!file) return;
+		uploading = true;
+		try {
+			const uploaded = await uploadStudioImage(file, 'lab');
+			coverUrl = uploaded.url;
+			toast.success('Cover image uploaded');
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : 'Upload failed');
+		} finally {
+			uploading = false;
+			input.value = '';
+		}
+	}
+
+	async function handleSubmit(e: SubmitEvent) {
+		e.preventDefault();
+		const supabase = getSupabase();
+		if (!supabase) {
+			toast.error('Connect Supabase in .env first.');
+			return;
+		}
+		if (!titleEn.trim() || !liveUrl.trim()) return;
+
+		saving = true;
+		const payload = {
+			slug: slugify(titleEn),
+			title_en: titleEn.trim(),
+			title_my: titleMy.trim(),
+			summary_en: summaryEn.trim(),
+			summary_my: summaryMy.trim(),
+			cover_url: coverUrl.trim(),
+			live_url: liveUrl.trim(),
+			repo_url: repoUrl.trim(),
+			tags: tagsText
+				.split(',')
+				.map((t) => t.trim())
+				.filter(Boolean),
+			status
+		};
+
+		const { error } = editingId
+			? await supabase.from('lab_items').update(payload).eq('id', editingId)
+			: await supabase.from('lab_items').insert(payload);
+
+		saving = false;
+		if (error) {
+			toast.error(error.message);
+			return;
+		}
+
+		toast.success(editingId ? 'Lab item updated' : 'Lab item added');
+		showForm = false;
+		await loadLab();
+	}
+
+	async function removeItem(id: string) {
+		const supabase = getSupabase();
+		if (!supabase) return;
+		const { error } = await supabase.from('lab_items').delete().eq('id', id);
+		if (error) {
+			toast.error(error.message);
+			return;
+		}
+		toast.success('Lab item deleted');
+		await loadLab();
+	}
+</script>
+
+<section class="section-head">
+	<div>
+		<h1>Lab</h1>
+		<p>Showcase external online projects, apps, and experiments.</p>
+	</div>
+	<Button variant="primary" size="sm" onclick={openNew}>
+		<Plus size={16} weight="bold" />
+		<span>Add Project</span>
+	</Button>
+</section>
+
+{#if showForm}
+	<form class="form-card" onsubmit={handleSubmit}>
+		<div class="form-card__head">
+			<h2>{editingId ? 'Edit Lab Project' : 'New Lab Project'}</h2>
+			<Button variant="icon" size="sm" ariaLabel="Close" onclick={() => (showForm = false)}>
+				<X size={16} weight="bold" />
+			</Button>
+		</div>
+
+		<label class="upload-trigger">
+			<UploadSimple size={18} />
+			<span>{uploading ? 'Uploading cover...' : coverUrl ? 'Replace Cover Image' : 'Upload Cover Image (WebP)'}</span>
+			<input type="file" accept="image/*" disabled={uploading} onchange={handleCoverUpload} />
+		</label>
+
+		<div class="grid-2">
+			<Input label="Title (EN)" bind:value={titleEn} placeholder="Shader Playground" required />
+			<Input label="Title (MM)" bind:value={titleMy} placeholder="Shader စမ်းသပ်ခန်း" />
+			<Input label="Live URL" type="url" bind:value={liveUrl} placeholder="https://..." required />
+			<Input label="Repo URL (optional)" type="url" bind:value={repoUrl} placeholder="https://github.com/..." />
+			<Input label="Tags (comma-separated)" bind:value={tagsText} placeholder="Three.js, WebGL, App" />
+			<Select
+				label="Status"
+				bind:value={status}
+				options={[
+					{ value: 'live', label: 'Live' },
+					{ value: 'experiment', label: 'Experiment' },
+					{ value: 'archived', label: 'Archived' }
+				]}
+			/>
+		</div>
+
+		<Textarea label="Short Summary (EN)" bind:value={summaryEn} rows={2} maxlength={240} showCount />
+		<Textarea label="Short Summary (MM)" bind:value={summaryMy} rows={2} maxlength={240} showCount />
+
+		<div class="form-actions">
+			<Button type="submit" variant="primary" loading={saving}>
+				{editingId ? 'Save Changes' : 'Add to Lab'}
+			</Button>
+			<Button variant="ghost" onclick={() => (showForm = false)}>Cancel</Button>
+		</div>
+	</form>
+{/if}
+
+{#if items.length > 0}
+	<div class="list">
+		{#each items as item (item.id)}
+			<div class="row">
+				<div class="row__info">
+					<strong>{item.title_en}</strong>
+					<span>{item.live_url}</span>
+				</div>
+				<div class="row__actions">
+					<Button variant="icon" size="sm" ariaLabel="Edit" onclick={() => openEdit(item)}>
+						<PencilSimple size={15} />
+					</Button>
+					<Button variant="icon" size="sm" ariaLabel="Delete" onclick={() => removeItem(item.id)}>
+						<Trash size={15} />
+					</Button>
+				</div>
+			</div>
+		{/each}
+	</div>
+{:else if !showForm}
+	<EmptyState title="No lab projects yet" subtitle="Add links to your standalone web apps and experiments.">
+		{#snippet icon()}
+			<Flask size={26} weight="duotone" />
+		{/snippet}
+		{#snippet action()}
+			<Button variant="primary" onclick={openNew}>Add First Project</Button>
+		{/snippet}
+	</EmptyState>
+{/if}
+
+<style>
+	.section-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-end;
+		justify-content: space-between;
+		gap: 1rem;
+	}
+
+	.section-head h1 {
+		font-size: var(--text-2xl);
+		font-weight: 700;
+		margin-bottom: 0.25rem;
+	}
+
+	.section-head p {
+		font-size: var(--text-sm);
+		color: var(--text-muted);
+	}
+
+	.form-card {
+		padding: 1.35rem;
+		border-radius: var(--radius-lg);
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-default);
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
+	}
+
+	.form-card__head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+
+	.upload-trigger {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.55rem;
+		padding: 1rem;
+		border-radius: var(--radius-md);
+		border: 1px dashed var(--border-strong);
+		background-color: var(--bg-base);
+		color: var(--text-secondary);
+		font-size: var(--text-sm);
+		cursor: pointer;
+
+		&:hover {
+			border-color: var(--color-primary);
+			color: var(--color-primary);
+		}
+	}
+
+	.upload-trigger input {
+		display: none;
+	}
+
+	.grid-2 {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+		gap: 0.85rem;
+	}
+
+	.form-actions {
+		display: flex;
+		gap: 0.75rem;
+	}
+
+	.list {
+		display: flex;
+		flex-direction: column;
+		gap: 0.65rem;
+	}
+
+	.row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 1rem;
+		padding: 0.9rem 1.1rem;
+		border-radius: var(--radius-md);
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-subtle);
+	}
+
+	.row__info {
+		display: flex;
+		flex-direction: column;
+		gap: 0.15rem;
+		min-width: 0;
+	}
+
+	.row__info span {
+		font-size: var(--text-xs);
+		color: var(--text-muted);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.row__actions {
+		display: flex;
+		gap: 0.4rem;
+	}
+</style>

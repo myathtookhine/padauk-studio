@@ -1,7 +1,39 @@
 <script lang="ts">
+	import ArrowUpRight from 'phosphor-svelte/lib/ArrowUpRight';
+	import EnvelopeSimple from 'phosphor-svelte/lib/EnvelopeSimple';
 	import BrandLogo from '$components/BrandLogo.svelte';
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
+	import { getSupabase } from '$lib/supabase';
+	import type { StudioSettings } from '$types/studio';
+
+	let settings = $state<StudioSettings | null>(null);
+
+	$effect(() => {
+		loadSettings();
+	});
+
+	async function loadSettings() {
+		const supabase = getSupabase();
+		if (!supabase) return;
+		const { data } = await supabase.from('studio_settings').select('*').eq('id', 'default').maybeSingle();
+		settings = (data as StudioSettings) ?? null;
+	}
+
+	const tagline = $derived(
+		settings
+			? i18n.pick(settings.tagline_en, settings.tagline_my) || i18n.t.about.subtitle
+			: i18n.t.about.subtitle
+	);
+
+	const aboutText = $derived(
+		settings && (settings.about_en || settings.about_my)
+			? i18n.pick(settings.about_en, settings.about_my)
+			: i18n.pick(
+					`${studioConfig.name} is a personal art gallery and creative coding lab — archiving original paintings, visual studies, and independent web experiments.`,
+					`${studioConfig.name} သည် ကိုယ်ပိုင်ပန်းချီကားများ၊ အနုပညာဖန်တီးမှုများနှင့် အွန်လိုင်းပရောဂျက် စမ်းသပ်ချက်များကို စုစည်းပြသရာ တစ်ကိုယ်တော် စတူဒီယိုဖြစ်ပါသည်။`
+				)
+	);
 </script>
 
 <svelte:head>
@@ -14,17 +46,36 @@
 			<BrandLogo variant="white" size="lg" />
 		</a>
 		<h1 class="about__title">{i18n.t.about.title}</h1>
-		<p class="about__lead">{i18n.t.about.subtitle}</p>
+		<p class="about__lead">{tagline}</p>
 	</header>
 
 	<section class="about__card">
-		<p>
-			{i18n.pick(
-				'Padauk Studio is a personal art gallery and creative coding lab — archiving original paintings, visual studies, and independent web experiments.',
-				'Padauk Studio သည် ကိုယ်ပိုင်ပန်းချီကားများ၊ အနုပညာဖန်တီးမှုများနှင့် အွန်လိုင်းပရောဂျက် စမ်းသပ်ချက်များကို စုစည်းပြသရာ တစ်ကိုယ်တော် စတူဒီယိုဖြစ်ပါသည်။'
-			)}
-		</p>
+		<p>{aboutText}</p>
 	</section>
+
+	{#if settings?.email || (settings?.socials && settings.socials.length > 0)}
+		<section class="about__links">
+			{#if settings.email}
+				<a href="mailto:{settings.email}" class="link-row">
+					<span class="link-row__left">
+						<EnvelopeSimple size={18} />
+						<span>{settings.email}</span>
+					</span>
+					<ArrowUpRight size={16} />
+				</a>
+			{/if}
+
+			{#each settings.socials ?? [] as social (social.url)}
+				<a href={social.url} target="_blank" rel="noopener noreferrer" class="link-row">
+					<span class="link-row__left">
+						<strong class="platform">{social.platform}</strong>
+						<span>{social.handle}</span>
+					</span>
+					<ArrowUpRight size={16} />
+				</a>
+			{/each}
+		</section>
+	{/if}
 </article>
 
 <style>
@@ -34,7 +85,7 @@
 		padding: 2rem 1.25rem 3rem;
 		display: flex;
 		flex-direction: column;
-		gap: 2rem;
+		gap: 1.75rem;
 	}
 
 	.about__header {
@@ -61,5 +112,45 @@
 		border-radius: var(--radius-lg);
 		color: var(--text-secondary);
 		line-height: 1.75;
+		white-space: pre-line;
+	}
+
+	.about__links {
+		display: flex;
+		flex-direction: column;
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-subtle);
+		border-radius: var(--radius-md);
+		overflow: hidden;
+	}
+
+	.link-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0.95rem 1.15rem;
+		color: var(--text-primary);
+		font-size: var(--text-sm);
+		transition: background-color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			background-color: var(--bg-elevated);
+			color: var(--color-primary);
+		}
+	}
+
+	.link-row + .link-row {
+		border-top: 1px solid var(--border-subtle);
+	}
+
+	.link-row__left {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.6rem;
+	}
+
+	.platform {
+		text-transform: capitalize;
+		font-weight: 600;
 	}
 </style>

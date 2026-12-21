@@ -1,193 +1,178 @@
 <script lang="ts">
-	import ArrowLeft from 'phosphor-svelte/lib/ArrowLeft';
-	import Globe from 'phosphor-svelte/lib/Globe';
-	import InstagramLogo from 'phosphor-svelte/lib/InstagramLogo';
-	import Sparkle from 'phosphor-svelte/lib/Sparkle';
-	import CaretRight from 'phosphor-svelte/lib/CaretRight';
-	import BrandLogo from '$components/BrandLogo.svelte';
+	import Images from 'phosphor-svelte/lib/Images';
+	import Tag from 'phosphor-svelte/lib/Tag';
+	import Flask from 'phosphor-svelte/lib/Flask';
+	import DownloadSimple from 'phosphor-svelte/lib/DownloadSimple';
+	import Plus from 'phosphor-svelte/lib/Plus';
 	import Button from '$components/ui/Button.svelte';
-	import Input from '$components/ui/Input.svelte';
-	import Textarea from '$components/ui/Textarea.svelte';
-	import InputGroup from '$components/ui/InputGroup.svelte';
-	import Select from '$components/ui/Select.svelte';
-	import Tabs from '$components/ui/Tabs.svelte';
-	import EmptyState from '$components/ui/EmptyState.svelte';
+	import { getSupabase } from '$lib/supabase';
 	import { toast } from '$lib/stores/toast.svelte';
-	import { i18n } from '$lib/i18n/index.svelte';
-	import { studioConfig } from '$lib/config/studio.config';
 
-	let activeTab = $state('artworks');
-	let title = $state('');
-	let bio = $state('');
-	let website = $state('padauk.studio');
-	let instagram = $state('');
-	let category = $state('painting');
+	let stats = $state({ artworks: 0, categories: 0, lab: 0 });
+	let exporting = $state(false);
 
-	const tabs = [
-		{ id: 'artworks', label: 'Artworks', count: 0 },
-		{ id: 'lab', label: 'Lab', count: 0 },
-		{ id: 'settings', label: 'Settings' }
-	];
-</script>
+	$effect(() => {
+		loadStats();
+	});
 
-<svelte:head>
-	<title>Admin — {studioConfig.name}</title>
-</svelte:head>
+	async function loadStats() {
+		const supabase = getSupabase();
+		if (!supabase) return;
 
-<div class="admin">
-	<header class="admin__topbar">
-		<Button href="/" variant="icon" ariaLabel="Back to Studio">
-			<ArrowLeft size={18} />
-		</Button>
-		<BrandLogo variant="white" size="sm" />
-		<Button
-			variant="secondary"
-			size="sm"
-			onclick={() => i18n.toggle()}
-		>
-			{i18n.locale.toUpperCase()}
-		</Button>
-	</header>
+		const [artRes, catRes, labRes] = await Promise.all([
+			supabase.from('artworks').select('id', { count: 'exact', head: true }),
+			supabase.from('categories').select('id', { count: 'exact', head: true }),
+			supabase.from('lab_items').select('id', { count: 'exact', head: true })
+		]);
 
-	<section class="admin__intro">
-		<h1>{i18n.t.admin.title}</h1>
-		<p>{i18n.t.admin.subtitle}</p>
-		<div class="admin__actions">
-			<Button
-				variant="primary"
-				fullWidth
-				onclick={() => toast.success('Padauk Design System is ready!')}
-			>
-				{i18n.t.admin.create}
-			</Button>
-			<Button
-				variant="secondary"
-				fullWidth
-				onclick={() => toast.push('Supabase auth & CRUD will be connected in Phase 2.')}
-			>
-				{i18n.t.admin.designPreview}
-			</Button>
-		</div>
-	</section>
-
-	<Tabs items={tabs} bind:active={activeTab} variant="underline" />
-
-	{#if activeTab === 'settings'}
-		<form
-			class="admin__form"
-			onsubmit={(e) => {
-				e.preventDefault();
-				toast.success('Preview form submitted');
-			}}
-		>
-			<Input label="Studio Name" bind:value={title} placeholder="Padauk Studio">
-				{#snippet trailing()}
-					<CaretRight size={16} weight="bold" />
-				{/snippet}
-			</Input>
-
-			<Select
-				label="Default Category"
-				bind:value={category}
-				options={[
-					{ value: 'painting', label: 'Painting' },
-					{ value: 'sketch', label: 'Sketch' },
-					{ value: 'digital', label: 'Digital' }
-				]}
-			/>
-
-			<Textarea
-				label="Bio"
-				bind:value={bio}
-				placeholder="Tell people about Padauk Studio"
-				maxlength={240}
-				showCount
-			/>
-
-			<Input label="Website" bind:value={website} placeholder="padauk.studio">
-				{#snippet leading()}
-					<Globe size={17} />
-				{/snippet}
-			</Input>
-
-			<InputGroup label="Socials" hint="Add social handles">
-				<Input grouped bind:value={instagram} placeholder="@padaukstudio">
-					{#snippet leading()}
-						<InstagramLogo size={18} />
-					{/snippet}
-				</Input>
-			</InputGroup>
-
-			<Button type="submit" variant="primary" fullWidth>
-				{i18n.t.admin.save}
-			</Button>
-		</form>
-	{:else}
-		<div class="admin__empty">
-			<EmptyState
-				title="Ready for Phase 2 (Supabase)"
-				subtitle="Connect your Supabase project to manage artworks, categories, and lab showcases here."
-			>
-				{#snippet icon()}
-					<Sparkle size={26} weight="duotone" />
-				{/snippet}
-				{#snippet action()}
-					<Button variant="secondary" onclick={() => (activeTab = 'settings')}>
-						Inspect Form Design System
-					</Button>
-				{/snippet}
-			</EmptyState>
-		</div>
-	{/if}
-</div>
-
-<style>
-	.admin {
-		max-width: 560px;
-		margin: 0 auto;
-		padding: 1.25rem 1.25rem 3rem;
-		display: flex;
-		flex-direction: column;
-		gap: 1.5rem;
+		stats = {
+			artworks: artRes.count ?? 0,
+			categories: catRes.count ?? 0,
+			lab: labRes.count ?? 0
+		};
 	}
 
-	.admin__topbar {
+	async function exportBackup() {
+		const supabase = getSupabase();
+		if (!supabase) {
+			toast.error('Connect Supabase first to export backup.');
+			return;
+		}
+
+		exporting = true;
+		try {
+			const [artworks, categories, lab_items, studio_settings] = await Promise.all([
+				supabase.from('artworks').select('*').order('sort_order'),
+				supabase.from('categories').select('*').order('sort_order'),
+				supabase.from('lab_items').select('*').order('sort_order'),
+				supabase.from('studio_settings').select('*')
+			]);
+
+			const payload = {
+				exported_at: new Date().toISOString(),
+				artworks: artworks.data ?? [],
+				categories: categories.data ?? [],
+				lab_items: lab_items.data ?? [],
+				studio_settings: studio_settings.data ?? []
+			};
+
+			const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+			const url = URL.createObjectURL(blob);
+			const a = document.createElement('a');
+			a.href = url;
+			a.download = `padauk-studio-backup-${new Date().toISOString().slice(0, 10)}.json`;
+			a.click();
+			URL.revokeObjectURL(url);
+
+			toast.success('Backup JSON downloaded');
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : 'Backup export failed');
+		} finally {
+			exporting = false;
+		}
+	}
+</script>
+
+<section class="dash-head">
+	<div>
+		<h1>Overview</h1>
+		<p>Manage your artworks, lab showcases, and cloud backup.</p>
+	</div>
+	<div class="dash-actions">
+		<Button href="/admin/artworks" variant="primary" size="sm">
+			<Plus size={16} weight="bold" />
+			<span>New Artwork</span>
+		</Button>
+		<Button variant="secondary" size="sm" loading={exporting} onclick={exportBackup}>
+			<DownloadSimple size={16} />
+			<span>Export JSON</span>
+		</Button>
+	</div>
+</section>
+
+<section class="stat-grid">
+	<a href="/admin/artworks" class="stat-card">
+		<div class="stat-card__icon"><Images size={22} weight="duotone" /></div>
+		<span class="stat-card__value">{stats.artworks}</span>
+		<span class="stat-card__label">Artworks</span>
+	</a>
+
+	<a href="/admin/categories" class="stat-card">
+		<div class="stat-card__icon"><Tag size={22} weight="duotone" /></div>
+		<span class="stat-card__value">{stats.categories}</span>
+		<span class="stat-card__label">Categories</span>
+	</a>
+
+	<a href="/admin/lab" class="stat-card">
+		<div class="stat-card__icon"><Flask size={22} weight="duotone" /></div>
+		<span class="stat-card__value">{stats.lab}</span>
+		<span class="stat-card__label">Lab Showcases</span>
+	</a>
+</section>
+
+<style>
+	.dash-head {
 		display: flex;
-		align-items: center;
+		flex-wrap: wrap;
+		align-items: flex-end;
 		justify-content: space-between;
 		gap: 1rem;
 	}
 
-	.admin__intro {
-		display: flex;
-		flex-direction: column;
-		gap: 0.5rem;
-	}
-
-	.admin__intro h1 {
+	.dash-head h1 {
 		font-size: var(--text-2xl);
 		font-weight: 700;
+		margin-bottom: 0.25rem;
 	}
 
-	.admin__intro p {
+	.dash-head p {
 		font-size: var(--text-sm);
 		color: var(--text-muted);
 	}
 
-	.admin__actions {
-		display: grid;
-		grid-template-columns: 1fr 1fr;
-		gap: 0.75rem;
-		margin-top: 0.75rem;
+	.dash-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.6rem;
 	}
 
-	.admin__form {
+	.stat-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+		gap: 0.9rem;
+	}
+
+	.stat-card {
 		display: flex;
 		flex-direction: column;
-		gap: 1.15rem;
+		gap: 0.45rem;
+		padding: 1.25rem;
+		border-radius: var(--radius-lg);
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-subtle);
+		transition:
+			border-color var(--duration-fast) var(--ease-out),
+			transform var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			border-color: var(--color-primary);
+			transform: translateY(-2px);
+		}
 	}
 
-	.admin__empty {
-		margin-top: 0.25rem;
+	.stat-card__icon {
+		color: var(--color-primary);
+		margin-bottom: 0.25rem;
+	}
+
+	.stat-card__value {
+		font-family: var(--font-display);
+		font-size: var(--text-2xl);
+		font-weight: 700;
+	}
+
+	.stat-card__label {
+		font-size: var(--text-sm);
+		color: var(--text-muted);
 	}
 </style>

@@ -6,10 +6,25 @@
 	import Button from '$components/ui/Button.svelte';
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
+	import { getSupabase } from '$lib/supabase';
 	import type { LabItem } from '$types/studio';
 
-	// Will be hydrated from Supabase in Phase 2
-	const labItems: LabItem[] = [];
+	let labItems = $state<LabItem[]>([]);
+
+	$effect(() => {
+		loadLab();
+	});
+
+	async function loadLab() {
+		const supabase = getSupabase();
+		if (!supabase) return;
+		const { data } = await supabase
+			.from('lab_items')
+			.select('*')
+			.order('sort_order', { ascending: true })
+			.order('created_at', { ascending: false });
+		labItems = (data as LabItem[]) ?? [];
+	}
 </script>
 
 <svelte:head>
@@ -29,15 +44,24 @@
 		<div class="lab-grid">
 			{#each labItems as item (item.id)}
 				<a href={item.live_url} target="_blank" rel="noopener noreferrer" class="lab-card">
-					<div class="lab-card__cover">
-						<img src={item.cover_url} alt={i18n.pick(item.title_en, item.title_my)} loading="lazy" />
-					</div>
+					{#if item.cover_url}
+						<div class="lab-card__cover">
+							<img src={item.cover_url} alt={i18n.pick(item.title_en, item.title_my)} loading="lazy" />
+						</div>
+					{/if}
 					<div class="lab-card__body">
 						<div class="lab-card__top">
 							<h2>{i18n.pick(item.title_en, item.title_my)}</h2>
 							<ArrowUpRight size={18} />
 						</div>
 						<p>{i18n.pick(item.summary_en, item.summary_my)}</p>
+						{#if item.tags.length > 0}
+							<div class="lab-tags">
+								{#each item.tags as tag (tag)}
+									<span class="lab-tag">{tag}</span>
+								{/each}
+							</div>
+						{/if}
 					</div>
 				</a>
 			{/each}
@@ -49,7 +73,7 @@
 					<Flask size={26} weight="duotone" />
 				{/snippet}
 				{#snippet action()}
-					<Button href="/admin" variant="secondary" size="md">
+					<Button href="/admin/lab" variant="secondary" size="md">
 						{i18n.t.gallery.openAdmin}
 					</Button>
 				{/snippet}
@@ -127,7 +151,7 @@
 		padding: 1.15rem 1.25rem 1.35rem;
 		display: flex;
 		flex-direction: column;
-		gap: 0.45rem;
+		gap: 0.5rem;
 	}
 
 	.lab-card__top {
@@ -145,5 +169,20 @@
 	.lab-card__body p {
 		font-size: var(--text-sm);
 		color: var(--text-muted);
+	}
+
+	.lab-tags {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.4rem;
+		margin-top: 0.35rem;
+	}
+
+	.lab-tag {
+		font-size: var(--text-xs);
+		padding: 0.18rem 0.6rem;
+		border-radius: var(--radius-pill);
+		background-color: var(--bg-elevated);
+		color: var(--text-secondary);
 	}
 </style>
