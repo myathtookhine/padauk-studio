@@ -4,12 +4,22 @@
 	import Flask from 'phosphor-svelte/lib/Flask';
 	import DownloadSimple from 'phosphor-svelte/lib/DownloadSimple';
 	import Plus from 'phosphor-svelte/lib/Plus';
+	import CheckCircle from 'phosphor-svelte/lib/CheckCircle';
+	import ArrowRight from 'phosphor-svelte/lib/ArrowRight';
 	import Button from '$components/ui/Button.svelte';
 	import { getSupabase } from '$lib/supabase';
 	import { toast } from '$lib/stores/toast.svelte';
+	import type { Artwork } from '$types/studio';
+
+	type ArtworkSummary = Pick<Artwork, 'id' | 'title_en' | 'title_my' | 'status'>;
 
 	let stats = $state({ artworks: 0, categories: 0, lab: 0 });
+	let artworkSummaries = $state<ArtworkSummary[]>([]);
+	let loaded = $state(false);
 	let exporting = $state(false);
+
+	const draftArtworks = $derived(artworkSummaries.filter((a) => a.status === 'draft'));
+	const untranslatedArtworks = $derived(artworkSummaries.filter((a) => !a.title_my?.trim()));
 
 	$effect(() => {
 		loadStats();
@@ -20,16 +30,22 @@
 		if (!supabase) return;
 
 		const [artRes, catRes, labRes] = await Promise.all([
-			supabase.from('artworks').select('id', { count: 'exact', head: true }),
+			supabase
+				.from('artworks')
+				.select('id, title_en, title_my, status', { count: 'exact' })
+				.order('sort_order')
+				.order('created_at', { ascending: false }),
 			supabase.from('categories').select('id', { count: 'exact', head: true }),
 			supabase.from('lab_items').select('id', { count: 'exact', head: true })
 		]);
 
+		artworkSummaries = (artRes.data as ArtworkSummary[]) ?? [];
 		stats = {
-			artworks: artRes.count ?? 0,
+			artworks: artRes.count ?? artworkSummaries.length,
 			categories: catRes.count ?? 0,
 			lab: labRes.count ?? 0
 		};
+		loaded = true;
 	}
 
 	async function exportBackup() {
@@ -117,6 +133,51 @@
 	</a>
 </section>
 
+{#if loaded}
+	<section class="attention-section">
+		{#if draftArtworks.length === 0 && untranslatedArtworks.length === 0}
+			<div class="all-clear">
+				<CheckCircle size={20} weight="duotone" />
+				<span>Everything is published and translated.</span>
+			</div>
+		{:else}
+			<div class="attention-grid">
+				{#if draftArtworks.length > 0}
+					<div class="attention-card">
+						<h2>Draft artworks ({draftArtworks.length})</h2>
+						<ul class="attention-list">
+							{#each draftArtworks as item (item.id)}
+								<li>
+									<a href="/admin/artworks" class="attention-link">
+										<span>{item.title_en}</span>
+										<ArrowRight size={15} />
+									</a>
+								</li>
+							{/each}
+						</ul>
+					</div>
+				{/if}
+
+				{#if untranslatedArtworks.length > 0}
+					<div class="attention-card">
+						<h2>Missing Myanmar title ({untranslatedArtworks.length})</h2>
+						<ul class="attention-list">
+							{#each untranslatedArtworks as item (item.id)}
+								<li>
+									<a href="/admin/artworks" class="attention-link">
+										<span>{item.title_en}</span>
+										<ArrowRight size={15} />
+									</a>
+								</li>
+							{/each}
+						</ul>
+					</div>
+				{/if}
+			</div>
+		{/if}
+	</section>
+{/if}
+
 <style>
 	.dash-head {
 		display: flex;
@@ -167,6 +228,12 @@
 		}
 	}
 
+	@media (prefers-reduced-motion: reduce) {
+		.stat-card:hover {
+			transform: none;
+		}
+	}
+
 	.stat-card__icon {
 		color: var(--color-primary);
 		margin-bottom: 0.25rem;
@@ -181,5 +248,69 @@
 	.stat-card__label {
 		font-size: var(--text-sm);
 		color: var(--text-muted);
+	}
+
+	.all-clear {
+		display: flex;
+		align-items: center;
+		gap: 0.65rem;
+		padding: 1rem 1.25rem;
+		border-radius: var(--radius-md);
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-subtle);
+		color: var(--text-secondary);
+		font-size: var(--text-sm);
+	}
+
+	.all-clear :global(svg) {
+		color: var(--color-success);
+	}
+
+	.attention-grid {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+		gap: 0.9rem;
+	}
+
+	.attention-card {
+		padding: 1.15rem 1.25rem;
+		border-radius: var(--radius-lg);
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-subtle);
+		display: flex;
+		flex-direction: column;
+		gap: 0.75rem;
+	}
+
+	.attention-card h2 {
+		font-size: var(--text-base);
+		font-weight: 600;
+	}
+
+	.attention-list {
+		list-style: none;
+		display: flex;
+		flex-direction: column;
+		gap: 0.35rem;
+	}
+
+	.attention-link {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+		min-height: 44px;
+		padding: 0.45rem 0.75rem;
+		border-radius: var(--radius-sm);
+		background-color: var(--bg-input);
+		border: 1px solid var(--border-subtle);
+		font-size: var(--text-sm);
+		color: var(--text-primary);
+		transition: border-color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			border-color: var(--color-primary);
+			color: var(--color-primary);
+		}
 	}
 </style>

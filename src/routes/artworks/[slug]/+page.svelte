@@ -117,7 +117,7 @@
 	);
 	const displayMedium = $derived(artwork ? i18n.pick(artwork.medium_en, artwork.medium_my) : '');
 	const displayStory = $derived(artwork ? i18n.pick(artwork.description_en, artwork.description_my) : '');
-	const hasMeta = $derived(Boolean(displayCategory || displayMedium || artwork?.dimensions || artwork?.year));
+	const hasMeta = $derived(Boolean(displayMedium || artwork?.dimensions || artwork?.year));
 </script>
 
 <svelte:head>
@@ -179,12 +179,6 @@
 
 				{#if hasMeta}
 					<dl class="meta-list">
-						{#if displayCategory}
-							<div>
-								<dt>{i18n.t.gallery.category}</dt>
-								<dd>{displayCategory}</dd>
-							</div>
-						{/if}
 						{#if displayMedium}
 							<div>
 								<dt>{i18n.t.gallery.medium}</dt>
@@ -342,9 +336,7 @@
 	}
 
 	.detail-frame {
-		border-radius: var(--radius-md);
-		overflow: hidden;
-		background-color: var(--bg-surface);
+		background-color: transparent;
 	}
 
 	.image-trigger {
@@ -438,6 +430,11 @@
 		color: var(--color-primary);
 	}
 
+	:global(:lang(my)) .detail-category {
+		letter-spacing: 0;
+		text-transform: none;
+	}
+
 	.detail-info h1 {
 		font-size: var(--text-2xl);
 		font-weight: 700;
@@ -482,6 +479,11 @@
 		letter-spacing: 0.06em;
 		text-transform: uppercase;
 		color: var(--text-muted);
+	}
+
+	:global(:lang(my)) .detail-story-wrap h2 {
+		letter-spacing: 0;
+		text-transform: none;
 	}
 
 	.detail-story {
