@@ -1,177 +1,91 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import House from 'phosphor-svelte/lib/House';
-	import Flask from 'phosphor-svelte/lib/Flask';
-	import Info from 'phosphor-svelte/lib/Info';
-	import Translate from 'phosphor-svelte/lib/Translate';
-	import { i18n } from '$lib/i18n/index.svelte';
-	import { studioConfig } from '$lib/config/studio.config';
+	import { getPublicNavItems } from '$lib/config/public-nav';
 
 	const pathname = $derived(page.url.pathname);
-
-	const navItems = $derived([
-		{
-			href: '/',
-			label: i18n.t.nav.artworks,
-			icon: House,
-			match: (p: string) => p === '/' || p.startsWith('/artworks')
-		},
-		...(studioConfig.features.lab
-			? [
-					{
-						href: '/lab',
-						label: i18n.t.nav.lab,
-						icon: Flask,
-						match: (p: string) => p.startsWith('/lab')
-					}
-				]
-			: []),
-		{
-			href: '/about',
-			label: i18n.t.nav.about,
-			icon: Info,
-			match: (p: string) => p.startsWith('/about')
-		}
-	]);
+	const navItems = $derived(getPublicNavItems());
 </script>
 
-<nav class="floating-nav" aria-label="Primary navigation">
-	<div class="pill">
-		{#each navItems as item (item.href)}
-			<a
-				href={item.href}
-				class={['pill__item', item.match(pathname) && 'pill__item--active']}
-				aria-current={item.match(pathname) ? 'page' : undefined}
-				aria-label={item.label}
-			>
-				<span class="pill__icon" aria-hidden="true">
-					<item.icon size={21} weight={item.match(pathname) ? 'fill' : 'regular'} />
-				</span>
-				<span class="pill__label">{item.label}</span>
-			</a>
-		{/each}
-	</div>
-
-	{#if studioConfig.features.bilingual}
-		<button
-			type="button"
-			class="lang-btn"
-			aria-label="Toggle language"
-			title={i18n.locale === 'en' ? 'Switch to Myanmar' : 'Switch to English'}
-			onclick={() => i18n.toggle()}
+<nav class="bottom-nav" aria-label="Primary navigation">
+	{#each navItems as item (item.href)}
+		<a
+			href={item.href}
+			class={['bottom-nav__item', item.match(pathname) && 'bottom-nav__item--active']}
+			aria-current={item.match(pathname) ? 'page' : undefined}
 		>
-			<Translate size={18} weight="regular" />
-			<span>{i18n.locale.toUpperCase()}</span>
-		</button>
-	{/if}
+			<span class="bottom-nav__icon" aria-hidden="true">
+				<item.icon size={22} weight={item.match(pathname) ? 'fill' : 'regular'} />
+			</span>
+			<span class="bottom-nav__label">{item.label}</span>
+		</a>
+	{/each}
 </nav>
 
 <style>
-	.floating-nav {
+	.bottom-nav {
 		position: fixed;
-		left: 50%;
-		bottom: max(1rem, env(safe-area-inset-bottom));
-		transform: translateX(-50%);
+		left: 0;
+		right: 0;
+		bottom: 0;
 		z-index: 40;
 		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		width: max-content;
-		max-width: calc(100vw - 1.5rem);
+		align-items: stretch;
+		height: calc(64px + env(safe-area-inset-bottom));
+		padding-bottom: env(safe-area-inset-bottom);
+		background-color: var(--bg-surface);
+		border-top: 1px solid var(--border-subtle);
 	}
 
-	.pill {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.25rem;
-		padding: 0.35rem;
-		border-radius: var(--radius-pill);
-		background-color: var(--bg-glass);
-		backdrop-filter: blur(18px);
-		-webkit-backdrop-filter: blur(18px);
-		border: 1px solid var(--border-default);
-		box-shadow: var(--shadow-pill);
+	@media (min-width: 768px) {
+		.bottom-nav {
+			display: none;
+		}
 	}
 
-	.pill__item {
-		display: inline-flex;
+	.bottom-nav__item {
+		position: relative;
+		flex: 1;
+		display: flex;
+		flex-direction: column;
 		align-items: center;
 		justify-content: center;
-		gap: 0.45rem;
-		min-width: 44px;
-		height: 42px;
-		padding: 0 0.75rem;
-		border-radius: var(--radius-pill);
-		color: var(--text-muted);
-		font-size: var(--text-sm);
-		font-weight: 500;
-		transition:
-			background-color var(--duration-fast) var(--ease-out),
-			color var(--duration-fast) var(--ease-out);
+		gap: 0.2rem;
+		min-width: 0;
+		color: var(--text-secondary);
+		transition: color var(--duration-fast) var(--ease-out);
 
 		&:hover {
 			color: var(--text-primary);
 		}
 	}
 
-	.pill__icon {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 21px;
-		height: 21px;
-		flex-shrink: 0;
+	.bottom-nav__item--active {
+		color: var(--text-primary);
 	}
 
-	.pill__item--active {
+	.bottom-nav__item--active::before {
+		content: '';
+		position: absolute;
+		top: 0;
+		left: 16%;
+		right: 16%;
+		height: 2px;
 		background-color: var(--color-primary);
-		color: var(--color-primary-ink);
-		font-weight: 600;
-
-		&:hover {
-			color: var(--color-primary-ink);
-		}
 	}
 
-	.pill__label {
-		display: none;
-	}
-
-	@media (min-width: 640px) {
-		.pill__item {
-			padding: 0 1rem;
-		}
-
-		.pill__label {
-			display: inline;
-		}
-	}
-
-	.lang-btn {
+	.bottom-nav__icon {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		gap: 0.35rem;
-		height: 50px;
-		padding: 0 0.9rem;
-		border-radius: var(--radius-pill);
-		background-color: var(--bg-glass);
-		backdrop-filter: blur(18px);
-		-webkit-backdrop-filter: blur(18px);
-		border: 1px solid var(--border-default);
-		box-shadow: var(--shadow-pill);
-		color: var(--text-secondary);
-		font-size: var(--text-xs);
-		font-weight: 600;
-		letter-spacing: 0.04em;
+		width: 22px;
+		height: 22px;
 		flex-shrink: 0;
-		transition:
-			border-color var(--duration-fast) var(--ease-out),
-			color var(--duration-fast) var(--ease-out);
+	}
 
-		&:hover {
-			color: var(--color-primary);
-			border-color: var(--border-strong);
-		}
+	.bottom-nav__label {
+		font-size: var(--text-xs);
+		font-weight: 500;
+		line-height: 1.2;
+		white-space: nowrap;
 	}
 </style>
