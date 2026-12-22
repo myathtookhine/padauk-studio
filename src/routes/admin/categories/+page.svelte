@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import Trash from 'phosphor-svelte/lib/Trash';
 	import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
 	import Tag from 'phosphor-svelte/lib/Tag';
@@ -16,6 +17,7 @@
 	let nameMy = $state('');
 	let sortOrder = $state('0');
 	let saving = $state(false);
+	let editorEl = $state<HTMLFormElement | null>(null);
 
 	$effect(() => {
 		loadCategories();
@@ -35,11 +37,14 @@
 		items = (data as Category[]) ?? [];
 	}
 
-	function startEdit(cat: Category) {
+	async function startEdit(cat: Category) {
 		editingId = cat.id;
 		nameEn = cat.name_en;
 		nameMy = cat.name_my;
 		sortOrder = String(cat.sort_order ?? 0);
+		await tick();
+		editorEl?.scrollIntoView({ block: 'nearest' });
+		editorEl?.querySelector<HTMLInputElement>('input[required]')?.focus();
 	}
 
 	function resetForm() {
@@ -113,7 +118,7 @@
 	<p>Organize artworks into filter tabs on the Home gallery.</p>
 </section>
 
-<form class="editor-card" onsubmit={handleSubmit}>
+<form class="editor-card" bind:this={editorEl} onsubmit={handleSubmit}>
 	<div class="editor-grid">
 		<Input label="Name (EN)" bind:value={nameEn} placeholder="Oil Paintings" required />
 		<Input label="Name (MM)" bind:value={nameMy} placeholder="ဆီဆေးပန်းချီ" />

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import Plus from 'phosphor-svelte/lib/Plus';
 	import Trash from 'phosphor-svelte/lib/Trash';
 	import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
@@ -32,6 +33,7 @@
 	let status = $state<'live' | 'experiment' | 'archived'>('live');
 	let uploading = $state(false);
 	let saving = $state(false);
+	let editorEl = $state<HTMLFormElement | null>(null);
 
 	$effect(() => {
 		loadLab();
@@ -48,6 +50,24 @@
 		items = (data as LabItem[]) ?? [];
 	}
 
+	async function focusEditor() {
+		await tick();
+		editorEl?.scrollIntoView({ block: 'nearest' });
+		editorEl?.querySelector<HTMLInputElement>('input[required]')?.focus();
+	}
+
+	async function closeForm() {
+		const returnId = editingId;
+		showForm = false;
+		editingId = null;
+		if (returnId) {
+			await tick();
+			document
+				.querySelector<HTMLButtonElement>(`[data-row-id="${returnId}"] button[aria-label="Edit"]`)
+				?.focus();
+		}
+	}
+
 	function openNew() {
 		editingId = null;
 		titleEn = '';
@@ -61,6 +81,7 @@
 		tagsText = '';
 		status = 'live';
 		showForm = true;
+		focusEditor();
 	}
 
 	function openEdit(item: LabItem) {
@@ -76,6 +97,7 @@
 		tagsText = (item.tags ?? []).join(', ');
 		status = item.status;
 		showForm = true;
+		focusEditor();
 	}
 
 	async function handleCoverUpload(e: Event) {
@@ -181,11 +203,11 @@
 	</Button>
 </section>
 
-{#if showForm}
-	<form class="form-card" onsubmit={handleSubmit}>
+{#snippet editor()}
+	<form class="form-card" bind:this={editorEl} onsubmit={handleSubmit}>
 		<div class="form-card__head">
 			<h2>{editingId ? 'Edit Lab Project' : 'New Lab Project'}</h2>
-			<Button variant="icon" size="sm" ariaLabel="Close" onclick={() => (showForm = false)}>
+			<Button variant="icon" size="sm" ariaLabel="Close" onclick={closeForm}>
 				<X size={16} weight="bold" />
 			</Button>
 		</div>
@@ -241,28 +263,36 @@
 			<Button type="submit" variant="primary" loading={saving}>
 				{editingId ? 'Save Changes' : 'Add to Lab'}
 			</Button>
-			<Button variant="ghost" onclick={() => (showForm = false)}>Cancel</Button>
+			<Button variant="ghost" onclick={closeForm}>Cancel</Button>
 		</div>
 	</form>
+{/snippet}
+
+{#if showForm && !editingId}
+	{@render editor()}
 {/if}
 
 {#if items.length > 0}
 	<div class="list">
 		{#each items as item (item.id)}
-			<div class="row">
-				<div class="row__info">
-					<strong>{item.title_en}</strong>
-					<span>{item.live_url}</span>
+			{#if showForm && editingId === item.id}
+				{@render editor()}
+			{:else}
+				<div class="row" data-row-id={item.id}>
+					<div class="row__info">
+						<strong>{item.title_en}</strong>
+						<span>{item.live_url}</span>
+					</div>
+					<div class="row__actions">
+						<Button variant="icon" size="sm" ariaLabel="Edit" onclick={() => openEdit(item)}>
+							<PencilSimple size={15} />
+						</Button>
+						<Button variant="icon" size="sm" ariaLabel="Delete" onclick={() => removeItem(item)}>
+							<Trash size={15} />
+						</Button>
+					</div>
 				</div>
-				<div class="row__actions">
-					<Button variant="icon" size="sm" ariaLabel="Edit" onclick={() => openEdit(item)}>
-						<PencilSimple size={15} />
-					</Button>
-					<Button variant="icon" size="sm" ariaLabel="Delete" onclick={() => removeItem(item)}>
-						<Trash size={15} />
-					</Button>
-				</div>
-			</div>
+			{/if}
 		{/each}
 	</div>
 {:else if !showForm}
@@ -300,7 +330,7 @@
 		padding: 1.35rem;
 		border-radius: var(--radius-lg);
 		background-color: var(--bg-surface);
-		border: 1px solid var(--border-default);
+		border: 2px solid var(--color-primary);
 		display: flex;
 		flex-direction: column;
 		gap: 1rem;

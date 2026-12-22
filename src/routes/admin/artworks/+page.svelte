@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import Plus from 'phosphor-svelte/lib/Plus';
 	import Trash from 'phosphor-svelte/lib/Trash';
 	import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
@@ -37,6 +38,7 @@
 
 	let uploading = $state(false);
 	let saving = $state(false);
+	let editorEl = $state<HTMLFormElement | null>(null);
 
 	$effect(() => {
 		loadData();
@@ -55,6 +57,24 @@
 		categories = (catRes.data as Category[]) ?? [];
 	}
 
+	async function focusEditor() {
+		await tick();
+		editorEl?.scrollIntoView({ block: 'nearest' });
+		editorEl?.querySelector<HTMLInputElement>('input[required]')?.focus();
+	}
+
+	async function closeForm() {
+		const returnId = editingId;
+		showForm = false;
+		editingId = null;
+		if (returnId) {
+			await tick();
+			document
+				.querySelector<HTMLButtonElement>(`[data-row-id="${returnId}"] button[aria-label="Edit artwork"]`)
+				?.focus();
+		}
+	}
+
 	function openNew() {
 		editingId = null;
 		titleEn = '';
@@ -71,6 +91,7 @@
 		images = [];
 		formMedia = [];
 		showForm = true;
+		focusEditor();
 	}
 
 	function openEdit(art: Artwork) {
@@ -89,6 +110,7 @@
 		images = [...(art.images ?? [])];
 		formMedia = images.map((img) => img.url);
 		showForm = true;
+		focusEditor();
 	}
 
 	async function handleFileSelect(e: Event) {
@@ -204,11 +226,11 @@
 	</Button>
 </section>
 
-{#if showForm}
-	<form class="form-card" onsubmit={handleSubmit}>
+{#snippet editor()}
+	<form class="form-card" bind:this={editorEl} onsubmit={handleSubmit}>
 		<div class="form-card__head">
 			<h2>{editingId ? 'Edit Artwork' : 'New Artwork'}</h2>
-			<Button variant="icon" size="sm" ariaLabel="Close form" onclick={() => (showForm = false)}>
+			<Button variant="icon" size="sm" ariaLabel="Close form" onclick={closeForm}>
 				<X size={16} weight="bold" />
 			</Button>
 		</div>
@@ -275,40 +297,48 @@
 			<Button type="submit" variant="primary" loading={saving}>
 				{editingId ? 'Save Changes' : 'Publish Artwork'}
 			</Button>
-			<Button variant="ghost" onclick={() => (showForm = false)}>Cancel</Button>
+			<Button variant="ghost" onclick={closeForm}>Cancel</Button>
 		</div>
 	</form>
+{/snippet}
+
+{#if showForm && !editingId}
+	{@render editor()}
 {/if}
 
 {#if artworks.length > 0}
 	<div class="art-list">
 		{#each artworks as art (art.id)}
-			<div class="art-row">
-				<div class="art-row__thumb">
-					{#if art.images[0]}
-						<img src={art.images[0].url} alt={art.title_en} />
-					{/if}
-				</div>
-				<div class="art-row__info">
-					<strong>{art.title_en}</strong>
-					<span>{art.medium_en || 'Untitled medium'}{art.year ? ` · ${art.year}` : ''}</span>
-					<div class="badges">
-						<span class={['badge', art.status === 'published' && 'badge--live']}>{art.status}</span>
-						{#if art.featured}
-							<span class="badge badge--gold">Featured</span>
+			{#if showForm && editingId === art.id}
+				{@render editor()}
+			{:else}
+				<div class="art-row" data-row-id={art.id}>
+					<div class="art-row__thumb">
+						{#if art.images[0]}
+							<img src={art.images[0].url} alt={art.title_en} />
 						{/if}
-						<span class="badge">{art.images.length} img</span>
+					</div>
+					<div class="art-row__info">
+						<strong>{art.title_en}</strong>
+						<span>{art.medium_en || 'Untitled medium'}{art.year ? ` · ${art.year}` : ''}</span>
+						<div class="badges">
+							<span class={['badge', art.status === 'published' && 'badge--live']}>{art.status}</span>
+							{#if art.featured}
+								<span class="badge badge--gold">Featured</span>
+							{/if}
+							<span class="badge">{art.images.length} img</span>
+						</div>
+					</div>
+					<div class="art-row__actions">
+						<Button variant="icon" size="sm" ariaLabel="Edit artwork" onclick={() => openEdit(art)}>
+							<PencilSimple size={15} />
+						</Button>
+						<Button variant="icon" size="sm" ariaLabel="Delete artwork" onclick={() => deleteArtwork(art)}>
+							<Trash size={15} />
+						</Button>
 					</div>
 				</div>
-				<div class="art-row__actions">
-					<Button variant="icon" size="sm" ariaLabel="Edit artwork" onclick={() => openEdit(art)}>
-						<PencilSimple size={15} />
-					</Button>
-					<Button variant="icon" size="sm" ariaLabel="Delete artwork" onclick={() => deleteArtwork(art)}>
-						<Trash size={15} />
-					</Button>
-				</div>
-			</div>
+			{/if}
 		{/each}
 	</div>
 {:else if !showForm}
@@ -346,7 +376,7 @@
 		padding: 1.35rem;
 		border-radius: var(--radius-lg);
 		background-color: var(--bg-surface);
-		border: 1px solid var(--border-default);
+		border: 2px solid var(--color-primary);
 		display: flex;
 		flex-direction: column;
 		gap: 1.15rem;
