@@ -4,10 +4,12 @@
 	import Flask from 'phosphor-svelte/lib/Flask';
 	import DownloadSimple from 'phosphor-svelte/lib/DownloadSimple';
 	import Plus from 'phosphor-svelte/lib/Plus';
-	import CheckCircle from 'phosphor-svelte/lib/CheckCircle';
 	import ArrowRight from 'phosphor-svelte/lib/ArrowRight';
 	import Button from '$components/ui/Button.svelte';
-	import { getSupabase } from '$lib/supabase';
+	import Alert from '$components/ui/Alert.svelte';
+	import Badge from '$components/ui/Badge.svelte';
+	import Skeleton from '$components/ui/Skeleton.svelte';
+	import { getSupabase, isSupabaseConfigured } from '$lib/supabase';
 	import { toast } from '$lib/stores/toast.svelte';
 	import type { Artwork } from '$types/studio';
 
@@ -15,7 +17,7 @@
 
 	let stats = $state({ artworks: 0, categories: 0, lab: 0 });
 	let artworkSummaries = $state<ArtworkSummary[]>([]);
-	let loaded = $state(false);
+	let loaded = $state(!isSupabaseConfigured());
 	let exporting = $state(false);
 
 	const draftArtworks = $derived(artworkSummaries.filter((a) => a.status === 'draft'));
@@ -27,7 +29,10 @@
 
 	async function loadStats() {
 		const supabase = getSupabase();
-		if (!supabase) return;
+		if (!supabase) {
+			loaded = true;
+			return;
+		}
 
 		const [artRes, catRes, labRes] = await Promise.all([
 			supabase
@@ -102,7 +107,7 @@
 		<p>Manage your artworks, lab showcases, and cloud backup.</p>
 	</div>
 	<div class="dash-actions">
-		<Button href="/admin/artworks" variant="primary" size="sm">
+		<Button href="/admin/artworks/new" variant="primary" size="sm">
 			<Plus size={16} weight="bold" />
 			<span>New Artwork</span>
 		</Button>
@@ -116,39 +121,55 @@
 <section class="stat-grid">
 	<a href="/admin/artworks" class="stat-card">
 		<div class="stat-card__icon"><Images size={22} weight="duotone" /></div>
-		<span class="stat-card__value">{stats.artworks}</span>
+		{#if loaded}
+			<span class="stat-card__value">{stats.artworks}</span>
+		{:else}
+			<Skeleton width="3rem" height="1.8rem" />
+		{/if}
 		<span class="stat-card__label">Artworks</span>
 	</a>
 
 	<a href="/admin/categories" class="stat-card">
 		<div class="stat-card__icon"><Tag size={22} weight="duotone" /></div>
-		<span class="stat-card__value">{stats.categories}</span>
+		{#if loaded}
+			<span class="stat-card__value">{stats.categories}</span>
+		{:else}
+			<Skeleton width="3rem" height="1.8rem" />
+		{/if}
 		<span class="stat-card__label">Categories</span>
 	</a>
 
 	<a href="/admin/lab" class="stat-card">
 		<div class="stat-card__icon"><Flask size={22} weight="duotone" /></div>
-		<span class="stat-card__value">{stats.lab}</span>
+		{#if loaded}
+			<span class="stat-card__value">{stats.lab}</span>
+		{:else}
+			<Skeleton width="3rem" height="1.8rem" />
+		{/if}
 		<span class="stat-card__label">Lab Showcases</span>
 	</a>
 </section>
 
-{#if loaded}
+{#if !loaded}
+	<section class="attention-section">
+		<Skeleton height="5.5rem" radius="var(--radius-lg)" />
+	</section>
+{:else}
 	<section class="attention-section">
 		{#if draftArtworks.length === 0 && untranslatedArtworks.length === 0}
-			<div class="all-clear">
-				<CheckCircle size={20} weight="duotone" />
-				<span>Everything is published and translated.</span>
-			</div>
+			<Alert tone="success">Everything is published and translated.</Alert>
 		{:else}
 			<div class="attention-grid">
 				{#if draftArtworks.length > 0}
 					<div class="attention-card">
-						<h2>Draft artworks ({draftArtworks.length})</h2>
+						<div class="attention-card__head">
+							<h2>Draft artworks</h2>
+							<Badge tone="draft">{draftArtworks.length}</Badge>
+						</div>
 						<ul class="attention-list">
 							{#each draftArtworks as item (item.id)}
 								<li>
-									<a href="/admin/artworks" class="attention-link">
+									<a href="/admin/artworks/{item.id}" class="attention-link">
 										<span>{item.title_en}</span>
 										<ArrowRight size={15} />
 									</a>
@@ -160,11 +181,14 @@
 
 				{#if untranslatedArtworks.length > 0}
 					<div class="attention-card">
-						<h2>Missing Myanmar title ({untranslatedArtworks.length})</h2>
+						<div class="attention-card__head">
+							<h2>Missing Myanmar title</h2>
+							<Badge tone="warning">{untranslatedArtworks.length}</Badge>
+						</div>
 						<ul class="attention-list">
 							{#each untranslatedArtworks as item (item.id)}
 								<li>
-									<a href="/admin/artworks" class="attention-link">
+									<a href="/admin/artworks/{item.id}" class="attention-link">
 										<span>{item.title_en}</span>
 										<ArrowRight size={15} />
 									</a>
@@ -250,22 +274,6 @@
 		color: var(--text-muted);
 	}
 
-	.all-clear {
-		display: flex;
-		align-items: center;
-		gap: 0.65rem;
-		padding: 1rem 1.25rem;
-		border-radius: var(--radius-md);
-		background-color: var(--bg-surface);
-		border: 1px solid var(--border-subtle);
-		color: var(--text-secondary);
-		font-size: var(--text-sm);
-	}
-
-	.all-clear :global(svg) {
-		color: var(--color-success);
-	}
-
 	.attention-grid {
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
@@ -280,6 +288,13 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.75rem;
+	}
+
+	.attention-card__head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
 	}
 
 	.attention-card h2 {

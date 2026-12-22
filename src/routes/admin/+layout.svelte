@@ -4,9 +4,10 @@
 	import { page } from '$app/state';
 	import ArrowLeft from 'phosphor-svelte/lib/ArrowLeft';
 	import SignOut from 'phosphor-svelte/lib/SignOut';
-	import WarningCircle from 'phosphor-svelte/lib/WarningCircle';
 	import BrandLogo from '$components/BrandLogo.svelte';
 	import Button from '$components/ui/Button.svelte';
+	import Alert from '$components/ui/Alert.svelte';
+	import Badge from '$components/ui/Badge.svelte';
 	import { auth } from '$lib/stores/auth.svelte';
 	import { isSupabaseConfigured } from '$lib/supabase';
 	import { adminNavItems } from '$lib/config/admin-nav';
@@ -81,7 +82,7 @@
 					</Button>
 					<a href="/admin" class="admin-header__brand">
 						<BrandLogo variant="white" size="sm" />
-						<span class="admin-badge">Admin</span>
+						<Badge tone="primary">Admin</Badge>
 					</a>
 				</div>
 
@@ -106,14 +107,11 @@
 		</header>
 
 		{#if !configured}
-			<div class="setup-banner" role="note">
-				<WarningCircle size={20} weight="fill" />
-				<div>
-					<strong>Supabase not connected yet.</strong>
-					Add <code>PUBLIC_SUPABASE_URL</code> and <code>PUBLIC_SUPABASE_ANON_KEY</code> in
-					<code>.env</code> and run <code>supabase/schema.sql</code> to enable live auth and CRUD.
-				</div>
-			</div>
+			<Alert tone="warning" title="Supabase not connected yet.">
+				Add <code class="inline-code">PUBLIC_SUPABASE_URL</code> and
+				<code class="inline-code">PUBLIC_SUPABASE_ANON_KEY</code> in
+				<code class="inline-code">.env</code> and run the SQL migration to enable live auth and CRUD.
+			</Alert>
 		{/if}
 
 		<main class="admin-main">
@@ -188,17 +186,6 @@
 		}
 	}
 
-	.admin-badge {
-		font-size: 0.7rem;
-		font-weight: 600;
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
-		padding: 0.18rem 0.5rem;
-		border-radius: var(--radius-pill);
-		background-color: var(--color-primary-soft);
-		color: var(--color-primary);
-	}
-
 	.admin-nav {
 		display: flex;
 		align-items: center;
@@ -240,25 +227,7 @@
 		}
 	}
 
-	.setup-banner {
-		display: flex;
-		align-items: flex-start;
-		gap: 0.75rem;
-		padding: 0.9rem 1.1rem;
-		border-radius: var(--radius-md);
-		background-color: var(--color-primary-soft);
-		border: 1px solid rgba(250, 179, 4, 0.28);
-		color: var(--text-primary);
-		font-size: var(--text-sm);
-		line-height: 1.5;
-	}
-
-	.setup-banner :global(svg) {
-		color: var(--color-primary);
-		margin-top: 2px;
-	}
-
-	.setup-banner code {
+	.inline-code {
 		font-family: ui-monospace, monospace;
 		font-size: 0.82rem;
 		padding: 0.1rem 0.35rem;
