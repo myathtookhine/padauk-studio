@@ -30,7 +30,12 @@ const dictionary = {
 			subtitle: 'Online projects, web apps, and creative experiments.',
 			visit: 'Visit project',
 			emptyTitle: 'Lab is warming up',
-			emptySubtitle: 'Interactive apps and web experiments will be showcased here.'
+			emptySubtitle: 'Interactive apps and web experiments will be showcased here.',
+			status: {
+				live: 'Live',
+				experiment: 'Experiment',
+				archived: 'Archived'
+			}
 		},
 		about: {
 			title: `About ${studioConfig.name}`,
@@ -73,7 +78,12 @@ const dictionary = {
 			subtitle: 'အွန်လိုင်းပရောဂျက်များ၊ web app များနှင့် ဖန်တီးမှုစမ်းသပ်ချက်များ။',
 			visit: 'ကြည့်ရှုရန်',
 			emptyTitle: 'Lab ပရောဂျက်များ မရှိသေးပါ',
-			emptySubtitle: 'အွန်လိုင်းပရောဂျက်များ ထည့်သွင်းပြီးပါက ဤနေရာတွင် ပြသပါမည်။'
+			emptySubtitle: 'အွန်လိုင်းပရောဂျက်များ ထည့်သွင်းပြီးပါက ဤနေရာတွင် ပြသပါမည်။',
+			status: {
+				live: 'အသုံးပြုနိုင်',
+				experiment: 'စမ်းသပ်ချက်',
+				archived: 'သိမ်းဆည်းထား'
+			}
 		},
 		about: {
 			title: `${studioConfig.name} အကြောင်း`,

@@ -53,8 +53,13 @@
 					<div class="lab-card__body">
 						<div class="lab-card__top">
 							<h2>{i18n.pick(item.title_en, item.title_my)}</h2>
-							<ArrowUpRight size={18} />
+							<span class="lab-card__arrow" aria-hidden="true">
+								<ArrowUpRight size={18} />
+							</span>
 						</div>
+						<span class={['lab-status', `lab-status--${item.status}`]}>
+							{i18n.t.lab.status[item.status]}
+						</span>
 						<p>{i18n.pick(item.summary_en, item.summary_my)}</p>
 						{#if item.tags.length > 0}
 							<div class="lab-tags">
@@ -122,14 +127,20 @@
 
 	.lab-grid {
 		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: var(--grid-gap-mobile);
+		grid-template-columns: 1fr;
+		gap: 1rem;
 	}
 
-	@media (min-width: 768px) {
+	@media (min-width: 640px) {
+		.lab-grid {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			gap: var(--grid-gap-desktop);
+		}
+	}
+
+	@media (min-width: 1024px) {
 		.lab-grid {
 			grid-template-columns: repeat(3, minmax(0, 1fr));
-			gap: var(--grid-gap-desktop);
 		}
 	}
 
@@ -173,7 +184,7 @@
 
 	.lab-card__top {
 		display: flex;
-		align-items: center;
+		align-items: flex-start;
 		justify-content: space-between;
 		gap: 0.5rem;
 	}
@@ -181,6 +192,39 @@
 	.lab-card__top h2 {
 		font-size: var(--text-lg);
 		font-weight: 600;
+	}
+
+	.lab-card__arrow {
+		display: inline-flex;
+		padding-top: 0.15rem;
+		color: var(--text-secondary);
+		flex-shrink: 0;
+	}
+
+	.lab-status {
+		align-self: flex-start;
+		font-size: var(--text-xs);
+		font-weight: 500;
+		padding: 0.12rem 0.5rem;
+		border-radius: var(--radius-pill);
+		background-color: var(--bg-elevated);
+		color: var(--text-secondary);
+	}
+
+	.lab-status--live {
+		background-color: var(--color-success-soft);
+		color: var(--color-success);
+	}
+
+	.lab-status--experiment {
+		background-color: var(--color-primary-soft);
+		color: var(--color-primary);
+	}
+
+	.lab-status--archived {
+		background-color: transparent;
+		border: 1px dashed var(--text-muted);
+		color: var(--text-secondary);
 	}
 
 	.lab-card__body p {
