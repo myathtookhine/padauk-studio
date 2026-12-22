@@ -23,7 +23,13 @@ const dictionary = {
 			medium: 'Medium',
 			dimensions: 'Dimensions',
 			year: 'Year',
-			story: 'Notes'
+			story: 'Notes',
+			viewFullscreen: 'View full screen',
+			closeFullscreen: 'Close full screen',
+			previousImage: 'Previous image',
+			nextImage: 'Next image',
+			previous: 'Previous',
+			next: 'Next'
 		},
 		lab: {
 			title: 'Lab',
@@ -71,7 +77,13 @@ const dictionary = {
 			medium: 'အသုံးပြုပစ္စည်း',
 			dimensions: 'အရွယ်အစား',
 			year: 'ခုနှစ်',
-			story: 'မှတ်စု'
+			story: 'မှတ်စု',
+			viewFullscreen: 'အပြည့်ကြည့်ရန်',
+			closeFullscreen: 'အပြည့်ကြည့်မှု ပိတ်ရန်',
+			previousImage: 'ရှေ့ပုံ',
+			nextImage: 'နောက်ပုံ',
+			previous: 'ရှေ့ကား',
+			next: 'နောက်ကား'
 		},
 		lab: {
 			title: 'Lab',

@@ -1,7 +1,12 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import ArrowLeft from 'phosphor-svelte/lib/ArrowLeft';
+	import ArrowRight from 'phosphor-svelte/lib/ArrowRight';
+	import ArrowsOutSimple from 'phosphor-svelte/lib/ArrowsOutSimple';
+	import CaretLeft from 'phosphor-svelte/lib/CaretLeft';
+	import CaretRight from 'phosphor-svelte/lib/CaretRight';
 	import Images from 'phosphor-svelte/lib/Images';
+	import X from 'phosphor-svelte/lib/X';
 	import Button from '$components/ui/Button.svelte';
 	import EmptyState from '$components/ui/EmptyState.svelte';
 	import { getSupabase } from '$lib/supabase';
@@ -13,10 +18,17 @@
 		category?: Pick<Category, 'id' | 'slug' | 'name_en' | 'name_my'> | null;
 	};
 
+	type NeighbourArtwork = Pick<Artwork, 'slug' | 'title_en' | 'title_my'>;
+
 	const slug = $derived(page.params.slug);
 	let artwork = $state<ArtworkWithCategory | null>(null);
+	let prevArtwork = $state<NeighbourArtwork | null>(null);
+	let nextArtwork = $state<NeighbourArtwork | null>(null);
 	let activeIndex = $state(0);
 	let loading = $state(true);
+
+	let dialogEl = $state<HTMLDialogElement | null>(null);
+	let imageBtnEl = $state<HTMLButtonElement | null>(null);
 
 	$effect(() => {
 		loadArtwork(slug);
@@ -35,14 +47,67 @@
 
 		loading = true;
 		activeIndex = 0;
-		const { data } = await supabase
-			.from('artworks')
-			.select('*, category:categories(id, slug, name_en, name_my)')
-			.eq('slug', currentSlug)
-			.maybeSingle();
+		prevArtwork = null;
+		nextArtwork = null;
 
-		artwork = (data as ArtworkWithCategory) ?? null;
+		const [artRes, listRes] = await Promise.all([
+			supabase
+				.from('artworks')
+				.select('*, category:categories(id, slug, name_en, name_my)')
+				.eq('slug', currentSlug)
+				.maybeSingle(),
+			supabase
+				.from('artworks')
+				.select('slug, title_en, title_my')
+				.eq('status', 'published')
+				.order('sort_order', { ascending: true })
+				.order('created_at', { ascending: false })
+		]);
+
+		artwork = (artRes.data as ArtworkWithCategory) ?? null;
+
+		if (!listRes.error && listRes.data) {
+			const list = listRes.data as NeighbourArtwork[];
+			const idx = list.findIndex((item) => item.slug === currentSlug);
+			if (idx >= 0) {
+				prevArtwork = idx > 0 ? list[idx - 1] : null;
+				nextArtwork = idx < list.length - 1 ? list[idx + 1] : null;
+			}
+		}
+
 		loading = false;
+	}
+
+	function openLightbox() {
+		dialogEl?.showModal();
+	}
+
+	function closeLightbox() {
+		dialogEl?.close();
+	}
+
+	function handleDialogClose() {
+		imageBtnEl?.focus();
+	}
+
+	function prevImage() {
+		if (!artwork || artwork.images.length <= 1) return;
+		activeIndex = (activeIndex - 1 + artwork.images.length) % artwork.images.length;
+	}
+
+	function nextImage() {
+		if (!artwork || artwork.images.length <= 1) return;
+		activeIndex = (activeIndex + 1) % artwork.images.length;
+	}
+
+	function handleDialogKeydown(e: KeyboardEvent) {
+		if (e.key === 'ArrowLeft') {
+			e.preventDefault();
+			prevImage();
+		} else if (e.key === 'ArrowRight') {
+			e.preventDefault();
+			nextImage();
+		}
 	}
 
 	const activeImage = $derived(artwork?.images[activeIndex] ?? null);
@@ -73,7 +138,18 @@
 			<div class="detail-media">
 				{#if activeImage}
 					<div class="detail-frame">
-						<img src={activeImage.url} alt={activeImage.alt || displayTitle} />
+						<button
+							type="button"
+							class="image-trigger"
+							bind:this={imageBtnEl}
+							aria-label={i18n.t.gallery.viewFullscreen}
+							onclick={openLightbox}
+						>
+							<img src={activeImage.url} alt={activeImage.alt || displayTitle} />
+							<span class="image-trigger__icon" aria-hidden="true">
+								<ArrowsOutSimple size={16} weight="bold" />
+							</span>
+						</button>
 					</div>
 				{/if}
 
@@ -136,8 +212,84 @@
 						<p class="detail-story">{displayStory}</p>
 					</section>
 				{/if}
+
+				{#if prevArtwork || nextArtwork}
+					<nav class="neighbours" aria-label="Adjacent artworks">
+						{#if prevArtwork}
+							<a href="/artworks/{prevArtwork.slug}" class="neighbour neighbour--prev">
+								<ArrowLeft size={16} weight="bold" />
+								<span class="neighbour__text">
+									<span class="neighbour__label">{i18n.t.gallery.previous}</span>
+									<span class="neighbour__title">
+										{i18n.pick(prevArtwork.title_en, prevArtwork.title_my)}
+									</span>
+								</span>
+							</a>
+						{/if}
+
+						{#if nextArtwork}
+							<a href="/artworks/{nextArtwork.slug}" class="neighbour neighbour--next">
+								<span class="neighbour__text">
+									<span class="neighbour__label">
+										{i18n.t.gallery.next}: {i18n.pick(nextArtwork.title_en, nextArtwork.title_my)}
+									</span>
+								</span>
+								<ArrowRight size={16} weight="bold" />
+							</a>
+						{/if}
+					</nav>
+				{/if}
 			</aside>
 		</div>
+
+		<dialog
+			class="lightbox"
+			bind:this={dialogEl}
+			onclose={handleDialogClose}
+			onkeydown={handleDialogKeydown}
+			aria-label={displayTitle}
+		>
+			<div class="lightbox__stage">
+				<button
+					type="button"
+					class="lightbox__close"
+					aria-label={i18n.t.gallery.closeFullscreen}
+					onclick={closeLightbox}
+				>
+					<X size={20} weight="bold" />
+				</button>
+
+				{#if artwork.images.length > 1}
+					<button
+						type="button"
+						class="lightbox__nav lightbox__nav--prev"
+						aria-label={i18n.t.gallery.previousImage}
+						onclick={prevImage}
+					>
+						<CaretLeft size={22} weight="bold" />
+					</button>
+				{/if}
+
+				{#if activeImage}
+					<img
+						class="lightbox__img"
+						src={activeImage.url}
+						alt={activeImage.alt || displayTitle}
+					/>
+				{/if}
+
+				{#if artwork.images.length > 1}
+					<button
+						type="button"
+						class="lightbox__nav lightbox__nav--next"
+						aria-label={i18n.t.gallery.nextImage}
+						onclick={nextImage}
+					>
+						<CaretRight size={22} weight="bold" />
+					</button>
+				{/if}
+			</div>
+		</dialog>
 	{:else}
 		<div class="detail-empty">
 			<EmptyState title="Artwork not found" subtitle="This piece may have been moved or unpublished.">
@@ -156,12 +308,12 @@
 	.detail-page {
 		max-width: var(--container-max);
 		margin: 0 auto;
-		padding: 1.25rem 1rem 5rem;
+		padding: 1.25rem 1rem 3rem;
 	}
 
 	@media (min-width: 1024px) {
 		.detail-page {
-			padding: 1.5rem 1.75rem 5rem;
+			padding: 1.5rem 1.75rem 3.5rem;
 		}
 	}
 
@@ -195,12 +347,35 @@
 		background-color: var(--bg-surface);
 	}
 
-	.detail-frame img {
+	.image-trigger {
+		position: relative;
+		display: block;
+		width: 100%;
+		padding: 0;
+		cursor: zoom-in;
+	}
+
+	.image-trigger img {
 		width: 100%;
 		height: auto;
 		max-height: 78dvh;
 		object-fit: contain;
 		margin: 0 auto;
+	}
+
+	.image-trigger__icon {
+		position: absolute;
+		right: 0.65rem;
+		bottom: 0.65rem;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 34px;
+		height: 34px;
+		border-radius: var(--radius-pill);
+		background-color: rgba(18, 18, 18, 0.72);
+		backdrop-filter: blur(8px);
+		color: #ffffff;
 	}
 
 	.thumb-strip {
@@ -313,6 +488,136 @@
 		color: var(--text-secondary);
 		line-height: 1.75;
 		white-space: pre-line;
+	}
+
+	.neighbours {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+		padding-top: 1rem;
+		border-top: 1px solid var(--border-subtle);
+	}
+
+	.neighbour {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+		min-height: 44px;
+		padding: 0.5rem 0.9rem;
+		border-radius: var(--radius-pill);
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-default);
+		font-size: var(--text-sm);
+		color: var(--text-secondary);
+		transition:
+			border-color var(--duration-fast) var(--ease-out),
+			color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			color: var(--text-primary);
+			border-color: var(--border-strong);
+		}
+	}
+
+	.neighbour--next {
+		margin-left: auto;
+	}
+
+	.neighbour__text {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+	}
+
+	.neighbour__label {
+		font-weight: 500;
+		color: var(--text-primary);
+	}
+
+	.neighbour__title {
+		color: var(--text-muted);
+	}
+
+	.lightbox {
+		width: 100vw;
+		height: 100dvh;
+		max-width: 100vw;
+		max-height: 100dvh;
+		margin: 0;
+		padding: 0;
+		border: none;
+		background-color: #0b0b0b;
+		color: var(--text-primary);
+	}
+
+	.lightbox::backdrop {
+		background-color: rgba(8, 8, 8, 0.95);
+	}
+
+	.lightbox__stage {
+		position: relative;
+		width: 100%;
+		height: 100%;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 3.5rem 1rem 1.5rem;
+	}
+
+	.lightbox__img {
+		max-width: 100%;
+		max-height: 100%;
+		object-fit: contain;
+	}
+
+	.lightbox__close {
+		position: fixed;
+		top: 0.85rem;
+		right: 0.85rem;
+		z-index: 2;
+		width: 44px;
+		height: 44px;
+		border-radius: var(--radius-pill);
+		background-color: rgba(38, 38, 38, 0.9);
+		border: 1px solid var(--border-default);
+		color: var(--text-primary);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+
+		&:hover {
+			background-color: var(--bg-elevated);
+		}
+	}
+
+	.lightbox__nav {
+		position: fixed;
+		top: 50%;
+		transform: translateY(-50%);
+		z-index: 2;
+		width: 44px;
+		height: 44px;
+		border-radius: var(--radius-pill);
+		background-color: rgba(38, 38, 38, 0.88);
+		border: 1px solid var(--border-default);
+		color: var(--text-primary);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+
+		&:hover {
+			background-color: var(--bg-elevated);
+		}
+	}
+
+	.lightbox__nav--prev {
+		left: 0.85rem;
+	}
+
+	.lightbox__nav--next {
+		right: 0.85rem;
 	}
 
 	.detail-skeleton {
