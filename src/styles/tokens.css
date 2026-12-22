@@ -21,10 +21,10 @@
 	--text-subtle: #666666;
 
 	/* Semantic */
-	--color-danger: #ef5350;
-	--color-danger-soft: rgba(239, 83, 80, 0.14);
-	--color-success: #4caf50;
-	--color-success-soft: rgba(76, 175, 80, 0.14);
+	--color-danger: #ff6b68;
+	--color-danger-soft: rgba(255, 107, 104, 0.14);
+	--color-success: #6fcf73;
+	--color-success-soft: rgba(111, 207, 115, 0.14);
 
 	/* Borders */
 	--border-subtle: rgba(255, 255, 255, 0.08);

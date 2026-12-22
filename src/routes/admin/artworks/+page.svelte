@@ -322,7 +322,9 @@
 						<strong>{art.title_en}</strong>
 						<span>{art.medium_en || 'Untitled medium'}{art.year ? ` · ${art.year}` : ''}</span>
 						<div class="badges">
-							<span class={['badge', art.status === 'published' && 'badge--live']}>{art.status}</span>
+							<span class={['badge', art.status === 'published' ? 'badge--live' : 'badge--draft']}>
+								{art.status === 'published' ? 'Published' : 'Draft'}
+							</span>
 							{#if art.featured}
 								<span class="badge badge--gold">Featured</span>
 							{/if}
@@ -537,7 +539,7 @@
 		font-size: var(--text-base);
 	}
 
-	.art-row__info span {
+	.art-row__info > span {
 		font-size: var(--text-xs);
 		color: var(--text-muted);
 	}
@@ -554,12 +556,18 @@
 		padding: 0.1rem 0.45rem;
 		border-radius: var(--radius-pill);
 		background-color: var(--bg-elevated);
-		color: var(--text-muted);
+		color: var(--text-secondary);
 	}
 
 	.badge--live {
 		background-color: var(--color-success-soft);
 		color: var(--color-success);
+	}
+
+	.badge--draft {
+		background-color: transparent;
+		border: 1px dashed var(--text-muted);
+		color: var(--text-secondary);
 	}
 
 	.badge--gold {
