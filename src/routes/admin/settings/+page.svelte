@@ -8,6 +8,7 @@
 	import Button from '$components/ui/Button.svelte';
 	import Input from '$components/ui/Input.svelte';
 	import Textarea from '$components/ui/Textarea.svelte';
+	import Tabs from '$components/ui/Tabs.svelte';
 	import SocialIcon from '$components/SocialIcon.svelte';
 	import { SOCIAL_ICON_OPTIONS, getSocialIcon } from '$lib/config/social-icons';
 	import { getSupabase } from '$lib/supabase';
@@ -34,6 +35,15 @@
 	let enableProducts = $state(false);
 	let saving = $state(false);
 	let loadState = $state<'loading' | 'ready' | 'error'>('loading');
+	let langTab = $state<'en' | 'my'>('en');
+
+	const enEmptyCount = $derived([taglineEn, aboutEn].filter((v) => !v.trim()).length);
+	const myEmptyCount = $derived([taglineMy, aboutMy].filter((v) => !v.trim()).length);
+
+	const langTabs = $derived([
+		{ id: 'en', label: enEmptyCount > 0 ? `English (${enEmptyCount} empty)` : 'English' },
+		{ id: 'my', label: myEmptyCount > 0 ? `မြန်မာ (${myEmptyCount} empty)` : 'မြန်မာ' }
+	]);
 
 	$effect(() => {
 		loadSettings();
@@ -172,7 +182,7 @@
 <div class="settings-page">
 	<section class="section-head">
 		<h1>Studio Settings</h1>
-		<p>Update your About page content, contact email, dynamic social links, and feature flags.</p>
+		<p>Edit your About page, contact email and social links.</p>
 	</section>
 
 	{#if loadState === 'loading'}
@@ -185,11 +195,20 @@
 	{:else}
 	<form class="settings-form" onsubmit={handleSave}>
 	<Input label="Studio Name" bind:value={studioName} placeholder={studioConfig.name} />
-	<Input label="Tagline (EN)" bind:value={taglineEn} placeholder="Independent art studio & creative lab" />
-	<Input label="Tagline (MM)" bind:value={taglineMy} placeholder="တစ်ကိုယ်တော် ပန်းချီစတူဒီယို" />
 
-	<Textarea label="About (EN)" bind:value={aboutEn} rows={4} maxlength={1000} showCount />
-	<Textarea label="About (MM)" bind:value={aboutMy} rows={4} maxlength={1000} showCount />
+	<Tabs items={langTabs} bind:active={langTab} variant="underline" />
+
+	{#if langTab === 'en'}
+		<div class="lang-fields">
+			<Input label="Tagline" bind:value={taglineEn} placeholder="Independent art studio & creative lab" />
+			<Textarea label="About" bind:value={aboutEn} rows={4} maxlength={1000} showCount />
+		</div>
+	{:else}
+		<div class="lang-fields" lang="my">
+			<Input label="စာတန်းတို (မြန်မာ)" bind:value={taglineMy} placeholder="တစ်ကိုယ်တော် ပန်းချီစတူဒီယို" />
+			<Textarea label="အကြောင်းအရာ (မြန်မာ)" bind:value={aboutMy} rows={4} maxlength={1000} showCount />
+		</div>
+	{/if}
 
 	<Input label="Contact Email" type="email" bind:value={email} placeholder="hello@studio.com">
 		{#snippet leading()}
@@ -343,6 +362,12 @@
 		display: flex;
 		flex-direction: column;
 		gap: 1.15rem;
+	}
+
+	.lang-fields {
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
 	}
 
 	.socials-section {

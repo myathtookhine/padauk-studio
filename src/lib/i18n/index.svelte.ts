@@ -124,6 +124,7 @@ class I18nStore {
 			if (saved === 'en' || saved === 'my') {
 				this.locale = saved;
 			}
+			document.documentElement.lang = this.locale;
 		}
 	}
 

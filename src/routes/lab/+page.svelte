@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { browser } from '$app/environment';
 	import Flask from 'phosphor-svelte/lib/Flask';
 	import ArrowUpRight from 'phosphor-svelte/lib/ArrowUpRight';
 	import EmptyState from '$components/ui/EmptyState.svelte';
@@ -10,9 +11,21 @@
 	import type { LabItem } from '$types/studio';
 
 	let labItems = $state<LabItem[]>([]);
+	let prefersReducedMotion = $state(false);
 
 	$effect(() => {
 		loadLab();
+	});
+
+	$effect(() => {
+		if (!browser) return;
+		const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+		prefersReducedMotion = mq.matches;
+		const onChange = (e: MediaQueryListEvent) => {
+			prefersReducedMotion = e.matches;
+		};
+		mq.addEventListener('change', onChange);
+		return () => mq.removeEventListener('change', onChange);
 	});
 
 	async function loadLab() {
@@ -44,7 +57,14 @@
 					{#if item.cover_url}
 						<div class="lab-card__cover">
 							{#if isVideoUrl(item.cover_url)}
-								<video src={item.cover_url} autoplay muted loop playsinline></video>
+								<video
+									src={item.cover_url}
+									autoplay={!prefersReducedMotion}
+									muted
+									loop
+									playsinline
+									preload="metadata"
+								></video>
 							{:else}
 								<img src={item.cover_url} alt={i18n.pick(item.title_en, item.title_my)} loading="lazy" />
 							{/if}
@@ -158,6 +178,12 @@
 		&:hover {
 			border-color: var(--color-primary);
 			transform: translateY(-2px);
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.lab-card:hover {
+			transform: none;
 		}
 	}
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import ArrowLeft from 'phosphor-svelte/lib/ArrowLeft';
@@ -16,9 +17,22 @@
 	const configured = isSupabaseConfigured();
 	const isLoginPage = $derived(page.url.pathname === '/admin/login');
 	const pathname = $derived(page.url.pathname);
+	let navEl = $state<HTMLElement | null>(null);
 
 	$effect(() => {
 		auth.init();
+	});
+
+	$effect(() => {
+		const nav = navEl;
+		void pathname;
+		if (!nav) return;
+		tick().then(() => {
+			nav.querySelector<HTMLElement>('.admin-nav__link--active')?.scrollIntoView({
+				inline: 'nearest',
+				block: 'nearest'
+			});
+		});
 	});
 
 	$effect(() => {
@@ -72,14 +86,14 @@
 				</div>
 
 				{#if auth.user}
-					<Button variant="ghost" size="sm" onclick={handleSignOut}>
+					<Button variant="ghost" size="sm" ariaLabel="Sign out" onclick={handleSignOut}>
 						<SignOut size={16} />
-						<span>Sign out</span>
+						<span class="signout-label">Sign out</span>
 					</Button>
 				{/if}
 			</div>
 
-			<nav class="admin-nav" aria-label="Admin sections">
+			<nav class="admin-nav" bind:this={navEl} aria-label="Admin sections">
 				{#each adminNavItems as item (item.id)}
 					<a
 						href={item.href}
@@ -154,12 +168,24 @@
 		display: flex;
 		align-items: center;
 		gap: 0.75rem;
+		min-width: 0;
 	}
 
 	.admin-header__brand {
 		display: inline-flex;
 		align-items: center;
 		gap: 0.5rem;
+		white-space: nowrap;
+	}
+
+	.signout-label {
+		display: none;
+	}
+
+	@media (min-width: 480px) {
+		.signout-label {
+			display: inline;
+		}
 	}
 
 	.admin-badge {

@@ -67,6 +67,9 @@
 								<Stack size={15} weight="bold" />
 							</span>
 						{/if}
+						<span class="art-card__caption" aria-hidden="true">
+							{i18n.pick(item.title_en, item.title_my)}
+						</span>
 					</div>
 				</a>
 			{/each}
@@ -108,12 +111,29 @@
 		background-color: var(--bg-surface);
 		transition: transform var(--duration-base) var(--ease-out);
 
-		&:hover {
+		&:focus-visible .art-card__caption {
+			opacity: 1;
+		}
+	}
+
+	@media (hover: hover) {
+		.art-card:hover {
 			transform: translateY(-2px);
 		}
 
-		&:hover img {
+		.art-card:hover img {
 			transform: scale(1.02);
+		}
+
+		.art-card:hover .art-card__caption {
+			opacity: 1;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.art-card:hover,
+		.art-card:hover img {
+			transform: none;
 		}
 	}
 
@@ -129,6 +149,25 @@
 		height: 100%;
 		object-fit: cover;
 		transition: transform var(--duration-slow) var(--ease-out);
+	}
+
+	.art-card__caption {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		padding: 1.5rem 0.7rem 0.55rem;
+		background: linear-gradient(to top, rgba(14, 14, 14, 0.88), rgba(14, 14, 14, 0));
+		color: var(--text-primary);
+		font-size: var(--text-xs);
+		font-weight: 500;
+		line-height: 1.35;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		opacity: 0;
+		pointer-events: none;
+		transition: opacity var(--duration-fast) var(--ease-out);
 	}
 
 	.art-card__badge {

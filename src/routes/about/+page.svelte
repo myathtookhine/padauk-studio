@@ -127,7 +127,7 @@
 		border-radius: var(--radius-lg);
 		color: var(--text-secondary);
 		line-height: 1.75;
-		text-align: center;
+		text-align: left;
 		white-space: pre-line;
 	}
 

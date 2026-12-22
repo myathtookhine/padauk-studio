@@ -87,6 +87,12 @@
 		}
 	}
 
+	@media (prefers-reduced-motion: reduce) {
+		.btn:active:not(:disabled) {
+			transform: none;
+		}
+	}
+
 	.btn--full {
 		width: 100%;
 	}

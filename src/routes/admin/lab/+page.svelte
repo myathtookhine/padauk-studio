@@ -10,6 +10,7 @@
 	import Input from '$components/ui/Input.svelte';
 	import Textarea from '$components/ui/Textarea.svelte';
 	import Select from '$components/ui/Select.svelte';
+	import Tabs from '$components/ui/Tabs.svelte';
 	import EmptyState from '$components/ui/EmptyState.svelte';
 	import { getSupabase } from '$lib/supabase';
 	import { uploadLabMedia, removeStudioMedia, isVideoUrl } from '$lib/utils/image';
@@ -20,6 +21,7 @@
 	let items = $state<LabItem[]>([]);
 	let showForm = $state(false);
 	let editingId = $state<string | null>(null);
+	let langTab = $state<'en' | 'my'>('en');
 
 	let titleEn = $state('');
 	let titleMy = $state('');
@@ -34,6 +36,16 @@
 	let uploading = $state(false);
 	let saving = $state(false);
 	let editorEl = $state<HTMLFormElement | null>(null);
+
+	const editingItem = $derived(editingId ? (items.find((i) => i.id === editingId) ?? null) : null);
+
+	const enEmptyCount = $derived([titleEn, summaryEn].filter((v) => !v.trim()).length);
+	const myEmptyCount = $derived([titleMy, summaryMy].filter((v) => !v.trim()).length);
+
+	const langTabs = $derived([
+		{ id: 'en', label: enEmptyCount > 0 ? `English (${enEmptyCount} empty)` : 'English' },
+		{ id: 'my', label: myEmptyCount > 0 ? `မြန်မာ (${myEmptyCount} empty)` : 'မြန်မာ' }
+	]);
 
 	$effect(() => {
 		loadLab();
@@ -53,7 +65,7 @@
 	async function focusEditor() {
 		await tick();
 		editorEl?.scrollIntoView({ block: 'nearest' });
-		editorEl?.querySelector<HTMLInputElement>('input[required]')?.focus();
+		editorEl?.querySelector<HTMLInputElement>('#lab-title-en')?.focus();
 	}
 
 	async function closeForm() {
@@ -70,6 +82,7 @@
 
 	function openNew() {
 		editingId = null;
+		langTab = 'en';
 		titleEn = '';
 		titleMy = '';
 		summaryEn = '';
@@ -86,6 +99,7 @@
 
 	function openEdit(item: LabItem) {
 		editingId = item.id;
+		langTab = 'en';
 		titleEn = item.title_en;
 		titleMy = item.title_my;
 		summaryEn = item.summary_en;
@@ -119,12 +133,23 @@
 
 	async function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
+		if (!titleEn.trim()) {
+			langTab = 'en';
+			await tick();
+			editorEl?.querySelector<HTMLInputElement>('#lab-title-en')?.focus();
+			toast.error('Please enter an English title.');
+			return;
+		}
+		if (!liveUrl.trim()) {
+			editorEl?.querySelector<HTMLInputElement>('#lab-live-url')?.focus();
+			toast.error('Please enter a Live URL.');
+			return;
+		}
 		const supabase = getSupabase();
 		if (!supabase) {
 			toast.error('Connect Supabase in .env first.');
 			return;
 		}
-		if (!titleEn.trim() || !liveUrl.trim()) return;
 
 		saving = true;
 		const targetId = editingId;
@@ -184,7 +209,10 @@
 			return;
 		}
 		toast.success('Lab item deleted');
-		if (editingId === id) showForm = false;
+		if (editingId === id) {
+			showForm = false;
+			editingId = null;
+		}
 		if (!(await removeStudioMedia([item.cover_url]))) {
 			toast.error('Lab item deleted, but its cover could not be deleted from storage.');
 		}
@@ -204,7 +232,7 @@
 </section>
 
 {#snippet editor()}
-	<form class="form-card" bind:this={editorEl} onsubmit={handleSubmit}>
+	<form class="form-card" bind:this={editorEl} onsubmit={handleSubmit} novalidate>
 		<div class="form-card__head">
 			<h2>{editingId ? 'Edit Lab Project' : 'New Lab Project'}</h2>
 			<Button variant="icon" size="sm" ariaLabel="Close" onclick={closeForm}>
@@ -216,12 +244,13 @@
 			<UploadSimple size={18} />
 			<span>
 				{uploading
-					? 'Uploading media...'
+					? 'Uploading images...'
 					: coverUrl
-						? 'Replace Cover (Image, GIF, or MP4/WebM)'
-						: 'Upload Cover (4:3 Image, GIF, or Short MP4/WebM)'}
+						? 'Replace cover image or video'
+						: 'Upload cover image or video'}
 			</span>
 			<input
+				class="sr-only-input"
 				type="file"
 				accept="image/*,video/mp4,video/webm"
 				disabled={uploading}
@@ -239,10 +268,22 @@
 			</div>
 		{/if}
 
+		<Tabs items={langTabs} bind:active={langTab} variant="underline" />
+
+		{#if langTab === 'en'}
+			<div class="lang-fields">
+				<Input id="lab-title-en" label="Title" bind:value={titleEn} placeholder="Shader Playground" required />
+				<Textarea label="Short Summary" bind:value={summaryEn} rows={2} maxlength={240} showCount />
+			</div>
+		{:else}
+			<div class="lang-fields" lang="my">
+				<Input id="lab-title-my" label="ခေါင်းစဉ် (မြန်မာ)" bind:value={titleMy} placeholder="Shader စမ်းသပ်ခန်း" />
+				<Textarea label="အကျဉ်းချုပ် (မြန်မာ)" bind:value={summaryMy} rows={2} maxlength={240} showCount />
+			</div>
+		{/if}
+
 		<div class="grid-2">
-			<Input label="Title (EN)" bind:value={titleEn} placeholder="Shader Playground" required />
-			<Input label="Title (MM)" bind:value={titleMy} placeholder="Shader စမ်းသပ်ခန်း" />
-			<Input label="Live URL" type="url" bind:value={liveUrl} placeholder="https://..." required />
+			<Input id="lab-live-url" label="Live URL" type="url" bind:value={liveUrl} placeholder="https://..." required />
 			<Input label="Repo URL (optional)" type="url" bind:value={repoUrl} placeholder="https://github.com/..." />
 			<Input label="Tags (comma-separated)" bind:value={tagsText} placeholder="Three.js, WebGL, App" />
 			<Select
@@ -256,14 +297,20 @@
 			/>
 		</div>
 
-		<Textarea label="Short Summary (EN)" bind:value={summaryEn} rows={2} maxlength={240} showCount />
-		<Textarea label="Short Summary (MM)" bind:value={summaryMy} rows={2} maxlength={240} showCount />
-
 		<div class="form-actions">
-			<Button type="submit" variant="primary" loading={saving}>
-				{editingId ? 'Save Changes' : 'Add to Lab'}
-			</Button>
-			<Button variant="ghost" onclick={closeForm}>Cancel</Button>
+			<div class="form-actions__primary">
+				<Button type="submit" variant="primary" loading={saving}>
+					{editingId ? 'Save Changes' : 'Add to Lab'}
+				</Button>
+				<Button variant="ghost" onclick={closeForm}>Cancel</Button>
+			</div>
+
+			{#if editingItem}
+				<Button variant="danger" size="sm" onclick={() => removeItem(editingItem)}>
+					<Trash size={15} />
+					<span>Delete</span>
+				</Button>
+			{/if}
 		</div>
 	</form>
 {/snippet}
@@ -286,9 +333,6 @@
 					<div class="row__actions">
 						<Button variant="icon" size="sm" ariaLabel="Edit" onclick={() => openEdit(item)}>
 							<PencilSimple size={15} />
-						</Button>
-						<Button variant="icon" size="sm" ariaLabel="Delete" onclick={() => removeItem(item)}>
-							<Trash size={15} />
 						</Button>
 					</div>
 				</div>
@@ -343,6 +387,7 @@
 	}
 
 	.upload-trigger {
+		position: relative;
 		display: flex;
 		align-items: center;
 		justify-content: center;
@@ -359,10 +404,23 @@
 			border-color: var(--color-primary);
 			color: var(--color-primary);
 		}
+
+		&:focus-within {
+			border-color: var(--color-primary);
+			box-shadow: var(--focus-ring);
+		}
 	}
 
-	.upload-trigger input {
-		display: none;
+	.sr-only-input {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip: rect(0, 0, 0, 0);
+		white-space: nowrap;
+		border: 0;
 	}
 
 	.cover-preview {
@@ -383,6 +441,12 @@
 		display: block;
 	}
 
+	.lang-fields {
+		display: flex;
+		flex-direction: column;
+		gap: 0.9rem;
+	}
+
 	.grid-2 {
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -391,6 +455,15 @@
 
 	.form-actions {
 		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+	}
+
+	.form-actions__primary {
+		display: flex;
+		align-items: center;
 		gap: 0.75rem;
 	}
 

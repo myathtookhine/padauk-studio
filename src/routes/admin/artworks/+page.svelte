@@ -10,6 +10,7 @@
 	import Input from '$components/ui/Input.svelte';
 	import Textarea from '$components/ui/Textarea.svelte';
 	import Select from '$components/ui/Select.svelte';
+	import Tabs from '$components/ui/Tabs.svelte';
 	import EmptyState from '$components/ui/EmptyState.svelte';
 	import { getSupabase } from '$lib/supabase';
 	import { removeStudioMedia, uploadStudioImage } from '$lib/utils/image';
@@ -21,6 +22,7 @@
 	let categories = $state<Category[]>([]);
 	let showForm = $state(false);
 	let editingId = $state<string | null>(null);
+	let langTab = $state<'en' | 'my'>('en');
 
 	let titleEn = $state('');
 	let titleMy = $state('');
@@ -39,6 +41,20 @@
 	let uploading = $state(false);
 	let saving = $state(false);
 	let editorEl = $state<HTMLFormElement | null>(null);
+
+	const editingArtwork = $derived(editingId ? (artworks.find((a) => a.id === editingId) ?? null) : null);
+
+	const enEmptyCount = $derived(
+		[titleEn, mediumEn, descriptionEn].filter((v) => !v.trim()).length
+	);
+	const myEmptyCount = $derived(
+		[titleMy, mediumMy, descriptionMy].filter((v) => !v.trim()).length
+	);
+
+	const langTabs = $derived([
+		{ id: 'en', label: enEmptyCount > 0 ? `English (${enEmptyCount} empty)` : 'English' },
+		{ id: 'my', label: myEmptyCount > 0 ? `မြန်မာ (${myEmptyCount} empty)` : 'မြန်မာ' }
+	]);
 
 	$effect(() => {
 		loadData();
@@ -60,7 +76,7 @@
 	async function focusEditor() {
 		await tick();
 		editorEl?.scrollIntoView({ block: 'nearest' });
-		editorEl?.querySelector<HTMLInputElement>('input[required]')?.focus();
+		editorEl?.querySelector<HTMLInputElement>('#artwork-title-en')?.focus();
 	}
 
 	async function closeForm() {
@@ -77,6 +93,7 @@
 
 	function openNew() {
 		editingId = null;
+		langTab = 'en';
 		titleEn = '';
 		titleMy = '';
 		mediumEn = '';
@@ -96,6 +113,7 @@
 
 	function openEdit(art: Artwork) {
 		editingId = art.id;
+		langTab = 'en';
 		titleEn = art.title_en;
 		titleMy = art.title_my;
 		mediumEn = art.medium_en;
@@ -140,12 +158,18 @@
 
 	async function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
+		if (!titleEn.trim()) {
+			langTab = 'en';
+			await tick();
+			editorEl?.querySelector<HTMLInputElement>('#artwork-title-en')?.focus();
+			toast.error('Please enter an English title.');
+			return;
+		}
 		const supabase = getSupabase();
 		if (!supabase) {
 			toast.error('Connect Supabase in .env first.');
 			return;
 		}
-		if (!titleEn.trim()) return;
 
 		saving = true;
 		const targetId = editingId;
@@ -207,7 +231,10 @@
 			return;
 		}
 		toast.success('Artwork deleted');
-		if (editingId === id) showForm = false;
+		if (editingId === id) {
+			showForm = false;
+			editingId = null;
+		}
 		if (!(await removeStudioMedia((art.images ?? []).map((img) => img.url)))) {
 			toast.error('Artwork deleted, but its images could not be deleted from storage.');
 		}
@@ -218,7 +245,7 @@
 <section class="section-head">
 	<div>
 		<h1>Artworks</h1>
-		<p>Upload paintings with automatic WebP compression and aspect-ratio tracking.</p>
+		<p>Add your artworks. Images are resized for the web automatically.</p>
 	</div>
 	<Button variant="primary" size="sm" onclick={openNew}>
 		<Plus size={16} weight="bold" />
@@ -227,7 +254,7 @@
 </section>
 
 {#snippet editor()}
-	<form class="form-card" bind:this={editorEl} onsubmit={handleSubmit}>
+	<form class="form-card" bind:this={editorEl} onsubmit={handleSubmit} novalidate>
 		<div class="form-card__head">
 			<h2>{editingId ? 'Edit Artwork' : 'New Artwork'}</h2>
 			<Button variant="icon" size="sm" ariaLabel="Close form" onclick={closeForm}>
@@ -238,8 +265,15 @@
 		<div class="upload-box">
 			<label class="upload-trigger">
 				<UploadSimple size={20} />
-				<span>{uploading ? 'Compressing to WebP & uploading...' : 'Upload Artwork Images (auto WebP)'}</span>
-				<input type="file" accept="image/*" multiple disabled={uploading} onchange={handleFileSelect} />
+				<span>{uploading ? 'Uploading images...' : 'Upload images'}</span>
+				<input
+					class="sr-only-input"
+					type="file"
+					accept="image/*"
+					multiple
+					disabled={uploading}
+					onchange={handleFileSelect}
+				/>
 			</label>
 
 			{#if images.length > 0}
@@ -264,11 +298,27 @@
 			{/if}
 		</div>
 
+		<Tabs items={langTabs} bind:active={langTab} variant="underline" />
+
+		{#if langTab === 'en'}
+			<div class="lang-fields">
+				<div class="grid-2">
+					<Input id="artwork-title-en" label="Title" bind:value={titleEn} placeholder="Golden Rain" required />
+					<Input label="Medium" bind:value={mediumEn} placeholder="Acrylic on canvas" />
+				</div>
+				<Textarea label="Story / Notes" bind:value={descriptionEn} rows={3} maxlength={600} showCount />
+			</div>
+		{:else}
+			<div class="lang-fields" lang="my">
+				<div class="grid-2">
+					<Input id="artwork-title-my" label="ခေါင်းစဉ် (မြန်မာ)" bind:value={titleMy} placeholder="ပိတောက်မိုး" />
+					<Input label="အသုံးပြုပစ္စည်း (မြန်မာ)" bind:value={mediumMy} placeholder="ကင်းဗတ်ပေါ် အခရိုင်းလစ်" />
+				</div>
+				<Textarea label="မှတ်စု (မြန်မာ)" bind:value={descriptionMy} rows={3} maxlength={600} showCount />
+			</div>
+		{/if}
+
 		<div class="grid-2">
-			<Input label="Title (EN)" bind:value={titleEn} placeholder="Golden Rain" required />
-			<Input label="Title (MM)" bind:value={titleMy} placeholder="ပိတောက်မိုး" />
-			<Input label="Medium (EN)" bind:value={mediumEn} placeholder="Acrylic on canvas" />
-			<Input label="Medium (MM)" bind:value={mediumMy} placeholder="ကင်းဗတ်ပေါ် အခရိုင်းလစ်" />
 			<Input label="Dimensions" bind:value={dimensions} placeholder="24 × 36 in" />
 			<Input label="Year" type="number" bind:value={year} placeholder="2026" />
 			<Select
@@ -287,19 +337,25 @@
 			/>
 		</div>
 
-		<Textarea label="Story / Notes (EN)" bind:value={descriptionEn} rows={3} maxlength={600} showCount />
-		<Textarea label="Story / Notes (MM)" bind:value={descriptionMy} rows={3} maxlength={600} showCount />
-
 		<label class="checkbox-row">
 			<input type="checkbox" bind:checked={featured} />
 			<span>Show in <strong>Featured</strong> tab</span>
 		</label>
 
 		<div class="form-actions">
-			<Button type="submit" variant="primary" loading={saving}>
-				{editingId ? 'Save Changes' : 'Publish Artwork'}
-			</Button>
-			<Button variant="ghost" onclick={closeForm}>Cancel</Button>
+			<div class="form-actions__primary">
+				<Button type="submit" variant="primary" loading={saving}>
+					{editingId ? 'Save Changes' : 'Publish Artwork'}
+				</Button>
+				<Button variant="ghost" onclick={closeForm}>Cancel</Button>
+			</div>
+
+			{#if editingArtwork}
+				<Button variant="danger" size="sm" onclick={() => deleteArtwork(editingArtwork)}>
+					<Trash size={15} />
+					<span>Delete</span>
+				</Button>
+			{/if}
 		</div>
 	</form>
 {/snippet}
@@ -336,9 +392,6 @@
 					<div class="art-row__actions">
 						<Button variant="icon" size="sm" ariaLabel="Edit artwork" onclick={() => openEdit(art)}>
 							<PencilSimple size={15} />
-						</Button>
-						<Button variant="icon" size="sm" ariaLabel="Delete artwork" onclick={() => deleteArtwork(art)}>
-							<Trash size={15} />
 						</Button>
 					</div>
 				</div>
@@ -403,6 +456,7 @@
 	}
 
 	.upload-trigger {
+		position: relative;
 		display: flex;
 		align-items: center;
 		justify-content: center;
@@ -420,10 +474,23 @@
 			border-color: var(--color-primary);
 			color: var(--color-primary);
 		}
+
+		&:focus-within {
+			border-color: var(--color-primary);
+			box-shadow: var(--focus-ring);
+		}
 	}
 
-	.upload-trigger input {
-		display: none;
+	.sr-only-input {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip: rect(0, 0, 0, 0);
+		white-space: nowrap;
+		border: 0;
 	}
 
 	.thumb-grid {
@@ -482,6 +549,12 @@
 		justify-content: center;
 	}
 
+	.lang-fields {
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
+	}
+
 	.grid-2 {
 		display: grid;
 		grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -505,6 +578,15 @@
 
 	.form-actions {
 		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+	}
+
+	.form-actions__primary {
+		display: flex;
+		align-items: center;
 		gap: 0.75rem;
 	}
 
