@@ -11,8 +11,8 @@
 	import Select from '$components/ui/Select.svelte';
 	import EmptyState from '$components/ui/EmptyState.svelte';
 	import { getSupabase } from '$lib/supabase';
-	import { uploadLabMedia, isVideoUrl } from '$lib/utils/image';
-	import { slugify } from '$lib/utils/slug';
+	import { uploadLabMedia, removeStudioMedia, isVideoUrl } from '$lib/utils/image';
+	import { createUniqueSlug } from '$lib/utils/slug';
 	import { toast } from '$lib/stores/toast.svelte';
 	import type { LabItem } from '$types/studio';
 
@@ -25,6 +25,7 @@
 	let summaryEn = $state('');
 	let summaryMy = $state('');
 	let coverUrl = $state('');
+	let formMedia: string[] = [];
 	let liveUrl = $state('');
 	let repoUrl = $state('');
 	let tagsText = $state('');
@@ -54,6 +55,7 @@
 		summaryEn = '';
 		summaryMy = '';
 		coverUrl = '';
+		formMedia = [];
 		liveUrl = '';
 		repoUrl = '';
 		tagsText = '';
@@ -68,6 +70,7 @@
 		summaryEn = item.summary_en;
 		summaryMy = item.summary_my;
 		coverUrl = item.cover_url;
+		formMedia = item.cover_url ? [item.cover_url] : [];
 		liveUrl = item.live_url;
 		repoUrl = item.repo_url ?? '';
 		tagsText = (item.tags ?? []).join(', ');
@@ -82,6 +85,7 @@
 		uploading = true;
 		try {
 			coverUrl = await uploadLabMedia(file);
+			formMedia.push(coverUrl);
 			toast.success('Cover media uploaded');
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : 'Upload failed');
@@ -101,8 +105,9 @@
 		if (!titleEn.trim() || !liveUrl.trim()) return;
 
 		saving = true;
+		const targetId = editingId;
+		const ownedMedia = [...formMedia];
 		const payload = {
-			slug: slugify(titleEn),
 			title_en: titleEn.trim(),
 			title_my: titleMy.trim(),
 			summary_en: summaryEn.trim(),
@@ -117,9 +122,20 @@
 			status
 		};
 
-		const { error } = editingId
-			? await supabase.from('lab_items').update(payload).eq('id', editingId)
-			: await supabase.from('lab_items').insert(payload);
+		let slug = '';
+		if (!targetId) {
+			try {
+				slug = await createUniqueSlug('lab_items', titleEn);
+			} catch (err) {
+				saving = false;
+				toast.error(err instanceof Error ? err.message : 'Could not create slug');
+				return;
+			}
+		}
+
+		const { error } = targetId
+			? await supabase.from('lab_items').update(payload).eq('id', targetId)
+			: await supabase.from('lab_items').insert({ ...payload, slug });
 
 		saving = false;
 		if (error) {
@@ -127,20 +143,29 @@
 			return;
 		}
 
-		toast.success(editingId ? 'Lab item updated' : 'Lab item added');
+		toast.success(targetId ? 'Lab item updated' : 'Lab item added');
 		showForm = false;
+		if (!(await removeStudioMedia(ownedMedia.filter((url) => url !== payload.cover_url)))) {
+			toast.error('Saved, but the old cover could not be deleted from storage.');
+		}
 		await loadLab();
 	}
 
-	async function removeItem(id: string) {
+	async function removeItem(item: LabItem) {
+		if (!confirm(`Delete "${item.title_en}" and its cover? This cannot be undone.`)) return;
+		const id = item.id;
 		const supabase = getSupabase();
 		if (!supabase) return;
-		const { error } = await supabase.from('lab_items').delete().eq('id', id);
-		if (error) {
-			toast.error(error.message);
+		const { data, error } = await supabase.from('lab_items').delete().eq('id', id).select('id');
+		if (error || !data?.length) {
+			toast.error(error?.message ?? 'Lab item was not deleted. Check that this account is the studio owner.');
 			return;
 		}
 		toast.success('Lab item deleted');
+		if (editingId === id) showForm = false;
+		if (!(await removeStudioMedia([item.cover_url]))) {
+			toast.error('Lab item deleted, but its cover could not be deleted from storage.');
+		}
 		await loadLab();
 	}
 </script>
@@ -233,7 +258,7 @@
 					<Button variant="icon" size="sm" ariaLabel="Edit" onclick={() => openEdit(item)}>
 						<PencilSimple size={15} />
 					</Button>
-					<Button variant="icon" size="sm" ariaLabel="Delete" onclick={() => removeItem(item.id)}>
+					<Button variant="icon" size="sm" ariaLabel="Delete" onclick={() => removeItem(item)}>
 						<Trash size={15} />
 					</Button>
 				</div>

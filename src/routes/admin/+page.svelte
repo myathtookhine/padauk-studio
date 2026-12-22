@@ -42,11 +42,18 @@
 		exporting = true;
 		try {
 			const [artworks, categories, lab_items, studio_settings] = await Promise.all([
-				supabase.from('artworks').select('*').order('sort_order'),
-				supabase.from('categories').select('*').order('sort_order'),
-				supabase.from('lab_items').select('*').order('sort_order'),
-				supabase.from('studio_settings').select('*')
+				supabase.from('artworks').select('*', { count: 'exact' }).order('sort_order'),
+				supabase.from('categories').select('*', { count: 'exact' }).order('sort_order'),
+				supabase.from('lab_items').select('*', { count: 'exact' }).order('sort_order'),
+				supabase.from('studio_settings').select('*', { count: 'exact' })
 			]);
+
+			for (const [table, res] of Object.entries({ artworks, categories, lab_items, studio_settings })) {
+				if (res.error) throw new Error(`Backup failed (${table}): ${res.error.message}`);
+				if (res.data.length < (res.count ?? 0)) {
+					throw new Error(`Backup failed (${table}): only ${res.data.length} of ${res.count} rows returned`);
+				}
+			}
 
 			const payload = {
 				exported_at: new Date().toISOString(),

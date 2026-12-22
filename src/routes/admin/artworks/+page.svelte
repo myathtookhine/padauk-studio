@@ -11,8 +11,8 @@
 	import Select from '$components/ui/Select.svelte';
 	import EmptyState from '$components/ui/EmptyState.svelte';
 	import { getSupabase } from '$lib/supabase';
-	import { uploadStudioImage } from '$lib/utils/image';
-	import { slugify } from '$lib/utils/slug';
+	import { removeStudioMedia, uploadStudioImage } from '$lib/utils/image';
+	import { createUniqueSlug } from '$lib/utils/slug';
 	import { toast } from '$lib/stores/toast.svelte';
 	import type { Artwork, ArtworkImage, Category } from '$types/studio';
 
@@ -33,6 +33,7 @@
 	let featured = $state(false);
 	let status = $state<'published' | 'draft'>('published');
 	let images = $state<ArtworkImage[]>([]);
+	let formMedia: string[] = [];
 
 	let uploading = $state(false);
 	let saving = $state(false);
@@ -68,6 +69,7 @@
 		featured = false;
 		status = 'published';
 		images = [];
+		formMedia = [];
 		showForm = true;
 	}
 
@@ -85,6 +87,7 @@
 		featured = art.featured;
 		status = art.status;
 		images = [...(art.images ?? [])];
+		formMedia = images.map((img) => img.url);
 		showForm = true;
 	}
 
@@ -98,6 +101,7 @@
 			for (const file of Array.from(files)) {
 				const uploaded = await uploadStudioImage(file, 'artworks');
 				images = [...images, uploaded];
+				formMedia.push(uploaded.url);
 			}
 			toast.success('Images compressed (WebP) & uploaded');
 		} catch (err) {
@@ -122,8 +126,9 @@
 		if (!titleEn.trim()) return;
 
 		saving = true;
+		const targetId = editingId;
+		const ownedMedia = [...formMedia];
 		const payload = {
-			slug: slugify(titleEn),
 			category_id: categoryId || null,
 			title_en: titleEn.trim(),
 			title_my: titleMy.trim(),
@@ -139,9 +144,20 @@
 			updated_at: new Date().toISOString()
 		};
 
-		const { error } = editingId
-			? await supabase.from('artworks').update(payload).eq('id', editingId)
-			: await supabase.from('artworks').insert(payload);
+		let slug = '';
+		if (!targetId) {
+			try {
+				slug = await createUniqueSlug('artworks', titleEn);
+			} catch (err) {
+				saving = false;
+				toast.error(err instanceof Error ? err.message : 'Could not create slug');
+				return;
+			}
+		}
+
+		const { error } = targetId
+			? await supabase.from('artworks').update(payload).eq('id', targetId)
+			: await supabase.from('artworks').insert({ ...payload, slug });
 
 		saving = false;
 		if (error) {
@@ -149,20 +165,30 @@
 			return;
 		}
 
-		toast.success(editingId ? 'Artwork updated' : 'Artwork published');
+		toast.success(targetId ? 'Artwork updated' : 'Artwork published');
 		showForm = false;
+		const kept = new Set(payload.images.map((img) => img.url));
+		if (!(await removeStudioMedia(ownedMedia.filter((url) => !kept.has(url))))) {
+			toast.error('Saved, but removed images could not be deleted from storage.');
+		}
 		await loadData();
 	}
 
-	async function deleteArtwork(id: string) {
+	async function deleteArtwork(art: Artwork) {
+		if (!confirm(`Delete "${art.title_en}" and its images? This cannot be undone.`)) return;
+		const id = art.id;
 		const supabase = getSupabase();
 		if (!supabase) return;
-		const { error } = await supabase.from('artworks').delete().eq('id', id);
-		if (error) {
-			toast.error(error.message);
+		const { data, error } = await supabase.from('artworks').delete().eq('id', id).select('id');
+		if (error || !data?.length) {
+			toast.error(error?.message ?? 'Artwork was not deleted. Check that this account is the studio owner.');
 			return;
 		}
 		toast.success('Artwork deleted');
+		if (editingId === id) showForm = false;
+		if (!(await removeStudioMedia((art.images ?? []).map((img) => img.url)))) {
+			toast.error('Artwork deleted, but its images could not be deleted from storage.');
+		}
 		await loadData();
 	}
 </script>
@@ -278,7 +304,7 @@
 					<Button variant="icon" size="sm" ariaLabel="Edit artwork" onclick={() => openEdit(art)}>
 						<PencilSimple size={15} />
 					</Button>
-					<Button variant="icon" size="sm" ariaLabel="Delete artwork" onclick={() => deleteArtwork(art.id)}>
+					<Button variant="icon" size="sm" ariaLabel="Delete artwork" onclick={() => deleteArtwork(art)}>
 						<Trash size={15} />
 					</Button>
 				</div>

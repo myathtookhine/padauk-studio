@@ -6,7 +6,7 @@
 	import Input from '$components/ui/Input.svelte';
 	import EmptyState from '$components/ui/EmptyState.svelte';
 	import { getSupabase } from '$lib/supabase';
-	import { slugify } from '$lib/utils/slug';
+	import { createUniqueSlug } from '$lib/utils/slug';
 	import { toast } from '$lib/stores/toast.svelte';
 	import type { Category } from '$types/studio';
 
@@ -59,16 +59,27 @@
 		if (!nameEn.trim()) return;
 
 		saving = true;
+		const targetId = editingId;
 		const payload = {
 			name_en: nameEn.trim(),
 			name_my: nameMy.trim(),
-			slug: slugify(nameEn),
 			sort_order: Number(sortOrder) || 0
 		};
 
-		const { error } = editingId
-			? await supabase.from('categories').update(payload).eq('id', editingId)
-			: await supabase.from('categories').insert(payload);
+		let slug = '';
+		if (!targetId) {
+			try {
+				slug = await createUniqueSlug('categories', nameEn);
+			} catch (err) {
+				saving = false;
+				toast.error(err instanceof Error ? err.message : 'Could not create slug');
+				return;
+			}
+		}
+
+		const { error } = targetId
+			? await supabase.from('categories').update(payload).eq('id', targetId)
+			: await supabase.from('categories').insert({ ...payload, slug });
 
 		saving = false;
 		if (error) {
@@ -76,17 +87,19 @@
 			return;
 		}
 
-		toast.success(editingId ? 'Category updated' : 'Category created');
+		toast.success(targetId ? 'Category updated' : 'Category created');
 		resetForm();
 		await loadCategories();
 	}
 
-	async function removeCategory(id: string) {
+	async function removeCategory(cat: Category) {
+		if (!confirm(`Delete category "${cat.name_en}"? Its artworks will become uncategorized.`)) return;
+		const id = cat.id;
 		const supabase = getSupabase();
 		if (!supabase) return;
-		const { error } = await supabase.from('categories').delete().eq('id', id);
-		if (error) {
-			toast.error(error.message);
+		const { data, error } = await supabase.from('categories').delete().eq('id', id).select('id');
+		if (error || !data?.length) {
+			toast.error(error?.message ?? 'Category was not deleted. Check that this account is the studio owner.');
 			return;
 		}
 		toast.success('Category deleted');
@@ -132,7 +145,7 @@
 					<Button variant="icon" size="sm" ariaLabel="Edit category" onclick={() => startEdit(cat)}>
 						<PencilSimple size={15} />
 					</Button>
-					<Button variant="icon" size="sm" ariaLabel="Delete category" onclick={() => removeCategory(cat.id)}>
+					<Button variant="icon" size="sm" ariaLabel="Delete category" onclick={() => removeCategory(cat)}>
 						<Trash size={15} />
 					</Button>
 				</div>
