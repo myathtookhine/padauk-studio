@@ -2,6 +2,7 @@
 	import EnvelopeSimple from 'phosphor-svelte/lib/EnvelopeSimple';
 	import Plus from 'phosphor-svelte/lib/Plus';
 	import Trash from 'phosphor-svelte/lib/Trash';
+	import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
 	import ArrowUp from 'phosphor-svelte/lib/ArrowUp';
 	import ArrowDown from 'phosphor-svelte/lib/ArrowDown';
 	import Link from 'phosphor-svelte/lib/Link';
@@ -9,11 +10,16 @@
 	import Input from '$components/ui/Input.svelte';
 	import Textarea from '$components/ui/Textarea.svelte';
 	import Tabs from '$components/ui/Tabs.svelte';
+	import Switch from '$components/ui/Switch.svelte';
+	import Alert from '$components/ui/Alert.svelte';
+	import Modal from '$components/ui/Modal.svelte';
+	import Skeleton from '$components/ui/Skeleton.svelte';
 	import SocialIcon from '$components/SocialIcon.svelte';
 	import { SOCIAL_ICON_OPTIONS, getSocialIcon } from '$lib/config/social-icons';
 	import { getSupabase } from '$lib/supabase';
 	import { studioConfig } from '$lib/config/studio.config';
 	import { toast } from '$lib/stores/toast.svelte';
+	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import type { StudioSettings, SocialLink } from '$types/studio';
 
 	interface EditableSocial {
@@ -22,7 +28,6 @@
 		label: string;
 		handle: string;
 		url: string;
-		pickerOpen: boolean;
 	}
 
 	let studioName = $state(studioConfig.name);
@@ -36,6 +41,18 @@
 	let saving = $state(false);
 	let loadState = $state<'loading' | 'ready' | 'error'>('loading');
 	let langTab = $state<'en' | 'my'>('en');
+	let formSubmitted = $state(false);
+	let emailTouched = $state(false);
+
+	// Social Modal state
+	let socialModalOpen = $state(false);
+	let editingSocialIndex = $state<number | null>(null);
+	let draftIcon = $state('instagram');
+	let draftLabel = $state('Instagram');
+	let draftHandle = $state('');
+	let draftUrl = $state('');
+	let socialSubmitted = $state(false);
+	let socialUrlTouched = $state(false);
 
 	const enEmptyCount = $derived([taglineEn, aboutEn].filter((v) => !v.trim()).length);
 	const myEmptyCount = $derived([taglineMy, aboutMy].filter((v) => !v.trim()).length);
@@ -44,6 +61,33 @@
 		{ id: 'en', label: enEmptyCount > 0 ? `English (${enEmptyCount} empty)` : 'English' },
 		{ id: 'my', label: myEmptyCount > 0 ? `မြန်မာ (${myEmptyCount} empty)` : 'မြန်မာ' }
 	]);
+
+	const emailError = $derived.by(() => {
+		const trimmed = email.trim();
+		if (!trimmed) return '';
+		if ((emailTouched || formSubmitted) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+			return 'Please enter a valid email address.';
+		}
+		return '';
+	});
+
+	const emailState = $derived(
+		emailError ? 'danger' : emailTouched && email.trim() ? 'success' : 'default'
+	);
+
+	const socialUrlError = $derived.by(() => {
+		if (!socialUrlTouched && !socialSubmitted) return '';
+		const trimmed = draftUrl.trim();
+		if (!trimmed) return 'Link URL is required.';
+		if (/\s/.test(trimmed) || !trimmed.includes('.')) {
+			return 'Enter a valid link URL (e.g. https://instagram.com/padaukstudio).';
+		}
+		return '';
+	});
+
+	const socialUrlState = $derived(
+		socialUrlError ? 'danger' : socialUrlTouched && draftUrl.trim() ? 'success' : 'default'
+	);
 
 	$effect(() => {
 		loadSettings();
@@ -84,42 +128,85 @@
 				icon: meta.id,
 				label: s.label || meta.name,
 				handle: s.handle || '',
-				url: s.url || '',
-				pickerOpen: false
+				url: s.url || ''
 			};
 		});
 		loadState = 'ready';
 	}
 
-	function addSocial() {
-		socials = [
-			...socials,
-			{
-				id: crypto.randomUUID(),
-				icon: 'instagram',
-				label: 'Instagram',
-				handle: '',
-				url: '',
-				pickerOpen: true
-			}
-		];
+	function openAddSocialModal() {
+		editingSocialIndex = null;
+		draftIcon = 'instagram';
+		draftLabel = 'Instagram';
+		draftHandle = '';
+		draftUrl = '';
+		socialSubmitted = false;
+		socialUrlTouched = false;
+		socialModalOpen = true;
 	}
 
-	function selectIcon(index: number, iconId: string) {
-		const prevMeta = getSocialIcon(socials[index].icon);
+	function openEditSocialModal(index: number) {
+		const target = socials[index];
+		if (!target) return;
+		editingSocialIndex = index;
+		draftIcon = target.icon;
+		draftLabel = target.label;
+		draftHandle = target.handle;
+		draftUrl = target.url;
+		socialSubmitted = false;
+		socialUrlTouched = false;
+		socialModalOpen = true;
+	}
+
+	function closeSocialModal() {
+		socialModalOpen = false;
+		editingSocialIndex = null;
+		socialSubmitted = false;
+		socialUrlTouched = false;
+	}
+
+	function selectDraftIcon(iconId: string) {
+		const prevMeta = getSocialIcon(draftIcon);
 		const nextMeta = getSocialIcon(iconId);
-		const currentLabel = socials[index].label.trim();
+		const currentLabel = draftLabel.trim();
 		const shouldAutoRename = !currentLabel || currentLabel === prevMeta.name;
 
-		socials[index].icon = nextMeta.id;
+		draftIcon = nextMeta.id;
 		if (shouldAutoRename) {
-			socials[index].label = nextMeta.name;
+			draftLabel = nextMeta.name;
 		}
-		socials[index].pickerOpen = false;
 	}
 
-	function togglePicker(index: number) {
-		socials[index].pickerOpen = !socials[index].pickerOpen;
+	function handleSaveSocialModal(e: SubmitEvent) {
+		e.preventDefault();
+		socialSubmitted = true;
+
+		if (!draftUrl.trim() || socialUrlError) {
+			toast.warning('Please enter a valid link URL.');
+			return;
+		}
+
+		const rawUrl = draftUrl.trim();
+		const normalizedUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+		const nextItem: EditableSocial = {
+			id: editingSocialIndex !== null ? socials[editingSocialIndex].id : crypto.randomUUID(),
+			icon: draftIcon,
+			label: draftLabel.trim() || getSocialIcon(draftIcon).name,
+			handle: draftHandle.trim(),
+			url: normalizedUrl
+		};
+
+		if (editingSocialIndex !== null) {
+			const copy = [...socials];
+			copy[editingSocialIndex] = nextItem;
+			socials = copy;
+			toast.info('Social link updated — click Save Settings to save.');
+		} else {
+			socials = [...socials, nextItem];
+			toast.info('Social link added — click Save Settings to save.');
+		}
+
+		closeSocialModal();
 	}
 
 	function moveSocial(index: number, direction: -1 | 1) {
@@ -130,12 +217,33 @@
 		socials = copy;
 	}
 
-	function removeSocial(index: number) {
+	async function removeSocial(index: number) {
+		const target = socials[index];
+		if (!target) return;
+		const confirmed = await confirmDialog.ask({
+			title: 'Remove social link?',
+			message: `Remove "${target.label}" from your studio social links? Remember to click Save Settings afterward.`,
+			confirmText: 'Remove link',
+			tone: 'danger'
+		});
+		if (!confirmed) return;
+
 		socials = socials.filter((_, i) => i !== index);
+		if (editingSocialIndex === index) {
+			closeSocialModal();
+		}
+		toast.info('Link removed — click Save Settings to save.');
 	}
 
 	async function handleSave(e: SubmitEvent) {
 		e.preventDefault();
+		formSubmitted = true;
+
+		if (emailError) {
+			toast.warning('Please fix the contact email before saving.');
+			return;
+		}
+
 		const supabase = getSupabase();
 		if (!supabase) {
 			toast.error('Connect Supabase in .env first.');
@@ -186,157 +294,217 @@
 	</section>
 
 	{#if loadState === 'loading'}
-		<p class="load-note">Loading settings...</p>
+		<div class="settings-skeleton">
+			<Skeleton height="3.2rem" radius="var(--radius-md)" />
+			<Skeleton height="3.2rem" radius="var(--radius-md)" />
+			<Skeleton height="7.5rem" radius="var(--radius-md)" />
+			<Skeleton height="3.2rem" radius="var(--radius-md)" />
+		</div>
 	{:else if loadState === 'error'}
-		<div class="load-note" role="alert">
-			<p>Could not load your saved settings.</p>
-			<Button variant="secondary" size="sm" onclick={loadSettings}>Try again</Button>
-		</div>
+		<Alert tone="danger" title="Could not load saved settings">
+			Check your connection or Supabase permissions before editing so existing values are not overwritten.
+			{#snippet action()}
+				<Button variant="secondary" size="sm" onclick={loadSettings}>Try again</Button>
+			{/snippet}
+		</Alert>
 	{:else}
-	<form class="settings-form" onsubmit={handleSave}>
-	<Input label="Studio Name" bind:value={studioName} placeholder={studioConfig.name} />
+		<form class="settings-form" novalidate onsubmit={handleSave}>
+			<Input label="Studio Name" bind:value={studioName} placeholder={studioConfig.name} />
 
-	<Tabs items={langTabs} bind:active={langTab} variant="underline" />
+			<Tabs items={langTabs} bind:active={langTab} variant="underline" />
 
-	{#if langTab === 'en'}
-		<div class="lang-fields">
-			<Input label="Tagline" bind:value={taglineEn} placeholder="Independent art studio & creative lab" />
-			<Textarea label="About" bind:value={aboutEn} rows={4} maxlength={1000} showCount />
-		</div>
-	{:else}
-		<div class="lang-fields" lang="my">
-			<Input label="စာတန်းတို (မြန်မာ)" bind:value={taglineMy} placeholder="တစ်ကိုယ်တော် ပန်းချီစတူဒီယို" />
-			<Textarea label="အကြောင်းအရာ (မြန်မာ)" bind:value={aboutMy} rows={4} maxlength={1000} showCount />
-		</div>
-	{/if}
+			{#if langTab === 'en'}
+				<div class="lang-fields">
+					<Input label="Tagline" bind:value={taglineEn} placeholder="Independent art studio & creative lab" />
+					<Textarea label="About" bind:value={aboutEn} rows={4} maxlength={1000} showCount />
+				</div>
+			{:else}
+				<div class="lang-fields" lang="my">
+					<Input label="စာတန်းတို (မြန်မာ)" bind:value={taglineMy} placeholder="တစ်ကိုယ်တော် ပန်းချီစတူဒီယို" />
+					<Textarea label="အကြောင်းအရာ (မြန်မာ)" bind:value={aboutMy} rows={4} maxlength={1000} showCount />
+				</div>
+			{/if}
 
-	<Input label="Contact Email" type="email" bind:value={email} placeholder="hello@studio.com">
-		{#snippet leading()}
-			<EnvelopeSimple size={18} />
-		{/snippet}
-	</Input>
+			<Input
+				label="Contact Email"
+				type="email"
+				bind:value={email}
+				placeholder="hello@studio.com"
+				state={emailState}
+				message={emailError}
+				onblur={() => (emailTouched = true)}
+			>
+				{#snippet leading()}
+					<EnvelopeSimple size={18} />
+				{/snippet}
+			</Input>
 
-	<section class="socials-section">
-		<div class="socials-head">
-			<div>
-				<h2>Social Links</h2>
-				<p>Choose any Phosphor icon, set a custom display name, and add your link.</p>
-			</div>
-			<Button variant="secondary" size="sm" onclick={addSocial}>
-				<Plus size={15} weight="bold" />
-				<span>Add Link</span>
-			</Button>
-		</div>
-
-		{#if socials.length > 0}
-			<div class="social-list">
-				{#each socials as social, idx (social.id)}
-					<div class="social-card">
-						<div class="social-card__bar">
-							<button
-								type="button"
-								class={['icon-trigger', social.pickerOpen && 'icon-trigger--open']}
-								onclick={() => togglePicker(idx)}
-								title="Choose icon"
-							>
-								<SocialIcon icon={social.icon} size={19} />
-								<span>{getSocialIcon(social.icon).name}</span>
-							</button>
-
-							<div class="social-card__controls">
-								<Button
-									variant="icon"
-									size="sm"
-									ariaLabel="Move up"
-									disabled={idx === 0}
-									onclick={() => moveSocial(idx, -1)}
-								>
-									<ArrowUp size={14} weight="bold" />
-								</Button>
-								<Button
-									variant="icon"
-									size="sm"
-									ariaLabel="Move down"
-									disabled={idx === socials.length - 1}
-									onclick={() => moveSocial(idx, 1)}
-								>
-									<ArrowDown size={14} weight="bold" />
-								</Button>
-								<Button
-									variant="icon"
-									size="sm"
-									ariaLabel="Remove social link"
-									onclick={() => removeSocial(idx)}
-								>
-									<Trash size={14} />
-								</Button>
-							</div>
-						</div>
-
-						{#if social.pickerOpen}
-							<div class="icon-picker" role="listbox" aria-label="Choose social icon">
-								{#each SOCIAL_ICON_OPTIONS as opt (opt.id)}
-									<button
-										type="button"
-										class={['icon-opt', social.icon === opt.id && 'icon-opt--active']}
-										onclick={() => selectIcon(idx, opt.id)}
-										title={opt.name}
-									>
-										<opt.component size={18} />
-										<span>{opt.name}</span>
-									</button>
-								{/each}
-							</div>
-						{/if}
-
-						<div class="social-fields">
-							<Input label="Display Name" bind:value={social.label} placeholder="Instagram" />
-							<Input label="Handle / Subtitle (optional)" bind:value={social.handle} placeholder="@padaukstudio" />
-						</div>
-
-						<Input
-							label="Link URL"
-							type="url"
-							bind:value={social.url}
-							placeholder={getSocialIcon(social.icon).placeholder}
-						>
-							{#snippet leading()}
-								<Link size={17} />
-							{/snippet}
-						</Input>
+			<section class="socials-section">
+				<div class="socials-head">
+					<div>
+						<h2>Social Links</h2>
+						<p>Choose any Phosphor icon, set a display name, and order how they appear on About.</p>
 					</div>
-				{/each}
-			</div>
-		{:else}
-			<div class="socials-empty">
-				<p>No social links added yet.</p>
-				<Button variant="secondary" size="sm" onclick={addSocial}>
-					<Plus size={15} weight="bold" />
-					<span>Add First Social Link</span>
-				</Button>
-			</div>
-		{/if}
-	</section>
+					<Button variant="secondary" size="sm" onclick={openAddSocialModal}>
+						<Plus size={15} weight="bold" />
+						<span>Add Link</span>
+					</Button>
+				</div>
 
-	<label class="toggle-row">
-		<input type="checkbox" bind:checked={enableProducts} />
-		<span>Enable future <strong>Products</strong> section</span>
-	</label>
+				{#if socials.length > 0}
+					<ul class="social-list">
+						{#each socials as social, idx (social.id)}
+							<li class="social-row">
+								<div class="social-row__identity">
+									<span class="social-row__icon" aria-hidden="true">
+										<SocialIcon icon={social.icon} size={18} />
+									</span>
+									<div class="social-row__meta">
+										<strong>{social.label}</strong>
+										<span>{social.handle || social.url}</span>
+									</div>
+								</div>
 
-	<Button type="submit" variant="primary" fullWidth loading={saving}>Save Settings</Button>
-	</form>
+								<div class="social-row__controls">
+									<Button
+										variant="icon"
+										size="sm"
+										ariaLabel="Move up"
+										disabled={idx === 0}
+										onclick={() => moveSocial(idx, -1)}
+									>
+										<ArrowUp size={14} weight="bold" />
+									</Button>
+									<Button
+										variant="icon"
+										size="sm"
+										ariaLabel="Move down"
+										disabled={idx === socials.length - 1}
+										onclick={() => moveSocial(idx, 1)}
+									>
+										<ArrowDown size={14} weight="bold" />
+									</Button>
+									<Button
+										variant="icon"
+										size="sm"
+										ariaLabel="Edit social link"
+										onclick={() => openEditSocialModal(idx)}
+									>
+										<PencilSimple size={14} />
+									</Button>
+									<Button
+										variant="icon"
+										size="sm"
+										ariaLabel="Remove social link"
+										onclick={() => removeSocial(idx)}
+									>
+										<Trash size={14} />
+									</Button>
+								</div>
+							</li>
+						{/each}
+					</ul>
+				{:else}
+					<div class="socials-empty">
+						<p>No social links added yet.</p>
+						<Button variant="secondary" size="sm" onclick={openAddSocialModal}>
+							<Plus size={15} weight="bold" />
+							<span>Add First Social Link</span>
+						</Button>
+					</div>
+				{/if}
+			</section>
+
+			<div class="settings-toggle-card">
+				<Switch
+					label="Enable future Products section"
+					description="Reserve navigation and layout support for upcoming prints or digital products."
+					bind:checked={enableProducts}
+				/>
+			</div>
+
+			<Button type="submit" variant="primary" fullWidth loading={saving}>Save Settings</Button>
+		</form>
 	{/if}
 </div>
 
-<style>
-	.load-note {
-		display: grid;
-		justify-items: center;
-		gap: var(--space-3);
-		padding: var(--space-8) 0;
-		color: var(--text-muted);
-	}
+<Modal
+	bind:open={socialModalOpen}
+	size="md"
+	title={editingSocialIndex !== null ? 'Edit Social Link' : 'Add Social Link'}
+	subtitle="Pick a Phosphor icon and paste your profile or website link."
+>
+	<form id="social-modal-form" class="social-modal-form" novalidate onsubmit={handleSaveSocialModal}>
+		<div class="picker-wrap">
+			<span class="picker-label">Platform Icon</span>
+			<div class="icon-picker" role="listbox" aria-label="Choose social icon">
+				{#each SOCIAL_ICON_OPTIONS as opt (opt.id)}
+					<button
+						type="button"
+						role="option"
+						aria-selected={draftIcon === opt.id}
+						class={['icon-opt', draftIcon === opt.id && 'icon-opt--active']}
+						onclick={() => selectDraftIcon(opt.id)}
+						title={opt.name}
+					>
+						<opt.component size={18} />
+						<span>{opt.name}</span>
+					</button>
+				{/each}
+			</div>
+		</div>
 
+		<div class="social-fields">
+			<Input label="Display Name" bind:value={draftLabel} placeholder={getSocialIcon(draftIcon).name} />
+			<Input label="Handle / Subtitle" hint="Optional" bind:value={draftHandle} placeholder="@padaukstudio" />
+		</div>
+
+		<Input
+			label="Link URL"
+			type="url"
+			required
+			bind:value={draftUrl}
+			placeholder={getSocialIcon(draftIcon).placeholder}
+			state={socialUrlState}
+			message={socialUrlError || (socialUrlState === 'success' ? 'Valid URL' : '')}
+			onblur={() => (socialUrlTouched = true)}
+		>
+			{#snippet leading()}
+				<Link size={17} />
+			{/snippet}
+		</Input>
+	</form>
+
+	{#snippet footer()}
+		<div class="modal-footer-left">
+			{#if editingSocialIndex !== null}
+				<Button
+					variant="danger"
+					size="sm"
+					onclick={() => editingSocialIndex !== null && removeSocial(editingSocialIndex)}
+				>
+					<Trash size={15} />
+					<span>Remove</span>
+				</Button>
+			{/if}
+		</div>
+		<div class="modal-footer-right">
+			<Button variant="ghost" size="sm" onclick={closeSocialModal}>Cancel</Button>
+			<Button
+				variant="primary"
+				size="sm"
+				onclick={() => {
+					const form = document.getElementById('social-modal-form') as HTMLFormElement | null;
+					form?.requestSubmit();
+				}}
+			>
+				{editingSocialIndex !== null ? 'Update Link' : 'Add Link'}
+			</Button>
+		</div>
+	{/snippet}
+</Modal>
+
+<style>
 	.settings-page {
 		width: 100%;
 		max-width: 640px;
@@ -344,6 +512,12 @@
 		display: flex;
 		flex-direction: column;
 		gap: 1.5rem;
+	}
+
+	.settings-skeleton {
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
 	}
 
 	.section-head h1 {
@@ -397,56 +571,109 @@
 	}
 
 	.social-list {
+		list-style: none;
 		display: flex;
 		flex-direction: column;
-		gap: 0.85rem;
+		gap: 0.6rem;
 	}
 
-	.social-card {
-		padding: 1rem;
-		border-radius: var(--radius-lg);
-		background-color: var(--bg-surface);
-		border: 1px solid var(--border-subtle);
+	.social-row {
 		display: flex;
-		flex-direction: column;
-		gap: 0.85rem;
-	}
-
-	.social-card__bar {
-		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.75rem;
+		padding: 0.75rem 0.95rem;
+		border-radius: var(--radius-md);
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-subtle);
 	}
 
-	.icon-trigger {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.5rem;
-		height: 36px;
-		padding: 0 0.85rem;
-		border-radius: var(--radius-pill);
-		background-color: var(--bg-input);
-		border: 1px solid var(--border-default);
-		color: var(--text-primary);
-		font-size: var(--text-sm);
-		font-weight: 500;
-		transition: border-color var(--duration-fast) var(--ease-out);
-
-		&:hover {
-			border-color: var(--border-strong);
-		}
-	}
-
-	.icon-trigger--open {
-		border-color: var(--color-primary);
-		color: var(--color-primary);
-	}
-
-	.social-card__controls {
+	.social-row__identity {
 		display: flex;
 		align-items: center;
-		gap: 0.65rem;
+		gap: 0.75rem;
+		min-width: 0;
+		flex: 1;
+	}
+
+	.social-row__icon {
+		width: 36px;
+		height: 36px;
+		border-radius: var(--radius-sm);
+		background-color: var(--bg-input);
+		border: 1px solid var(--border-subtle);
+		color: var(--color-primary);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+	}
+
+	.social-row__meta {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+
+	.social-row__meta strong {
+		font-size: var(--text-sm);
+		font-weight: 600;
+		color: var(--text-primary);
+	}
+
+	.social-row__meta span {
+		font-size: var(--text-xs);
+		color: var(--text-muted);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.social-row__controls {
+		display: flex;
+		align-items: center;
+		gap: 0.55rem;
+		flex-shrink: 0;
+	}
+
+	.socials-empty {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.75rem;
+		padding: 1.5rem;
+		border-radius: var(--radius-md);
+		background-color: var(--bg-surface);
+		border: 1px dashed var(--border-default);
+		color: var(--text-muted);
+		font-size: var(--text-sm);
+	}
+
+	.settings-toggle-card {
+		padding: 0.75rem 1rem;
+		border-radius: var(--radius-md);
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-subtle);
+	}
+
+	.social-modal-form {
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
+	}
+
+	.picker-wrap {
+		display: flex;
+		flex-direction: column;
+		gap: 0.45rem;
+	}
+
+	.picker-label {
+		font-size: var(--text-sm);
+		font-weight: 500;
+		color: var(--text-muted);
+		padding-left: 0.15rem;
 	}
 
 	.icon-picker {
@@ -457,7 +684,7 @@
 		border-radius: var(--radius-md);
 		background-color: var(--bg-input);
 		border: 1px solid var(--border-default);
-		max-height: 220px;
+		max-height: 210px;
 		overflow-y: auto;
 	}
 
@@ -465,7 +692,8 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 0.45rem;
-		padding: 0.45rem 0.6rem;
+		min-height: 36px;
+		padding: 0.4rem 0.6rem;
 		border-radius: var(--radius-sm);
 		font-size: var(--text-xs);
 		color: var(--text-secondary);
@@ -497,31 +725,10 @@
 		gap: 0.75rem;
 	}
 
-	.socials-empty {
+	.modal-footer-left,
+	.modal-footer-right {
 		display: flex;
-		flex-direction: column;
 		align-items: center;
-		gap: 0.75rem;
-		padding: 1.5rem;
-		border-radius: var(--radius-md);
-		background-color: var(--bg-surface);
-		border: 1px dashed var(--border-default);
-		color: var(--text-muted);
-		font-size: var(--text-sm);
-	}
-
-	.toggle-row {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.6rem;
-		font-size: var(--text-sm);
-		color: var(--text-secondary);
-		cursor: pointer;
-	}
-
-	.toggle-row input {
-		accent-color: var(--color-primary);
-		width: 16px;
-		height: 16px;
+		gap: 0.5rem;
 	}
 </style>

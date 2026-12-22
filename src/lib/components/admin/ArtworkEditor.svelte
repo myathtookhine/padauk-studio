@@ -1,0 +1,522 @@
+<script lang="ts">
+	import { tick } from 'svelte';
+	import { goto } from '$app/navigation';
+	import ArrowLeft from 'phosphor-svelte/lib/ArrowLeft';
+	import Trash from 'phosphor-svelte/lib/Trash';
+	import UploadSimple from 'phosphor-svelte/lib/UploadSimple';
+	import X from 'phosphor-svelte/lib/X';
+	import Button from '$components/ui/Button.svelte';
+	import Input from '$components/ui/Input.svelte';
+	import Textarea from '$components/ui/Textarea.svelte';
+	import Select from '$components/ui/Select.svelte';
+	import Switch from '$components/ui/Switch.svelte';
+	import Tabs from '$components/ui/Tabs.svelte';
+	import Alert from '$components/ui/Alert.svelte';
+	import { getSupabase } from '$lib/supabase';
+	import { removeStudioMedia, uploadStudioImage } from '$lib/utils/image';
+	import { createUniqueSlug } from '$lib/utils/slug';
+	import { toast } from '$lib/stores/toast.svelte';
+	import { confirmDialog } from '$lib/stores/confirm.svelte';
+	import type { Artwork, ArtworkImage, Category } from '$types/studio';
+
+	interface Props {
+		artwork?: Artwork | null;
+		categories: Category[];
+	}
+
+	let { artwork = null, categories }: Props = $props();
+
+	let langTab = $state<'en' | 'my'>('en');
+	let titleEn = $state('');
+	let titleMy = $state('');
+	let mediumEn = $state('');
+	let mediumMy = $state('');
+	let dimensions = $state('');
+	let year = $state(String(new Date().getFullYear()));
+	let categoryId = $state('');
+	let descriptionEn = $state('');
+	let descriptionMy = $state('');
+	let featured = $state(false);
+	let status = $state<'published' | 'draft'>('published');
+	let images = $state<ArtworkImage[]>([]);
+	let formMedia: string[] = [];
+
+	let titleError = $state('');
+	let yearWarning = $state('');
+	let uploading = $state(false);
+	let saving = $state(false);
+	let formEl = $state<HTMLFormElement | null>(null);
+	let initializedFor = $state<string | null | undefined>(undefined);
+
+	$effect(() => {
+		const key = artwork?.id ?? null;
+		if (initializedFor === key) return;
+		initializedFor = key;
+
+		if (artwork) {
+			titleEn = artwork.title_en;
+			titleMy = artwork.title_my;
+			mediumEn = artwork.medium_en;
+			mediumMy = artwork.medium_my;
+			dimensions = artwork.dimensions;
+			year = artwork.year ? String(artwork.year) : '';
+			categoryId = artwork.category_id ?? '';
+			descriptionEn = artwork.description_en;
+			descriptionMy = artwork.description_my;
+			featured = artwork.featured;
+			status = artwork.status;
+			images = [...(artwork.images ?? [])];
+			formMedia = images.map((img) => img.url);
+		} else {
+			categoryId = categories[0]?.id ?? '';
+			formMedia = [];
+		}
+	});
+
+	const enEmptyCount = $derived([titleEn, mediumEn, descriptionEn].filter((v) => !v.trim()).length);
+	const myEmptyCount = $derived([titleMy, mediumMy, descriptionMy].filter((v) => !v.trim()).length);
+
+	const langTabs = $derived([
+		{ id: 'en', label: enEmptyCount > 0 ? `English (${enEmptyCount} empty)` : 'English' },
+		{ id: 'my', label: myEmptyCount > 0 ? `မြန်မာ (${myEmptyCount} empty)` : 'မြန်မာ' }
+	]);
+
+	function validateYear() {
+		if (!year.trim()) {
+			yearWarning = '';
+			return;
+		}
+		const n = Number(year);
+		if (Number.isNaN(n) || n < 1900 || n > 2100) {
+			yearWarning = 'Check that the year is a valid 4-digit year.';
+		} else {
+			yearWarning = '';
+		}
+	}
+
+	async function handleFileSelect(e: Event) {
+		const input = e.currentTarget as HTMLInputElement;
+		const files = input.files;
+		if (!files || files.length === 0) return;
+
+		uploading = true;
+		try {
+			for (const file of Array.from(files)) {
+				const uploaded = await uploadStudioImage(file, 'artworks');
+				images = [...images, uploaded];
+				formMedia.push(uploaded.url);
+			}
+			toast.success('Images compressed (WebP) & uploaded');
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : 'Upload failed');
+		} finally {
+			uploading = false;
+			input.value = '';
+		}
+	}
+
+	function removeImage(index: number) {
+		images = images.filter((_, idx) => idx !== index);
+	}
+
+	async function handleSubmit(e: SubmitEvent) {
+		e.preventDefault();
+		titleError = '';
+
+		if (!titleEn.trim()) {
+			titleError = 'English title is required.';
+			langTab = 'en';
+			await tick();
+			formEl?.querySelector<HTMLInputElement>('#artwork-title-en')?.focus();
+			toast.error('Please enter an English title.');
+			return;
+		}
+
+		const supabase = getSupabase();
+		if (!supabase) {
+			toast.error('Connect Supabase in .env first.');
+			return;
+		}
+
+		saving = true;
+		const targetId = artwork?.id ?? null;
+		const ownedMedia = [...formMedia];
+		const payload = {
+			category_id: categoryId || null,
+			title_en: titleEn.trim(),
+			title_my: titleMy.trim(),
+			medium_en: mediumEn.trim(),
+			medium_my: mediumMy.trim(),
+			dimensions: dimensions.trim(),
+			year: year ? Number(year) : null,
+			description_en: descriptionEn.trim(),
+			description_my: descriptionMy.trim(),
+			images,
+			featured,
+			status,
+			updated_at: new Date().toISOString()
+		};
+
+		let slug = '';
+		if (!targetId) {
+			try {
+				slug = await createUniqueSlug('artworks', titleEn);
+			} catch (err) {
+				saving = false;
+				toast.error(err instanceof Error ? err.message : 'Could not create slug');
+				return;
+			}
+		}
+
+		const { error } = targetId
+			? await supabase.from('artworks').update(payload).eq('id', targetId)
+			: await supabase.from('artworks').insert({ ...payload, slug });
+
+		saving = false;
+		if (error) {
+			toast.error(error.message);
+			return;
+		}
+
+		toast.success(targetId ? 'Artwork updated' : 'Artwork published');
+		const kept = new Set(payload.images.map((img) => img.url));
+		if (!(await removeStudioMedia(ownedMedia.filter((url) => !kept.has(url))))) {
+			toast.warning('Saved, but removed images could not be deleted from storage.');
+		}
+		goto('/admin/artworks');
+	}
+
+	async function handleDelete() {
+		if (!artwork) return;
+		const confirmed = await confirmDialog.ask({
+			title: `Delete "${artwork.title_en}"?`,
+			message: 'This removes the artwork and all of its uploaded images permanently.',
+			confirmText: 'Delete artwork',
+			tone: 'danger'
+		});
+		if (!confirmed) return;
+
+		const supabase = getSupabase();
+		if (!supabase) return;
+		const { data, error } = await supabase
+			.from('artworks')
+			.delete()
+			.eq('id', artwork.id)
+			.select('id');
+		if (error || !data?.length) {
+			toast.error(
+				error?.message ?? 'Artwork was not deleted. Check that this account is the studio owner.'
+			);
+			return;
+		}
+
+		toast.success('Artwork deleted');
+		if (!(await removeStudioMedia((artwork.images ?? []).map((img) => img.url)))) {
+			toast.warning('Artwork deleted, but its images could not be deleted from storage.');
+		}
+		goto('/admin/artworks');
+	}
+</script>
+
+<div class="editor-page">
+	<div class="editor-topbar">
+		<Button href="/admin/artworks" variant="icon" size="sm" ariaLabel="Back to artworks">
+			<ArrowLeft size={16} weight="bold" />
+		</Button>
+		<div>
+			<h1>{artwork ? 'Edit Artwork' : 'New Artwork'}</h1>
+			<p>Add your artworks. Images are resized for the web automatically.</p>
+		</div>
+	</div>
+
+	<form class="editor-form" bind:this={formEl} onsubmit={handleSubmit} novalidate>
+		<div class="upload-box">
+			<label class="upload-trigger">
+				<UploadSimple size={20} />
+				<span>{uploading ? 'Uploading images...' : 'Upload images'}</span>
+				<input
+					class="sr-only-input"
+					type="file"
+					accept="image/*"
+					multiple
+					disabled={uploading}
+					onchange={handleFileSelect}
+				/>
+			</label>
+
+			{#if images.length === 0}
+				<Alert tone="warning" title="No images uploaded yet">
+					Upload at least one painting photo so this piece appears properly in the gallery grid.
+				</Alert>
+			{:else}
+				<div class="thumb-grid">
+					{#each images as img, i (img.url)}
+						<div class="thumb">
+							<img src={img.url} alt="" />
+							<span class="thumb__dim">{img.width}×{img.height}</span>
+							<button
+								type="button"
+								class="thumb__remove"
+								aria-label="Remove image"
+								onclick={() => removeImage(i)}
+							>
+								<span class="thumb__remove-dot" aria-hidden="true">
+									<X size={12} weight="bold" />
+								</span>
+							</button>
+						</div>
+					{/each}
+				</div>
+			{/if}
+		</div>
+
+		<Tabs items={langTabs} bind:active={langTab} variant="underline" />
+
+		{#if langTab === 'en'}
+			<div class="lang-fields">
+				<div class="grid-2">
+					<Input
+						id="artwork-title-en"
+						label="Title"
+						bind:value={titleEn}
+						placeholder="Golden Rain"
+						required
+						error={titleError}
+						state={!titleError && titleEn.trim() ? 'success' : 'default'}
+						oninput={() => {
+							if (titleError && titleEn.trim()) titleError = '';
+						}}
+					/>
+					<Input label="Medium" bind:value={mediumEn} placeholder="Acrylic on canvas" />
+				</div>
+				<Textarea label="Story / Notes" bind:value={descriptionEn} rows={4} maxlength={600} showCount />
+			</div>
+		{:else}
+			<div class="lang-fields" lang="my">
+				<div class="grid-2">
+					<Input id="artwork-title-my" label="ခေါင်းစဉ် (မြန်မာ)" bind:value={titleMy} placeholder="ပိတောက်မိုး" />
+					<Input label="အသုံးပြုပစ္စည်း (မြန်မာ)" bind:value={mediumMy} placeholder="ကင်းဗတ်ပေါ် အခရိုင်းလစ်" />
+				</div>
+				<Textarea label="မှတ်စု (မြန်မာ)" bind:value={descriptionMy} rows={4} maxlength={600} showCount />
+			</div>
+		{/if}
+
+		<div class="grid-2">
+			<Input label="Dimensions" bind:value={dimensions} placeholder="24 × 36 in" />
+			<Input
+				label="Year"
+				type="number"
+				bind:value={year}
+				placeholder="2026"
+				state={yearWarning ? 'warning' : 'default'}
+				message={yearWarning}
+				oninput={validateYear}
+			/>
+			<Select
+				label="Category"
+				bind:value={categoryId}
+				placeholder="Select category"
+				options={[
+					{ value: '', label: 'Uncategorized' },
+					...categories.map((c) => ({ value: c.id, label: c.name_en }))
+				]}
+			/>
+			<Select
+				label="Status"
+				bind:value={status}
+				options={[
+					{ value: 'published', label: 'Published' },
+					{ value: 'draft', label: 'Draft' }
+				]}
+			/>
+		</div>
+
+		<Switch
+			label="Show in Featured tab"
+			description="Highlights this work in the Featured gallery view."
+			bind:checked={featured}
+		/>
+
+		<div class="form-actions">
+			<div class="form-actions__primary">
+				<Button type="submit" variant="primary" loading={saving}>
+					{artwork ? 'Save Changes' : 'Publish Artwork'}
+				</Button>
+				<Button href="/admin/artworks" variant="ghost">Cancel</Button>
+			</div>
+
+			{#if artwork}
+				<Button variant="danger" size="sm" onclick={handleDelete}>
+					<Trash size={15} />
+					<span>Delete</span>
+				</Button>
+			{/if}
+		</div>
+	</form>
+</div>
+
+<style>
+	.editor-page {
+		max-width: 720px;
+		width: 100%;
+		margin: 0 auto;
+		display: flex;
+		flex-direction: column;
+		gap: 1.5rem;
+	}
+
+	.editor-topbar {
+		display: flex;
+		align-items: flex-start;
+		gap: 0.9rem;
+	}
+
+	.editor-topbar h1 {
+		font-size: var(--text-2xl);
+		font-weight: 700;
+		margin-bottom: 0.2rem;
+	}
+
+	.editor-topbar p {
+		font-size: var(--text-sm);
+		color: var(--text-muted);
+	}
+
+	.editor-form {
+		padding: 1.4rem;
+		border-radius: var(--radius-lg);
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-default);
+		display: flex;
+		flex-direction: column;
+		gap: 1.25rem;
+	}
+
+	.upload-box {
+		display: flex;
+		flex-direction: column;
+		gap: 0.85rem;
+	}
+
+	.upload-trigger {
+		position: relative;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.6rem;
+		padding: 1.15rem;
+		border-radius: var(--radius-md);
+		border: 1px dashed var(--border-strong);
+		background-color: var(--bg-base);
+		color: var(--text-secondary);
+		font-size: var(--text-sm);
+		font-weight: 500;
+		cursor: pointer;
+
+		&:hover {
+			border-color: var(--color-primary);
+			color: var(--color-primary);
+		}
+
+		&:focus-within {
+			border-color: var(--color-primary);
+			box-shadow: var(--focus-ring);
+		}
+	}
+
+	.sr-only-input {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip: rect(0, 0, 0, 0);
+		white-space: nowrap;
+		border: 0;
+	}
+
+	.thumb-grid {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.65rem;
+	}
+
+	.thumb {
+		position: relative;
+		width: 88px;
+		height: 88px;
+		border-radius: var(--radius-sm);
+		overflow: hidden;
+		background-color: var(--bg-elevated);
+	}
+
+	.thumb img {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+
+	.thumb__dim {
+		position: absolute;
+		left: 4px;
+		bottom: 4px;
+		padding: 1px 5px;
+		border-radius: 4px;
+		background-color: rgba(0, 0, 0, 0.72);
+		font-size: 10px;
+		color: #fff;
+	}
+
+	.thumb__remove {
+		position: absolute;
+		top: 0;
+		right: 0;
+		width: 44px;
+		height: 44px;
+		padding: 4px;
+		background-color: transparent;
+		display: inline-flex;
+		align-items: flex-start;
+		justify-content: flex-end;
+	}
+
+	.thumb__remove-dot {
+		width: 20px;
+		height: 20px;
+		border-radius: 50%;
+		background-color: rgba(0, 0, 0, 0.75);
+		color: #fff;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.lang-fields {
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
+	}
+
+	.grid-2 {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+		gap: 0.9rem;
+	}
+
+	.form-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+		padding-top: 0.5rem;
+		border-top: 1px solid var(--border-subtle);
+	}
+
+	.form-actions__primary {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+	}
+</style>

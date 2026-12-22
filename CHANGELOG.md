@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Design System v2 Custom Components:**
+  - Semantic CSS tokens for `warning` (`#f5a623`) and `info` (`#64b5f6`) alongside custom validation states (`default`, `success`, `warning`, `danger`) with tinted borders, inline messages, and Phosphor status icons on `Input` and `Textarea`
+  - Accessible custom `Select` dropdown listbox (keyboard navigation, checkmark indicator, click-outside close) replacing native `<select>`
+  - Reusable native `<dialog>` `Modal` (`sm` | `md` | `lg`) and global async `ConfirmDialog` (`confirmDialog.ask`) replacing `window.confirm`
+  - Inline `Alert` (`info`, `success`, `warning`, `danger`), upgraded `Toast` with `warning` tone and Phosphor icons, `Switch`, `Badge`, and `Skeleton` components
+- **Admin Form Architecture Upgrade:**
+  - Dedicated create/edit routes for Artworks (`/admin/artworks/new`, `/admin/artworks/[id]`) and Lab Showcases (`/admin/lab/new`, `/admin/lab/[id]`) with clean list views and Overview deep-links
+  - Modal-based creation and editing for Categories and Settings Social Links (with 22-icon Phosphor picker and compact sortable rows)
+- **Artwork Detail Lightbox Zoom & Pan:**
+  - Fullscreen artwork lightbox now supports `1×`–`4×` Zoom In / Out controls, percentage reset (`100%`), mouse wheel zoom, double-click zoom toggle (`1× ↔ 2.5×`), pointer drag-to-pan when zoomed, and keyboard shortcuts (`+`, `-`, `0`)
+
 ### Planned
 - Image crop modal before WebP upload
 - Optional Products and Journal/Notes modules

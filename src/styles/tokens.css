@@ -23,8 +23,12 @@
 	/* Semantic */
 	--color-danger: #ff6b68;
 	--color-danger-soft: rgba(255, 107, 104, 0.14);
+	--color-warning: #f5a623;
+	--color-warning-soft: rgba(245, 166, 35, 0.14);
 	--color-success: #6fcf73;
 	--color-success-soft: rgba(111, 207, 115, 0.14);
+	--color-info: #64b5f6;
+	--color-info-soft: rgba(100, 181, 246, 0.14);
 
 	/* Borders */
 	--border-subtle: rgba(255, 255, 255, 0.08);

@@ -6,6 +6,8 @@
 	import CaretLeft from 'phosphor-svelte/lib/CaretLeft';
 	import CaretRight from 'phosphor-svelte/lib/CaretRight';
 	import Images from 'phosphor-svelte/lib/Images';
+	import Minus from 'phosphor-svelte/lib/Minus';
+	import Plus from 'phosphor-svelte/lib/Plus';
 	import X from 'phosphor-svelte/lib/X';
 	import Button from '$components/ui/Button.svelte';
 	import EmptyState from '$components/ui/EmptyState.svelte';
@@ -20,6 +22,10 @@
 
 	type NeighbourArtwork = Pick<Artwork, 'slug' | 'title_en' | 'title_my'>;
 
+	const MIN_ZOOM = 1;
+	const MAX_ZOOM = 4;
+	const ZOOM_STEP = 0.5;
+
 	const slug = $derived(page.params.slug);
 	let artwork = $state<ArtworkWithCategory | null>(null);
 	let prevArtwork = $state<NeighbourArtwork | null>(null);
@@ -28,7 +34,17 @@
 	let loading = $state(true);
 
 	let dialogEl = $state<HTMLDialogElement | null>(null);
+	let viewportEl = $state<HTMLDivElement | null>(null);
 	let imageBtnEl = $state<HTMLButtonElement | null>(null);
+
+	let zoom = $state(1);
+	let panX = $state(0);
+	let panY = $state(0);
+	let dragging = $state(false);
+	let dragStartX = 0;
+	let dragStartY = 0;
+	let dragOriginX = 0;
+	let dragOriginY = 0;
 
 	$effect(() => {
 		loadArtwork(slug);
@@ -49,6 +65,7 @@
 		activeIndex = 0;
 		prevArtwork = null;
 		nextArtwork = null;
+		resetZoom();
 
 		const [artRes, listRes] = await Promise.all([
 			supabase
@@ -78,7 +95,58 @@
 		loading = false;
 	}
 
+	function clampPan(nextX: number, nextY: number, scale: number) {
+		if (scale <= 1) return { x: 0, y: 0 };
+		const rect = viewportEl?.getBoundingClientRect();
+		const maxX = rect ? (rect.width * (scale - 1)) / 2 : 300 * (scale - 1);
+		const maxY = rect ? (rect.height * (scale - 1)) / 2 : 300 * (scale - 1);
+		return {
+			x: Math.max(-maxX, Math.min(maxX, nextX)),
+			y: Math.max(-maxY, Math.min(maxY, nextY))
+		};
+	}
+
+	function setZoom(next: number) {
+		const clamped = Math.round(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, next)) * 100) / 100;
+		if (clamped <= 1) {
+			zoom = 1;
+			panX = 0;
+			panY = 0;
+			dragging = false;
+			return;
+		}
+		const ratio = clamped / zoom;
+		const bounded = clampPan(panX * ratio, panY * ratio, clamped);
+		zoom = clamped;
+		panX = bounded.x;
+		panY = bounded.y;
+	}
+
+	function zoomIn() {
+		setZoom(zoom + ZOOM_STEP);
+	}
+
+	function zoomOut() {
+		setZoom(zoom - ZOOM_STEP);
+	}
+
+	function resetZoom() {
+		zoom = 1;
+		panX = 0;
+		panY = 0;
+		dragging = false;
+	}
+
+	function toggleDoubleClickZoom() {
+		if (zoom > 1) {
+			resetZoom();
+		} else {
+			setZoom(2.5);
+		}
+	}
+
 	function openLightbox() {
+		resetZoom();
 		dialogEl?.showModal();
 	}
 
@@ -87,17 +155,20 @@
 	}
 
 	function handleDialogClose() {
+		resetZoom();
 		imageBtnEl?.focus();
 	}
 
 	function prevImage() {
 		if (!artwork || artwork.images.length <= 1) return;
 		activeIndex = (activeIndex - 1 + artwork.images.length) % artwork.images.length;
+		resetZoom();
 	}
 
 	function nextImage() {
 		if (!artwork || artwork.images.length <= 1) return;
 		activeIndex = (activeIndex + 1) % artwork.images.length;
+		resetZoom();
 	}
 
 	function handleDialogKeydown(e: KeyboardEvent) {
@@ -107,7 +178,46 @@
 		} else if (e.key === 'ArrowRight') {
 			e.preventDefault();
 			nextImage();
+		} else if (e.key === '+' || e.key === '=') {
+			e.preventDefault();
+			zoomIn();
+		} else if (e.key === '-' || e.key === '_') {
+			e.preventDefault();
+			zoomOut();
+		} else if (e.key === '0') {
+			e.preventDefault();
+			resetZoom();
 		}
+	}
+
+	function handleWheel(e: WheelEvent) {
+		e.preventDefault();
+		const delta = e.deltaY < 0 ? 0.25 : -0.25;
+		setZoom(zoom + delta);
+	}
+
+	function handlePointerDown(e: PointerEvent) {
+		if (zoom <= 1 || !e.isPrimary) return;
+		if (e.pointerType === 'mouse' && e.button !== 0) return;
+		dragging = true;
+		dragStartX = e.clientX;
+		dragStartY = e.clientY;
+		dragOriginX = panX;
+		dragOriginY = panY;
+		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+	}
+
+	function handlePointerMove(e: PointerEvent) {
+		if (!dragging) return;
+		const nextX = dragOriginX + (e.clientX - dragStartX);
+		const nextY = dragOriginY + (e.clientY - dragStartY);
+		const bounded = clampPan(nextX, nextY, zoom);
+		panX = bounded.x;
+		panY = bounded.y;
+	}
+
+	function handlePointerEnd() {
+		dragging = false;
 	}
 
 	const activeImage = $derived(artwork?.images[activeIndex] ?? null);
@@ -118,6 +228,7 @@
 	const displayMedium = $derived(artwork ? i18n.pick(artwork.medium_en, artwork.medium_my) : '');
 	const displayStory = $derived(artwork ? i18n.pick(artwork.description_en, artwork.description_my) : '');
 	const hasMeta = $derived(Boolean(displayMedium || artwork?.dimensions || artwork?.year));
+	const zoomPercent = $derived(`${Math.round(zoom * 100)}%`);
 </script>
 
 <svelte:head>
@@ -244,14 +355,58 @@
 			aria-label={displayTitle}
 		>
 			<div class="lightbox__stage">
-				<button
-					type="button"
-					class="lightbox__close"
-					aria-label={i18n.t.gallery.closeFullscreen}
-					onclick={closeLightbox}
-				>
-					<X size={20} weight="bold" />
-				</button>
+				<div class="lightbox__topbar">
+					{#if artwork.images.length > 1}
+						<span class="lightbox__counter" aria-live="polite">
+							{activeIndex + 1} / {artwork.images.length}
+						</span>
+					{:else}
+						<span></span>
+					{/if}
+
+					<div class="lightbox__controls">
+						<div class="lightbox__zoom-group" role="group" aria-label="Zoom controls">
+							<button
+								type="button"
+								class="lightbox__tool"
+								aria-label={i18n.t.gallery.zoomOut}
+								disabled={zoom <= MIN_ZOOM}
+								onclick={zoomOut}
+							>
+								<Minus size={17} weight="bold" />
+							</button>
+
+							<button
+								type="button"
+								class="lightbox__zoom-readout"
+								aria-label={i18n.t.gallery.resetZoom}
+								disabled={zoom === 1 && panX === 0 && panY === 0}
+								onclick={resetZoom}
+							>
+								{zoomPercent}
+							</button>
+
+							<button
+								type="button"
+								class="lightbox__tool"
+								aria-label={i18n.t.gallery.zoomIn}
+								disabled={zoom >= MAX_ZOOM}
+								onclick={zoomIn}
+							>
+								<Plus size={17} weight="bold" />
+							</button>
+						</div>
+
+						<button
+							type="button"
+							class="lightbox__close"
+							aria-label={i18n.t.gallery.closeFullscreen}
+							onclick={closeLightbox}
+						>
+							<X size={20} weight="bold" />
+						</button>
+					</div>
+				</div>
 
 				{#if artwork.images.length > 1}
 					<button
@@ -265,11 +420,30 @@
 				{/if}
 
 				{#if activeImage}
-					<img
-						class="lightbox__img"
-						src={activeImage.url}
-						alt={activeImage.alt || displayTitle}
-					/>
+					<div
+						role="application"
+						aria-label="{displayTitle} zoom viewport"
+						class={[
+							'lightbox__viewport',
+							zoom > 1 && 'lightbox__viewport--zoomed',
+							dragging && 'lightbox__viewport--dragging'
+						]}
+						bind:this={viewportEl}
+						onwheel={handleWheel}
+						ondblclick={toggleDoubleClickZoom}
+						onpointerdown={handlePointerDown}
+						onpointermove={handlePointerMove}
+						onpointerup={handlePointerEnd}
+						onpointercancel={handlePointerEnd}
+					>
+						<img
+							class={['lightbox__img', dragging && 'lightbox__img--dragging']}
+							src={activeImage.url}
+							alt={activeImage.alt || displayTitle}
+							draggable="false"
+							style:transform="translate3d({panX}px, {panY}px, 0) scale({zoom})"
+						/>
+					</div>
 				{/if}
 
 				{#if artwork.images.length > 1}
@@ -552,6 +726,7 @@
 		border: none;
 		background-color: #0b0b0b;
 		color: var(--text-primary);
+		overflow: hidden;
 	}
 
 	.lightbox::backdrop {
@@ -565,32 +740,154 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		padding: 3.5rem 1rem 1.5rem;
+		padding: 4.25rem 1rem 1.5rem;
+		overflow: hidden;
+	}
+
+	.lightbox__topbar {
+		position: fixed;
+		top: 0.85rem;
+		left: 0.85rem;
+		right: 0.85rem;
+		z-index: 3;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+		pointer-events: none;
+	}
+
+	.lightbox__counter {
+		pointer-events: auto;
+		display: inline-flex;
+		align-items: center;
+		height: 36px;
+		padding: 0 0.85rem;
+		border-radius: var(--radius-pill);
+		background-color: rgba(38, 38, 38, 0.88);
+		backdrop-filter: blur(10px);
+		border: 1px solid var(--border-default);
+		font-size: var(--text-xs);
+		font-weight: 600;
+		color: var(--text-secondary);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.lightbox__controls {
+		pointer-events: auto;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+	}
+
+	.lightbox__zoom-group {
+		display: inline-flex;
+		align-items: center;
+		border-radius: var(--radius-pill);
+		background-color: rgba(38, 38, 38, 0.9);
+		backdrop-filter: blur(10px);
+		border: 1px solid var(--border-default);
+		overflow: hidden;
+	}
+
+	.lightbox__tool {
+		width: 44px;
+		height: 44px;
+		color: var(--text-primary);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		transition: background-color var(--duration-fast) var(--ease-out);
+
+		&:hover:not(:disabled) {
+			background-color: var(--bg-elevated);
+		}
+
+		&:disabled {
+			opacity: 0.35;
+			cursor: not-allowed;
+		}
+	}
+
+	.lightbox__zoom-readout {
+		min-width: 58px;
+		height: 44px;
+		padding: 0 0.4rem;
+		font-size: var(--text-xs);
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+		color: var(--text-primary);
+		border-inline: 1px solid var(--border-subtle);
+		transition:
+			background-color var(--duration-fast) var(--ease-out),
+			color var(--duration-fast) var(--ease-out);
+
+		&:hover:not(:disabled) {
+			background-color: var(--bg-elevated);
+			color: var(--color-primary);
+		}
+
+		&:disabled {
+			color: var(--text-secondary);
+			cursor: default;
+		}
+	}
+
+	.lightbox__close {
+		width: 44px;
+		height: 44px;
+		border-radius: var(--radius-pill);
+		background-color: rgba(38, 38, 38, 0.9);
+		backdrop-filter: blur(10px);
+		border: 1px solid var(--border-default);
+		color: var(--text-primary);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		transition: background-color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			background-color: var(--bg-elevated);
+		}
+	}
+
+	.lightbox__viewport {
+		width: 100%;
+		height: 100%;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		overflow: hidden;
+		cursor: zoom-in;
+		touch-action: pinch-zoom;
+		user-select: none;
+	}
+
+	.lightbox__viewport--zoomed {
+		cursor: grab;
+		touch-action: none;
+	}
+
+	.lightbox__viewport--dragging {
+		cursor: grabbing;
 	}
 
 	.lightbox__img {
 		max-width: 100%;
 		max-height: 100%;
 		object-fit: contain;
+		transform-origin: center center;
+		transition: transform 0.16s var(--ease-out);
+		will-change: transform;
 	}
 
-	.lightbox__close {
-		position: fixed;
-		top: 0.85rem;
-		right: 0.85rem;
-		z-index: 2;
-		width: 44px;
-		height: 44px;
-		border-radius: var(--radius-pill);
-		background-color: rgba(38, 38, 38, 0.9);
-		border: 1px solid var(--border-default);
-		color: var(--text-primary);
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
+	.lightbox__img--dragging {
+		transition: none;
+	}
 
-		&:hover {
-			background-color: var(--bg-elevated);
+	@media (prefers-reduced-motion: reduce) {
+		.lightbox__img {
+			transition: none;
 		}
 	}
 
@@ -598,11 +895,12 @@
 		position: fixed;
 		top: 50%;
 		transform: translateY(-50%);
-		z-index: 2;
+		z-index: 3;
 		width: 44px;
 		height: 44px;
 		border-radius: var(--radius-pill);
 		background-color: rgba(38, 38, 38, 0.88);
+		backdrop-filter: blur(10px);
 		border: 1px solid var(--border-default);
 		color: var(--text-primary);
 		display: inline-flex;

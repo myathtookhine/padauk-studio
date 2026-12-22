@@ -5,6 +5,7 @@
 	import StudioHeader from '$components/StudioHeader.svelte';
 	import FloatingNav from '$components/FloatingNav.svelte';
 	import Toast from '$components/ui/Toast.svelte';
+	import ConfirmDialog from '$components/ui/ConfirmDialog.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
 
 	let { children } = $props();
@@ -29,6 +30,7 @@
 {/if}
 
 <Toast />
+<ConfirmDialog />
 
 <style>
 	.app-shell {

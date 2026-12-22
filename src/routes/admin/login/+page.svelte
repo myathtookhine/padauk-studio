@@ -6,6 +6,7 @@
 	import BrandLogo from '$components/BrandLogo.svelte';
 	import Button from '$components/ui/Button.svelte';
 	import Input from '$components/ui/Input.svelte';
+	import Alert from '$components/ui/Alert.svelte';
 	import { auth } from '$lib/stores/auth.svelte';
 	import { toast } from '$lib/stores/toast.svelte';
 
@@ -13,12 +14,32 @@
 	let password = $state('');
 	let submitting = $state(false);
 	let errorMsg = $state('');
+	let submitted = $state(false);
+	let touchedEmail = $state(false);
+	let touchedPassword = $state(false);
+
+	const emailError = $derived.by(() => {
+		if (!touchedEmail && !submitted) return '';
+		const trimmed = email.trim();
+		if (!trimmed) return 'Email is required.';
+		if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return 'Enter a valid email address.';
+		return '';
+	});
+
+	const passwordError = $derived(
+		(touchedPassword || submitted) && !password ? 'Password is required.' : ''
+	);
 
 	async function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
+		submitted = true;
 		errorMsg = '';
-		submitting = true;
 
+		if (emailError || passwordError) {
+			return;
+		}
+
+		submitting = true;
 		const { error } = await auth.signIn(email.trim(), password);
 		submitting = false;
 
@@ -47,13 +68,16 @@
 			<p>Sign in with your Supabase owner account to manage artworks and lab projects.</p>
 		</div>
 
-		<form class="login-form" onsubmit={handleSubmit}>
+		<form class="login-form" novalidate onsubmit={handleSubmit}>
 			<Input
 				label="Email"
 				type="email"
 				bind:value={email}
 				placeholder="owner@studio.com"
 				required
+				state={emailError ? 'danger' : touchedEmail && email.trim() ? 'success' : 'default'}
+				message={emailError}
+				onblur={() => (touchedEmail = true)}
 			>
 				{#snippet leading()}
 					<EnvelopeSimple size={18} />
@@ -66,6 +90,9 @@
 				bind:value={password}
 				placeholder="••••••••"
 				required
+				state={passwordError ? 'danger' : 'default'}
+				message={passwordError}
+				onblur={() => (touchedPassword = true)}
 			>
 				{#snippet leading()}
 					<LockSimple size={18} />
@@ -73,7 +100,7 @@
 			</Input>
 
 			{#if errorMsg}
-				<p class="login-error">{errorMsg}</p>
+				<Alert tone="danger">{errorMsg}</Alert>
 			{/if}
 
 			<Button type="submit" variant="primary" fullWidth loading={submitting}>
@@ -125,10 +152,5 @@
 		display: flex;
 		flex-direction: column;
 		gap: 1rem;
-	}
-
-	.login-error {
-		font-size: var(--text-sm);
-		color: var(--color-danger);
 	}
 </style>
