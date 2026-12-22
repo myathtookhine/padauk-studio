@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import Trash from 'phosphor-svelte/lib/Trash';
 	import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
 	import Tag from 'phosphor-svelte/lib/Tag';
@@ -6,7 +7,7 @@
 	import Input from '$components/ui/Input.svelte';
 	import EmptyState from '$components/ui/EmptyState.svelte';
 	import { getSupabase } from '$lib/supabase';
-	import { slugify } from '$lib/utils/slug';
+	import { createUniqueSlug } from '$lib/utils/slug';
 	import { toast } from '$lib/stores/toast.svelte';
 	import type { Category } from '$types/studio';
 
@@ -16,6 +17,7 @@
 	let nameMy = $state('');
 	let sortOrder = $state('0');
 	let saving = $state(false);
+	let editorEl = $state<HTMLFormElement | null>(null);
 
 	$effect(() => {
 		loadCategories();
@@ -35,11 +37,14 @@
 		items = (data as Category[]) ?? [];
 	}
 
-	function startEdit(cat: Category) {
+	async function startEdit(cat: Category) {
 		editingId = cat.id;
 		nameEn = cat.name_en;
 		nameMy = cat.name_my;
 		sortOrder = String(cat.sort_order ?? 0);
+		await tick();
+		editorEl?.scrollIntoView({ block: 'nearest' });
+		editorEl?.querySelector<HTMLInputElement>('input[required]')?.focus();
 	}
 
 	function resetForm() {
@@ -59,16 +64,27 @@
 		if (!nameEn.trim()) return;
 
 		saving = true;
+		const targetId = editingId;
 		const payload = {
 			name_en: nameEn.trim(),
 			name_my: nameMy.trim(),
-			slug: slugify(nameEn),
 			sort_order: Number(sortOrder) || 0
 		};
 
-		const { error } = editingId
-			? await supabase.from('categories').update(payload).eq('id', editingId)
-			: await supabase.from('categories').insert(payload);
+		let slug = '';
+		if (!targetId) {
+			try {
+				slug = await createUniqueSlug('categories', nameEn);
+			} catch (err) {
+				saving = false;
+				toast.error(err instanceof Error ? err.message : 'Could not create slug');
+				return;
+			}
+		}
+
+		const { error } = targetId
+			? await supabase.from('categories').update(payload).eq('id', targetId)
+			: await supabase.from('categories').insert({ ...payload, slug });
 
 		saving = false;
 		if (error) {
@@ -76,17 +92,19 @@
 			return;
 		}
 
-		toast.success(editingId ? 'Category updated' : 'Category created');
+		toast.success(targetId ? 'Category updated' : 'Category created');
 		resetForm();
 		await loadCategories();
 	}
 
-	async function removeCategory(id: string) {
+	async function removeCategory(cat: Category) {
+		if (!confirm(`Delete category "${cat.name_en}"? Its artworks will become uncategorized.`)) return;
+		const id = cat.id;
 		const supabase = getSupabase();
 		if (!supabase) return;
-		const { error } = await supabase.from('categories').delete().eq('id', id);
-		if (error) {
-			toast.error(error.message);
+		const { data, error } = await supabase.from('categories').delete().eq('id', id).select('id');
+		if (error || !data?.length) {
+			toast.error(error?.message ?? 'Category was not deleted. Check that this account is the studio owner.');
 			return;
 		}
 		toast.success('Category deleted');
@@ -100,7 +118,7 @@
 	<p>Organize artworks into filter tabs on the Home gallery.</p>
 </section>
 
-<form class="editor-card" onsubmit={handleSubmit}>
+<form class="editor-card" bind:this={editorEl} onsubmit={handleSubmit}>
 	<div class="editor-grid">
 		<Input label="Name (EN)" bind:value={nameEn} placeholder="Oil Paintings" required />
 		<Input label="Name (MM)" bind:value={nameMy} placeholder="ဆီဆေးပန်းချီ" />
@@ -132,7 +150,7 @@
 					<Button variant="icon" size="sm" ariaLabel="Edit category" onclick={() => startEdit(cat)}>
 						<PencilSimple size={15} />
 					</Button>
-					<Button variant="icon" size="sm" ariaLabel="Delete category" onclick={() => removeCategory(cat.id)}>
+					<Button variant="icon" size="sm" ariaLabel="Delete category" onclick={() => removeCategory(cat)}>
 						<Trash size={15} />
 					</Button>
 				</div>
@@ -216,6 +234,6 @@
 
 	.item-row__actions {
 		display: flex;
-		gap: 0.45rem;
+		gap: 0.65rem;
 	}
 </style>

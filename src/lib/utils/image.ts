@@ -82,6 +82,21 @@ export async function uploadStudioImage(
 	};
 }
 
+/** Deletes uploaded files by public URL. URLs outside the `studio-media` bucket are ignored. */
+export async function removeStudioMedia(urls: string[]): Promise<boolean> {
+	const supabase = getSupabase();
+	if (!supabase) return false;
+
+	const bucketUrl = supabase.storage.from('studio-media').getPublicUrl('').data.publicUrl.replace(/\/*$/, '/');
+	const paths = urls
+		.filter((url) => url.startsWith(bucketUrl))
+		.map((url) => decodeURIComponent(url.slice(bucketUrl.length).split('?')[0]));
+	if (paths.length === 0) return true;
+
+	const { error } = await supabase.storage.from('studio-media').remove(paths);
+	return !error;
+}
+
 export function isVideoUrl(url: string): boolean {
 	return /\.(mp4|webm)(\?.*)?$/i.test(url);
 }

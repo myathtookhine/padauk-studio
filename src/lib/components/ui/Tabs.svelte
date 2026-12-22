@@ -14,30 +14,72 @@
 
 	let { items, active = $bindable(), variant = 'minimal', onchange }: Props = $props();
 
+	let scroller = $state<HTMLDivElement | null>(null);
+	let canScrollRight = $state(false);
+
+	function updateScrollFade() {
+		if (!scroller) return;
+		canScrollRight = scroller.scrollWidth - scroller.clientWidth - scroller.scrollLeft > 2;
+	}
+
+	$effect(() => {
+		// Re-run whenever items change
+		void items.length;
+		updateScrollFade();
+		if (!scroller || typeof ResizeObserver === 'undefined') return;
+		const observer = new ResizeObserver(updateScrollFade);
+		observer.observe(scroller);
+		return () => observer.disconnect();
+	});
+
 	function select(id: string) {
 		active = id;
 		onchange?.(id);
 	}
 </script>
 
-<div class="tabs tabs--{variant}" role="tablist">
-	{#each items as item (item.id)}
-		<button
-			type="button"
-			role="tab"
-			aria-selected={active === item.id}
-			class={['tab', active === item.id && 'tab--active']}
-			onclick={() => select(item.id)}
-		>
-			<span>{item.label}</span>
-			{#if item.count !== undefined}
-				<span class="tab__count">{item.count}</span>
-			{/if}
-		</button>
-	{/each}
+<div class={['tabs-wrap', canScrollRight && 'tabs-wrap--fade-right']}>
+	<div
+		class="tabs tabs--{variant}"
+		role="tablist"
+		bind:this={scroller}
+		onscroll={updateScrollFade}
+	>
+		{#each items as item (item.id)}
+			<button
+				type="button"
+				role="tab"
+				aria-selected={active === item.id}
+				class={['tab', active === item.id && 'tab--active']}
+				onclick={() => select(item.id)}
+			>
+				<span>{item.label}</span>
+				{#if item.count !== undefined}
+					<span class="tab__count">{item.count}</span>
+				{/if}
+			</button>
+		{/each}
+	</div>
 </div>
 
 <style>
+	.tabs-wrap {
+		position: relative;
+		max-width: 100%;
+		min-width: 0;
+	}
+
+	.tabs-wrap--fade-right::after {
+		content: '';
+		position: absolute;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		width: 36px;
+		pointer-events: none;
+		background: linear-gradient(to right, rgba(30, 30, 30, 0), var(--bg-base));
+	}
+
 	.tabs {
 		display: flex;
 		align-items: center;
@@ -52,7 +94,7 @@
 
 	.tabs--minimal {
 		gap: 1.5rem;
-		padding: 0.25rem 0;
+		padding: 0;
 	}
 
 	.tabs--underline {
@@ -66,6 +108,7 @@
 		align-items: center;
 		justify-content: center;
 		gap: 0.45rem;
+		min-height: 44px;
 		font-family: var(--font-body);
 		font-size: var(--text-base);
 		font-weight: 500;
@@ -85,7 +128,7 @@
 
 	.tabs--underline .tab {
 		flex: 1;
-		padding: 0.85rem 1rem;
+		padding: 0.65rem 1rem;
 	}
 
 	.tabs--underline .tab--active::after {

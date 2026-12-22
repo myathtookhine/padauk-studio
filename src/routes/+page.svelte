@@ -100,14 +100,14 @@
 	.category-bar__inner {
 		max-width: var(--container-max);
 		margin: 0 auto;
-		padding: 0.65rem 1rem 0.55rem;
+		padding: 0.2rem 1rem 0.15rem;
 		display: flex;
 		justify-content: center;
 	}
 
 	@media (min-width: 1024px) {
 		.category-bar__inner {
-			padding: 0.75rem 1.75rem 0.65rem;
+			padding: 0.25rem 1.75rem 0.2rem;
 		}
 	}
 

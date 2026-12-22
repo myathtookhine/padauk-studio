@@ -33,6 +33,7 @@
 	let socials = $state<EditableSocial[]>([]);
 	let enableProducts = $state(false);
 	let saving = $state(false);
+	let loadState = $state<'loading' | 'ready' | 'error'>('loading');
 
 	$effect(() => {
 		loadSettings();
@@ -40,9 +41,21 @@
 
 	async function loadSettings() {
 		const supabase = getSupabase();
-		if (!supabase) return;
-		const { data } = await supabase.from('studio_settings').select('*').eq('id', 'default').maybeSingle();
-		if (!data) return;
+		if (!supabase) {
+			loadState = 'ready';
+			return;
+		}
+		loadState = 'loading';
+		const { data, error } = await supabase.from('studio_settings').select('*').eq('id', 'default').maybeSingle();
+		if (error) {
+			loadState = 'error';
+			toast.error(error.message);
+			return;
+		}
+		if (!data) {
+			loadState = 'ready';
+			return;
+		}
 
 		const row = data as StudioSettings;
 		studioName = row.studio_name || studioConfig.name;
@@ -65,6 +78,7 @@
 				pickerOpen: false
 			};
 		});
+		loadState = 'ready';
 	}
 
 	function addSocial() {
@@ -161,6 +175,14 @@
 		<p>Update your About page content, contact email, dynamic social links, and feature flags.</p>
 	</section>
 
+	{#if loadState === 'loading'}
+		<p class="load-note">Loading settings...</p>
+	{:else if loadState === 'error'}
+		<div class="load-note" role="alert">
+			<p>Could not load your saved settings.</p>
+			<Button variant="secondary" size="sm" onclick={loadSettings}>Try again</Button>
+		</div>
+	{:else}
 	<form class="settings-form" onsubmit={handleSave}>
 	<Input label="Studio Name" bind:value={studioName} placeholder={studioConfig.name} />
 	<Input label="Tagline (EN)" bind:value={taglineEn} placeholder="Independent art studio & creative lab" />
@@ -284,9 +306,18 @@
 
 	<Button type="submit" variant="primary" fullWidth loading={saving}>Save Settings</Button>
 	</form>
+	{/if}
 </div>
 
 <style>
+	.load-note {
+		display: grid;
+		justify-items: center;
+		gap: var(--space-3);
+		padding: var(--space-8) 0;
+		color: var(--text-muted);
+	}
+
 	.settings-page {
 		width: 100%;
 		max-width: 640px;
@@ -390,7 +421,7 @@
 	.social-card__controls {
 		display: flex;
 		align-items: center;
-		gap: 0.35rem;
+		gap: 0.65rem;
 	}
 
 	.icon-picker {

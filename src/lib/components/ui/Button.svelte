@@ -166,8 +166,15 @@
 	}
 
 	.btn--icon.btn--sm {
+		position: relative;
 		width: 34px;
 		height: 34px;
+	}
+
+	.btn--icon.btn--sm::before {
+		content: '';
+		position: absolute;
+		inset: -5px;
 	}
 
 	.btn--icon.btn--lg {

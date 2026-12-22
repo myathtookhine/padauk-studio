@@ -23,14 +23,25 @@ const dictionary = {
 			medium: 'Medium',
 			dimensions: 'Dimensions',
 			year: 'Year',
-			story: 'Notes'
+			story: 'Notes',
+			viewFullscreen: 'View full screen',
+			closeFullscreen: 'Close full screen',
+			previousImage: 'Previous image',
+			nextImage: 'Next image',
+			previous: 'Previous',
+			next: 'Next'
 		},
 		lab: {
 			title: 'Lab',
 			subtitle: 'Online projects, web apps, and creative experiments.',
 			visit: 'Visit project',
 			emptyTitle: 'Lab is warming up',
-			emptySubtitle: 'Interactive apps and web experiments will be showcased here.'
+			emptySubtitle: 'Interactive apps and web experiments will be showcased here.',
+			status: {
+				live: 'Live',
+				experiment: 'Experiment',
+				archived: 'Archived'
+			}
 		},
 		about: {
 			title: `About ${studioConfig.name}`,
@@ -66,14 +77,25 @@ const dictionary = {
 			medium: 'အသုံးပြုပစ္စည်း',
 			dimensions: 'အရွယ်အစား',
 			year: 'ခုနှစ်',
-			story: 'မှတ်စု'
+			story: 'မှတ်စု',
+			viewFullscreen: 'အပြည့်ကြည့်ရန်',
+			closeFullscreen: 'အပြည့်ကြည့်မှု ပိတ်ရန်',
+			previousImage: 'ရှေ့ပုံ',
+			nextImage: 'နောက်ပုံ',
+			previous: 'ရှေ့ကား',
+			next: 'နောက်ကား'
 		},
 		lab: {
 			title: 'Lab',
 			subtitle: 'အွန်လိုင်းပရောဂျက်များ၊ web app များနှင့် ဖန်တီးမှုစမ်းသပ်ချက်များ။',
 			visit: 'ကြည့်ရှုရန်',
 			emptyTitle: 'Lab ပရောဂျက်များ မရှိသေးပါ',
-			emptySubtitle: 'အွန်လိုင်းပရောဂျက်များ ထည့်သွင်းပြီးပါက ဤနေရာတွင် ပြသပါမည်။'
+			emptySubtitle: 'အွန်လိုင်းပရောဂျက်များ ထည့်သွင်းပြီးပါက ဤနေရာတွင် ပြသပါမည်။',
+			status: {
+				live: 'အသုံးပြုနိုင်',
+				experiment: 'စမ်းသပ်ချက်',
+				archived: 'သိမ်းဆည်းထား'
+			}
 		},
 		about: {
 			title: `${studioConfig.name} အကြောင်း`,

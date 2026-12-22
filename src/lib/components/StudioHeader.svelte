@@ -1,6 +1,15 @@
 <script lang="ts">
+	import { page } from '$app/state';
+	import Translate from 'phosphor-svelte/lib/Translate';
 	import BrandLogo from '$components/BrandLogo.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
+	import { getPublicNavItems } from '$lib/config/public-nav';
+	import { i18n } from '$lib/i18n/index.svelte';
+
+	const pathname = $derived(page.url.pathname);
+	const navItems = $derived(getPublicNavItems());
+	const nextLocale = $derived(i18n.locale === 'en' ? 'my' : 'en');
+	const nextLocaleLabel = $derived(i18n.locale === 'en' ? 'မြန်မာ' : 'English');
 </script>
 
 <header class="site-header">
@@ -8,6 +17,32 @@
 		<a href="/" class="site-header__brand" aria-label="{studioConfig.name} Home">
 			<BrandLogo variant="white" size="md" />
 		</a>
+
+		<div class="site-header__right">
+			<nav class="header-nav" aria-label="Primary navigation">
+				{#each navItems as item (item.href)}
+					<a
+						href={item.href}
+						class={['header-nav__link', item.match(pathname) && 'header-nav__link--active']}
+						aria-current={item.match(pathname) ? 'page' : undefined}
+					>
+						{item.label}
+					</a>
+				{/each}
+			</nav>
+
+			{#if studioConfig.features.bilingual}
+				<button
+					type="button"
+					class="lang-btn"
+					aria-label="Switch language to {nextLocaleLabel}"
+					onclick={() => i18n.toggle()}
+				>
+					<Translate size={17} weight="regular" />
+					<span lang={nextLocale}>{nextLocaleLabel}</span>
+				</button>
+			{/if}
+		</div>
 	</div>
 </header>
 
@@ -16,7 +51,7 @@
 		position: sticky;
 		top: 0;
 		z-index: 30;
-		background-color: rgba(30, 30, 30, 0.88);
+		background-color: rgba(30, 30, 30, 0.9);
 		backdrop-filter: blur(14px);
 		-webkit-backdrop-filter: blur(14px);
 		border-bottom: 1px solid var(--border-subtle);
@@ -29,7 +64,8 @@
 		padding: 0 1rem;
 		display: flex;
 		align-items: center;
-		justify-content: center;
+		justify-content: space-between;
+		gap: 1rem;
 	}
 
 	@media (min-width: 1024px) {
@@ -41,5 +77,82 @@
 	.site-header__brand {
 		display: inline-flex;
 		align-items: center;
+		min-height: 44px;
+	}
+
+	.site-header__right {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+	}
+
+	.header-nav {
+		display: none;
+		align-items: center;
+		gap: 0.35rem;
+	}
+
+	@media (min-width: 768px) {
+		.header-nav {
+			display: flex;
+		}
+	}
+
+	.header-nav__link {
+		position: relative;
+		display: inline-flex;
+		align-items: center;
+		height: 44px;
+		padding: 0 0.75rem;
+		font-size: var(--text-sm);
+		font-weight: 500;
+		color: var(--text-secondary);
+		white-space: nowrap;
+		transition: color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			color: var(--text-primary);
+		}
+	}
+
+	.header-nav__link--active {
+		color: var(--text-primary);
+		font-weight: 600;
+	}
+
+	.header-nav__link--active::after {
+		content: '';
+		position: absolute;
+		left: 0.75rem;
+		right: 0.75rem;
+		bottom: 4px;
+		height: 2px;
+		background-color: var(--color-primary);
+		border-radius: 2px;
+	}
+
+	.lang-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.4rem;
+		min-width: 44px;
+		min-height: 44px;
+		padding: 0 0.85rem;
+		border-radius: var(--radius-pill);
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-default);
+		color: var(--text-secondary);
+		font-size: var(--text-sm);
+		font-weight: 500;
+		white-space: nowrap;
+		transition:
+			border-color var(--duration-fast) var(--ease-out),
+			color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			color: var(--text-primary);
+			border-color: var(--border-strong);
+		}
 	}
 </style>

@@ -31,12 +31,18 @@
 	.toast-stack {
 		position: fixed;
 		right: 1rem;
-		bottom: 5.5rem;
+		bottom: calc(64px + env(safe-area-inset-bottom) + 1rem);
 		z-index: 60;
 		display: flex;
 		flex-direction: column;
 		gap: 0.5rem;
 		max-width: min(360px, calc(100vw - 2rem));
+	}
+
+	@media (min-width: 768px) {
+		.toast-stack {
+			bottom: 1.5rem;
+		}
 	}
 
 	.toast {

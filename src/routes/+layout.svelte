@@ -17,7 +17,7 @@
 	<meta name="description" content="{studioConfig.name} — {studioConfig.description}" />
 </svelte:head>
 
-<div class="app-shell">
+<div class={['app-shell', !isAdmin && 'app-shell--public']}>
 	{#if !isAdmin}
 		<StudioHeader />
 	{/if}
@@ -33,6 +33,16 @@
 <style>
 	.app-shell {
 		min-height: 100dvh;
-		padding-bottom: 5.5rem;
+		padding-bottom: 2.5rem;
+	}
+
+	.app-shell--public {
+		padding-bottom: calc(64px + env(safe-area-inset-bottom) + 24px);
+	}
+
+	@media (min-width: 768px) {
+		.app-shell--public {
+			padding-bottom: 2.5rem;
+		}
 	}
 </style>
