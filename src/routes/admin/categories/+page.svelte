@@ -234,6 +234,6 @@
 
 	.item-row__actions {
 		display: flex;
-		gap: 0.45rem;
+		gap: 0.65rem;
 	}
 </style>

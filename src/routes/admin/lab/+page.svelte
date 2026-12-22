@@ -428,6 +428,6 @@
 
 	.row__actions {
 		display: flex;
-		gap: 0.4rem;
+		gap: 0.65rem;
 	}
 </style>

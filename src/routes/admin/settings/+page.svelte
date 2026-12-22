@@ -421,7 +421,7 @@
 	.social-card__controls {
 		display: flex;
 		align-items: center;
-		gap: 0.35rem;
+		gap: 0.65rem;
 	}
 
 	.icon-picker {

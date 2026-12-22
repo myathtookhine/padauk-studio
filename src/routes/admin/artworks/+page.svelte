@@ -254,7 +254,9 @@
 								aria-label="Remove image"
 								onclick={() => removeImage(i)}
 							>
-								<X size={12} weight="bold" />
+								<span class="thumb__remove-dot" aria-hidden="true">
+									<X size={12} weight="bold" />
+								</span>
 							</button>
 						</div>
 					{/each}
@@ -458,8 +460,18 @@
 
 	.thumb__remove {
 		position: absolute;
-		top: 4px;
-		right: 4px;
+		top: 0;
+		right: 0;
+		width: 44px;
+		height: 44px;
+		padding: 4px;
+		background-color: transparent;
+		display: inline-flex;
+		align-items: flex-start;
+		justify-content: flex-end;
+	}
+
+	.thumb__remove-dot {
 		width: 20px;
 		height: 20px;
 		border-radius: 50%;
@@ -577,6 +589,6 @@
 
 	.art-row__actions {
 		display: flex;
-		gap: 0.4rem;
+		gap: 0.65rem;
 	}
 </style>
