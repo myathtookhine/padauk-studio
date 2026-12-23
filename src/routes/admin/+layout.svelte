@@ -162,7 +162,7 @@
 	.admin-shell {
 		max-width: 960px;
 		margin: 0 auto;
-		padding: 1.5rem 1rem 4rem;
+		padding: 1.5rem 1rem 2.5rem;
 		display: flex;
 		flex-direction: column;
 		gap: 1.5rem;
@@ -178,7 +178,7 @@
 		}
 
 		.admin-shell {
-			padding: 1.75rem 1.75rem 4rem;
+			padding: 1.75rem 1.75rem 2.5rem;
 		}
 	}
 
