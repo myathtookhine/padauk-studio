@@ -106,12 +106,12 @@
 	let migrationMissing = $state(false);
 	let loadError = $state<string | null>(null);
 
-	// Collapsible state for the 4 cards below the chart
+	// Collapsible state for the 4 cards below the chart (collapsed by default)
 	let openCards = $state({
-		artworks: true,
-		audience: true,
-		categories: true,
-		lab: true
+		artworks: false,
+		audience: false,
+		categories: false,
+		lab: false
 	});
 
 	// Modal state for Top Artworks "Show all"
