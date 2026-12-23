@@ -14,6 +14,7 @@
 	let { children } = $props();
 
 	const isAdmin = $derived(page.url.pathname.startsWith('/admin'));
+	const isArtworkDetail = $derived(page.url.pathname.startsWith('/artworks/'));
 	const hasBottomNav = $derived(page.url.pathname !== '/admin/login');
 
 	const siteOrigin = $derived(
@@ -126,7 +127,7 @@
 
 <div class={['app-shell', !isAdmin && 'app-shell--public']}>
 	{#if !isAdmin}
-		<StudioHeader />
+		<StudioHeader hideOnMobile={isArtworkDetail} />
 	{/if}
 	<div class="app-shell__content">
 		{@render children()}

@@ -6,13 +6,19 @@
 	import { getPublicNavItems } from '$lib/config/public-nav';
 	import { i18n } from '$lib/i18n/index.svelte';
 
+	interface Props {
+		hideOnMobile?: boolean;
+	}
+
+	let { hideOnMobile = false }: Props = $props();
+
 	const pathname = $derived(page.url.pathname);
 	const navItems = $derived(getPublicNavItems());
 	const nextLocale = $derived(i18n.locale === 'en' ? 'my' : 'en');
 	const nextLocaleLabel = $derived(i18n.locale === 'en' ? 'မြန်မာ' : 'English');
 </script>
 
-<header class="site-header">
+<header class={['site-header', hideOnMobile && 'site-header--hide-mobile']}>
 	<div class="site-header__inner">
 		<a href="/" class="site-header__brand" aria-label="{studioConfig.name} Home">
 			<BrandLogo variant="white" size="lg" />
@@ -55,6 +61,16 @@
 		backdrop-filter: blur(14px);
 		-webkit-backdrop-filter: blur(14px);
 		border-bottom: 1px solid var(--border-subtle);
+	}
+
+	.site-header--hide-mobile {
+		display: none;
+	}
+
+	@media (min-width: 768px) {
+		.site-header--hide-mobile {
+			display: block;
+		}
 	}
 
 	.site-header__inner {

@@ -17,6 +17,7 @@
 	import Minus from 'phosphor-svelte/lib/Minus';
 	import Plus from 'phosphor-svelte/lib/Plus';
 	import ShareNetwork from 'phosphor-svelte/lib/ShareNetwork';
+	import Translate from 'phosphor-svelte/lib/Translate';
 	import X from 'phosphor-svelte/lib/X';
 	import Button from '$components/ui/Button.svelte';
 	import EmptyState from '$components/ui/EmptyState.svelte';
@@ -356,6 +357,8 @@
 		displayMedium ? `${displayTitle} (${displayMedium}) — ${studioConfig.name}` : shareTitle
 	);
 	const canNativeShare = $derived(browser && typeof navigator.share === 'function');
+	const nextLocale = $derived(i18n.locale === 'en' ? 'my' : 'en');
+	const nextLocaleLabel = $derived(i18n.locale === 'en' ? 'မြန်မာ' : 'English');
 
 	async function triggerNativeShare(): Promise<boolean> {
 		if (!canNativeShare || !shareUrl) return false;
@@ -402,12 +405,26 @@
 			<ArrowLeft size={18} weight="bold" />
 		</Button>
 
-		{#if artwork}
-			<Button variant="secondary" size="sm" ariaLabel={i18n.t.gallery.shareArtwork} onclick={handleShare}>
-				<ShareNetwork size={16} weight="bold" />
-				<span>{i18n.t.gallery.share}</span>
-			</Button>
-		{/if}
+		<div class="detail-topbar__actions">
+			{#if studioConfig.features.bilingual}
+				<button
+					type="button"
+					class="mobile-lang-btn"
+					aria-label="Switch language to {nextLocaleLabel}"
+					onclick={() => i18n.toggle()}
+				>
+					<Translate size={15} weight="regular" />
+					<span lang={nextLocale}>{nextLocaleLabel}</span>
+				</button>
+			{/if}
+
+			{#if artwork}
+				<Button variant="secondary" size="sm" ariaLabel={i18n.t.gallery.shareArtwork} onclick={handleShare}>
+					<ShareNetwork size={16} weight="bold" />
+					<span>{i18n.t.gallery.share}</span>
+				</Button>
+			{/if}
+		</div>
 	</div>
 
 	{#if loading}
@@ -688,8 +705,14 @@
 	.detail-page {
 		max-width: var(--container-max);
 		margin: 0 auto;
-		padding: 1.25rem 1rem 3rem;
+		padding: 0 1rem 3rem;
 		overflow-x: clip;
+	}
+
+	@media (min-width: 768px) {
+		.detail-page {
+			padding: 1.25rem 1rem 3rem;
+		}
 	}
 
 	@media (min-width: 1024px) {
@@ -699,11 +722,67 @@
 	}
 
 	.detail-topbar {
+		position: sticky;
+		top: 0;
+		z-index: 30;
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.75rem;
-		margin-bottom: 1.25rem;
+		height: var(--nav-height);
+		margin: 0 -1rem 1rem;
+		padding: 0 1rem;
+		background-color: rgba(30, 30, 30, 0.9);
+		backdrop-filter: blur(14px);
+		-webkit-backdrop-filter: blur(14px);
+		border-bottom: 1px solid var(--border-subtle);
+	}
+
+	.detail-topbar__actions {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+	}
+
+	.mobile-lang-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.35rem;
+		height: 36px;
+		padding: 0 0.75rem;
+		border-radius: var(--radius-pill);
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-default);
+		color: var(--text-secondary);
+		font-size: var(--text-xs);
+		font-weight: 500;
+		white-space: nowrap;
+		transition:
+			border-color var(--duration-fast) var(--ease-out),
+			color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			color: var(--text-primary);
+			border-color: var(--border-strong);
+		}
+	}
+
+	@media (min-width: 768px) {
+		.detail-topbar {
+			position: static;
+			height: auto;
+			margin: 0 0 1.25rem;
+			padding: 0;
+			background-color: transparent;
+			backdrop-filter: none;
+			-webkit-backdrop-filter: none;
+			border-bottom: none;
+		}
+
+		.mobile-lang-btn {
+			display: none;
+		}
 	}
 
 	.detail-layout {
