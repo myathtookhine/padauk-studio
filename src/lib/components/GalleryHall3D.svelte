@@ -313,7 +313,7 @@
 				scene.background = new THREE.Color('#1a1a1a');
 				scene.fog = new THREE.Fog('#1a1a1a', 10, 46);
 
-				const getFov = (w: number, h: number) => (w >= h ? 56 : 70);
+				const getFov = (w: number, h: number) => (w >= h ? 56 : 52);
 				const initW = container.clientWidth || window.innerWidth;
 				const initH = container.clientHeight || window.innerHeight;
 				const camera = new THREE.PerspectiveCamera(getFov(initW, initH), initW / Math.max(1, initH), 0.05, 100);
@@ -406,6 +406,13 @@
 				const frameMat = track(new THREE.MeshBasicMaterial({ color: '#b98a2f' }));
 				const innerMatteMat = track(new THREE.MeshBasicMaterial({ color: '#191919' }));
 				const placeholderMat = track(new THREE.MeshBasicMaterial({ color: '#242424' }));
+				const hitPadMat = track(
+					new THREE.MeshBasicMaterial({
+						transparent: true,
+						opacity: 0,
+						depthWrite: false
+					})
+				);
 
 				// Unique artwork texture cache (loads each painting image only ONCE)
 				const textureLoader = new THREE.TextureLoader();
@@ -630,18 +637,30 @@
 					const labelH = (labelW * 240) / 640;
 					const labelGeo = track(new THREE.PlaneGeometry(labelW, labelH));
 					const labelMat = labelMaterialMap.get(artwork.id);
+					let labelMesh: ThreeTypes.Mesh | null = null;
 					if (labelMat) {
-						const labelMesh = new THREE.Mesh(labelGeo, labelMat);
+						labelMesh = new THREE.Mesh(labelGeo, labelMat);
 						labelMesh.position.set(-pw / 2 + labelW / 2, PY - ph / 2 - 0.34, 0.022);
 						group.add(labelMesh);
 					}
+
+					// 6. Forgiving invisible tap hitbox extending around frame for easier mobile tapping
+					const hitPadGeo = track(new THREE.PlaneGeometry(pw + 0.34, ph + 0.34));
+					const hitPadMesh = new THREE.Mesh(hitPadGeo, hitPadMat);
+					hitPadMesh.position.set(0, PY, 0.08);
+					group.add(hitPadMesh);
 
 					scene.add(group);
 
 					const slot: SlotMeta = { artwork, wall, angle, pw, ph, mesh: printMesh };
 					printMesh.userData.slot = slot;
+					hitPadMesh.userData.slot = slot;
 					slots.push(slot);
-					raycastTargets.push(printMesh);
+					raycastTargets.push(printMesh, hitPadMesh);
+					if (labelMesh) {
+						labelMesh.userData.slot = slot;
+						raycastTargets.push(labelMesh);
+					}
 				};
 
 				// Populate Outer wall (36+ slots) and Inner wall (24+ slots)
@@ -657,11 +676,11 @@
 
 				// Camera pose system
 				const isPortraitSmall = () => smallMq.matches && window.innerHeight > window.innerWidth;
-				const getWalkOffset = () => (isPortraitSmall() ? 0.14 + 0.9 * STEP : 0.14);
+				const getWalkOffset = () => (isPortraitSmall() ? 0.14 + 0.52 * STEP : 0.14);
 
 				const getWalkPose = (th: number): CameraPose => {
 					if (isPortraitSmall()) {
-						return { th, r: R - 2.6, yaw: -0.42, y: 1.9, pitch: -0.1 };
+						return { th, r: R - 2.3, yaw: -0.14, y: 1.94, pitch: -0.04 };
 					}
 					return { th, r: R - 2.4, yaw: -0.3, y: 1.92, pitch: -0.12 };
 				};
@@ -674,27 +693,38 @@
 					while (targetTh - currentTh < -Math.PI) targetTh += twoPi;
 
 					const portrait = isPortraitSmall();
-					const aspect = (container.clientWidth || window.innerWidth) / Math.max(1, container.clientHeight || window.innerHeight);
-					// Dynamically pull back slightly for wide landscape paintings on narrow phones
-					const widthPad = portrait ? Math.max(0, (slot.pw - 1.35) * 1.45) : Math.max(0, (slot.pw - 1.55) * 0.85);
-					const baseDist = portrait ? (aspect < 0.6 ? 4.95 : 4.55) : 3.95;
-					const dist = Math.min(5.35, baseDist + widthPad);
+					const w = container.clientWidth || window.innerWidth;
+					const h = Math.max(1, container.clientHeight || window.innerHeight);
+					const aspect = w / h;
+
+					let dist: number;
+					if (portrait) {
+						const vRad = (camera.fov * Math.PI) / 180;
+						const halfTanV = Math.tan(vRad / 2);
+						const halfTanH = halfTanV * aspect;
+						const distForW = slot.pw / 2 / (halfTanH * 0.84);
+						const distForH = slot.ph / 2 / (halfTanV * 0.56);
+						dist = Math.min(5.2, Math.max(2.6, distForW, distForH));
+					} else {
+						const widthPad = Math.max(0, (slot.pw - 1.55) * 0.85);
+						dist = Math.min(5.2, 3.95 + widthPad);
+					}
 
 					if (slot.wall === 'outer') {
 						return {
 							th: targetTh,
 							r: R - dist,
 							yaw: Math.PI / 2,
-							y: portrait ? PY - 0.62 : PY - 0.34,
-							pitch: portrait ? -0.04 : 0
+							y: portrait ? PY - 0.24 : PY - 0.34,
+							pitch: portrait ? -0.02 : 0
 						};
 					}
 					return {
 						th: targetTh,
 						r: RIN + dist,
 						yaw: -Math.PI / 2,
-						y: portrait ? PY - 0.62 : PY - 0.34,
-						pitch: portrait ? -0.04 : 0
+						y: portrait ? PY - 0.24 : PY - 0.34,
+						pitch: portrait ? -0.02 : 0
 					};
 				};
 
