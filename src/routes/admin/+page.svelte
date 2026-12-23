@@ -11,6 +11,7 @@
 	import Skeleton from '$components/ui/Skeleton.svelte';
 	import { getSupabase, isSupabaseConfigured } from '$lib/supabase';
 	import { toast } from '$lib/stores/toast.svelte';
+	import { isUntitledArtwork } from '$lib/utils/artwork';
 	import type { Artwork } from '$types/studio';
 
 	type ArtworkSummary = Pick<Artwork, 'id' | 'title_en' | 'title_my' | 'status'>;
@@ -21,7 +22,9 @@
 	let exporting = $state(false);
 
 	const draftArtworks = $derived(artworkSummaries.filter((a) => a.status === 'draft'));
-	const untranslatedArtworks = $derived(artworkSummaries.filter((a) => !a.title_my?.trim()));
+	const untranslatedArtworks = $derived(
+		artworkSummaries.filter((a) => !isUntitledArtwork(a) && !a.title_my?.trim())
+	);
 
 	$effect(() => {
 		loadStats();
@@ -170,7 +173,9 @@
 							{#each draftArtworks as item (item.id)}
 								<li>
 									<a href="/admin/artworks/{item.id}" class="attention-link">
-										<span>{item.title_en}</span>
+										<span class={[isUntitledArtwork(item) && 'title--untitled']}>
+											{isUntitledArtwork(item) ? 'Untitled' : item.title_en}
+										</span>
 										<ArrowRight size={15} />
 									</a>
 								</li>
@@ -189,7 +194,9 @@
 							{#each untranslatedArtworks as item (item.id)}
 								<li>
 									<a href="/admin/artworks/{item.id}" class="attention-link">
-										<span>{item.title_en}</span>
+										<span class={[isUntitledArtwork(item) && 'title--untitled']}>
+											{isUntitledArtwork(item) ? 'Untitled' : item.title_en}
+										</span>
 										<ArrowRight size={15} />
 									</a>
 								</li>
@@ -327,5 +334,10 @@
 			border-color: var(--color-primary);
 			color: var(--color-primary);
 		}
+	}
+
+	.title--untitled {
+		font-style: italic;
+		color: var(--text-muted);
 	}
 </style>

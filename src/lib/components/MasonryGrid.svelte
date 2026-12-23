@@ -3,6 +3,7 @@
 	import Stack from 'phosphor-svelte/lib/Stack';
 	import type { Artwork } from '$types/studio';
 	import { i18n } from '$lib/i18n/index.svelte';
+	import { isUntitledArtwork } from '$lib/utils/artwork';
 
 	interface Props {
 		artworks: Artwork[];
@@ -47,7 +48,13 @@
 	{#each columns as col, colIdx (colIdx)}
 		<div class="masonry__col">
 			{#each col as item (item.id)}
-				<a href="/artworks/{item.slug}" class="art-card" aria-label={i18n.pick(item.title_en, item.title_my)}>
+				<a
+					href="/artworks/{item.slug}"
+					class="art-card"
+					aria-label={isUntitledArtwork(item)
+						? i18n.t.gallery.untitled
+						: i18n.pick(item.title_en, item.title_my)}
+				>
 					<div
 						class="art-card__media"
 						style:aspect-ratio={item.images[0] && item.images[0].width > 0
@@ -57,7 +64,10 @@
 						{#if item.images[0]}
 							<img
 								src={item.images[0].url}
-								alt={item.images[0].alt || i18n.pick(item.title_en, item.title_my)}
+								alt={item.images[0].alt ||
+									(isUntitledArtwork(item)
+										? i18n.t.gallery.untitled
+										: i18n.pick(item.title_en, item.title_my))}
 								loading="lazy"
 								decoding="async"
 							/>
@@ -67,8 +77,13 @@
 								<Stack size={15} weight="bold" />
 							</span>
 						{/if}
-						<span class="art-card__caption" aria-hidden="true">
-							{i18n.pick(item.title_en, item.title_my)}
+						<span
+							class={['art-card__caption', isUntitledArtwork(item) && 'art-card__caption--untitled']}
+							aria-hidden="true"
+						>
+							{isUntitledArtwork(item)
+								? i18n.t.gallery.untitled
+								: i18n.pick(item.title_en, item.title_my)}
 						</span>
 					</div>
 				</a>
@@ -168,6 +183,13 @@
 		opacity: 0;
 		pointer-events: none;
 		transition: opacity var(--duration-fast) var(--ease-out);
+	}
+
+	.art-card__caption--untitled {
+		font-style: italic;
+		font-weight: 400;
+		color: rgba(255, 255, 255, 0.62);
+		letter-spacing: 0.02em;
 	}
 
 	.art-card__badge {

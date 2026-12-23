@@ -32,7 +32,8 @@ const dictionary = {
 			previousImage: 'Previous image',
 			nextImage: 'Next image',
 			previous: 'Previous',
-			next: 'Next'
+			next: 'Next',
+			untitled: 'Untitled'
 		},
 		lab: {
 			title: 'Lab',
@@ -89,7 +90,8 @@ const dictionary = {
 			previousImage: 'ရှေ့ပုံ',
 			nextImage: 'နောက်ပုံ',
 			previous: 'ရှေ့ကား',
-			next: 'နောက်ကား'
+			next: 'နောက်ကား',
+			untitled: 'အမည်မဲ့'
 		},
 		lab: {
 			title: 'Lab',

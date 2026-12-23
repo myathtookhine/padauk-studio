@@ -12,6 +12,7 @@
 	import EmptyState from '$components/ui/EmptyState.svelte';
 	import Skeleton from '$components/ui/Skeleton.svelte';
 	import { getSupabase } from '$lib/supabase';
+	import { isUntitledArtwork } from '$lib/utils/artwork';
 	import type { Artwork } from '$types/studio';
 
 	let artworks = $state<Artwork[]>([]);
@@ -140,7 +141,9 @@
 				{/if}
 
 				<a href="/admin/artworks/{art.id}" class="art-row__info">
-					<strong>{art.title_en}</strong>
+					<strong class={[isUntitledArtwork(art) && 'title--untitled']}>
+						{isUntitledArtwork(art) ? 'Untitled' : art.title_en}
+					</strong>
 					<span>{art.medium_en || 'Untitled medium'}{art.year ? ` · ${art.year}` : ''}</span>
 					<div class="badges">
 						<Badge tone={art.status === 'published' ? 'success' : 'draft'}>
@@ -180,7 +183,7 @@
 <Modal
 	bind:open={previewOpen}
 	size="lg"
-	title={previewArtwork?.title_en ?? 'Artwork Preview'}
+	title={previewArtwork ? (isUntitledArtwork(previewArtwork) ? 'Untitled' : previewArtwork.title_en) : 'Artwork Preview'}
 	subtitle={previewSubtitle}
 	onclose={handlePreviewClosed}
 >
@@ -391,6 +394,12 @@
 		font-size: var(--text-base);
 		color: var(--text-primary);
 		transition: color var(--duration-fast) var(--ease-out);
+	}
+
+	.art-row__info strong.title--untitled {
+		font-style: italic;
+		font-weight: 500;
+		color: var(--text-muted);
 	}
 
 	.art-row__info:hover strong {

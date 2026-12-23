@@ -2,6 +2,7 @@
 	import { tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import ArrowLeft from 'phosphor-svelte/lib/ArrowLeft';
+	import Check from 'phosphor-svelte/lib/Check';
 	import Trash from 'phosphor-svelte/lib/Trash';
 	import UploadSimple from 'phosphor-svelte/lib/UploadSimple';
 	import X from 'phosphor-svelte/lib/X';
@@ -16,6 +17,7 @@
 	import { getSupabase } from '$lib/supabase';
 	import { removeStudioMedia, uploadStudioImage } from '$lib/utils/image';
 	import { createUniqueSlug } from '$lib/utils/slug';
+	import { isUntitledArtwork } from '$lib/utils/artwork';
 	import { toast } from '$lib/stores/toast.svelte';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import type { Artwork, ArtworkImage, Category } from '$types/studio';
@@ -28,8 +30,11 @@
 	let { artwork = null, categories }: Props = $props();
 
 	let langTab = $state<'en' | 'my'>('en');
+	let untitled = $state(false);
 	let titleEn = $state('');
 	let titleMy = $state('');
+	let savedTitleEn = '';
+	let savedTitleMy = '';
 	let mediumEn = $state('');
 	let mediumMy = $state('');
 	let dimensions = $state('');
@@ -67,8 +72,11 @@
 		initializedFor = key;
 
 		if (artwork) {
-			titleEn = artwork.title_en;
-			titleMy = artwork.title_my;
+			untitled = isUntitledArtwork(artwork);
+			titleEn = untitled ? '' : artwork.title_en;
+			titleMy = untitled ? '' : artwork.title_my;
+			savedTitleEn = titleEn;
+			savedTitleMy = titleMy;
 			mediumEn = artwork.medium_en;
 			mediumMy = artwork.medium_my;
 			dimensions = artwork.dimensions;
@@ -86,8 +94,27 @@
 		}
 	});
 
-	const enEmptyCount = $derived([titleEn, mediumEn, descriptionEn].filter((v) => !v.trim()).length);
-	const myEmptyCount = $derived([titleMy, mediumMy, descriptionMy].filter((v) => !v.trim()).length);
+	const enEmptyCount = $derived(
+		[untitled ? 'Untitled' : titleEn, mediumEn, descriptionEn].filter((v) => !v.trim()).length
+	);
+	const myEmptyCount = $derived(
+		[untitled ? 'အမည်မဲ့' : titleMy, mediumMy, descriptionMy].filter((v) => !v.trim()).length
+	);
+
+	function toggleUntitled() {
+		if (!untitled) {
+			savedTitleEn = titleEn;
+			savedTitleMy = titleMy;
+			titleEn = '';
+			titleMy = '';
+			titleError = '';
+			untitled = true;
+		} else {
+			untitled = false;
+			titleEn = savedTitleEn;
+			titleMy = savedTitleMy;
+		}
+	}
 
 	const langTabs = $derived([
 		{ id: 'en', label: enEmptyCount > 0 ? `English (${enEmptyCount} empty)` : 'English' },
@@ -181,12 +208,12 @@
 		e.preventDefault();
 		titleError = '';
 
-		if (!titleEn.trim()) {
-			titleError = 'English title is required.';
+		if (!untitled && !titleEn.trim()) {
+			titleError = 'English title is required, or tick Untitled.';
 			langTab = 'en';
 			await tick();
 			formEl?.querySelector<HTMLInputElement>('#artwork-title-en')?.focus();
-			toast.error('Please enter an English title.');
+			toast.error('Please enter an English title or tick Untitled.');
 			return;
 		}
 
@@ -199,10 +226,12 @@
 		saving = true;
 		const targetId = artwork?.id ?? null;
 		const ownedMedia = [...formMedia];
+		const finalTitleEn = untitled ? 'Untitled' : titleEn.trim();
+		const finalTitleMy = untitled ? '' : titleMy.trim();
 		const payload = {
 			category_id: categoryId || null,
-			title_en: titleEn.trim(),
-			title_my: titleMy.trim(),
+			title_en: finalTitleEn,
+			title_my: finalTitleMy,
 			medium_en: mediumEn.trim(),
 			medium_my: mediumMy.trim(),
 			dimensions: dimensions.trim(),
@@ -218,7 +247,7 @@
 		let slug = '';
 		if (!targetId) {
 			try {
-				slug = await createUniqueSlug('artworks', titleEn);
+				slug = await createUniqueSlug('artworks', finalTitleEn);
 			} catch (err) {
 				saving = false;
 				toast.error(err instanceof Error ? err.message : 'Could not create slug');
@@ -246,12 +275,13 @@
 
 	async function handleDelete() {
 		if (!artwork) return;
+		const confirmName = isUntitledArtwork(artwork) ? 'Untitled' : artwork.title_en;
 		const confirmed = await confirmDialog.ask({
-			title: `Delete "${artwork.title_en}"?`,
+			title: `Delete "${confirmName}"?`,
 			message: 'This removes the artwork and all of its uploaded images permanently.',
 			confirmText: 'Delete artwork',
 			tone: 'danger',
-			requireText: artwork.title_en
+			requireText: confirmName
 		});
 		if (!confirmed) return;
 
@@ -353,14 +383,32 @@
 						id="artwork-title-en"
 						label="Title"
 						bind:value={titleEn}
-						placeholder="Golden Rain"
-						required
+						placeholder={untitled ? 'Untitled' : 'Golden Rain'}
+						required={!untitled}
+						disabled={untitled}
 						error={titleError}
-						state={!titleError && titleEn.trim() ? 'success' : 'default'}
+						state={!titleError && !untitled && titleEn.trim() ? 'success' : 'default'}
 						oninput={() => {
 							if (titleError && titleEn.trim()) titleError = '';
 						}}
-					/>
+					>
+						{#snippet trailing()}
+							<button
+								type="button"
+								role="checkbox"
+								aria-checked={untitled}
+								class={['untitled-tick', untitled && 'untitled-tick--active']}
+								onclick={toggleUntitled}
+							>
+								<span class="untitled-tick__box" aria-hidden="true">
+									{#if untitled}
+										<Check size={11} weight="bold" />
+									{/if}
+								</span>
+								<span>Untitled</span>
+							</button>
+						{/snippet}
+					</Input>
 					<Input label="Medium" bind:value={mediumEn} placeholder="Acrylic on canvas" />
 				</div>
 				<Textarea label="Story / Notes" bind:value={descriptionEn} rows={4} maxlength={600} showCount />
@@ -368,7 +416,30 @@
 		{:else}
 			<div class="lang-fields" lang="my">
 				<div class="grid-2">
-					<Input id="artwork-title-my" label="ခေါင်းစဉ် (မြန်မာ)" bind:value={titleMy} placeholder="ပိတောက်မိုး" />
+					<Input
+						id="artwork-title-my"
+						label="ခေါင်းစဉ် (မြန်မာ)"
+						bind:value={titleMy}
+						placeholder={untitled ? 'အမည်မဲ့' : 'ပိတောက်မိုး'}
+						disabled={untitled}
+					>
+						{#snippet trailing()}
+							<button
+								type="button"
+								role="checkbox"
+								aria-checked={untitled}
+								class={['untitled-tick', untitled && 'untitled-tick--active']}
+								onclick={toggleUntitled}
+							>
+								<span class="untitled-tick__box" aria-hidden="true">
+									{#if untitled}
+										<Check size={11} weight="bold" />
+									{/if}
+								</span>
+								<span>အမည်မဲ့</span>
+							</button>
+						{/snippet}
+					</Input>
 					<Input label="အသုံးပြုပစ္စည်း (မြန်မာ)" bind:value={mediumMy} placeholder="ကင်းဗတ်ပေါ် အခရိုင်းလစ်" />
 				</div>
 				<Textarea label="မှတ်စု (မြန်မာ)" bind:value={descriptionMy} rows={4} maxlength={600} showCount />
@@ -625,6 +696,54 @@
 		display: flex;
 		flex-direction: column;
 		gap: 1rem;
+	}
+
+	.untitled-tick {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+		height: 30px;
+		padding: 0 0.65rem 0 0.45rem;
+		border-radius: var(--radius-pill);
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-default);
+		font-size: var(--text-xs);
+		font-weight: 500;
+		color: var(--text-secondary);
+		white-space: nowrap;
+		cursor: pointer;
+		transition:
+			border-color var(--duration-fast) var(--ease-out),
+			background-color var(--duration-fast) var(--ease-out),
+			color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			border-color: var(--border-strong);
+			color: var(--text-primary);
+		}
+	}
+
+	.untitled-tick--active {
+		background-color: var(--color-primary-soft);
+		border-color: var(--color-primary);
+		color: var(--color-primary);
+	}
+
+	.untitled-tick__box {
+		width: 15px;
+		height: 15px;
+		border-radius: 4px;
+		border: 1.5px solid currentColor;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+	}
+
+	.untitled-tick--active .untitled-tick__box {
+		background-color: var(--color-primary);
+		border-color: var(--color-primary);
+		color: var(--color-primary-ink);
 	}
 
 	.grid-2 {

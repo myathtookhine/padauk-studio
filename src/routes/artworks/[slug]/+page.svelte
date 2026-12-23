@@ -14,6 +14,7 @@
 	import { getSupabase } from '$lib/supabase';
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
+	import { isUntitledArtwork } from '$lib/utils/artwork';
 	import type { Artwork, Category } from '$types/studio';
 
 	type ArtworkWithCategory = Artwork & {
@@ -221,7 +222,14 @@
 	}
 
 	const activeImage = $derived(artwork?.images[activeIndex] ?? null);
-	const displayTitle = $derived(artwork ? i18n.pick(artwork.title_en, artwork.title_my) : '');
+	const isUntitled = $derived(artwork ? isUntitledArtwork(artwork) : false);
+	const displayTitle = $derived(
+		artwork
+			? isUntitled
+				? i18n.t.gallery.untitled
+				: i18n.pick(artwork.title_en, artwork.title_my)
+			: ''
+	);
 	const displayCategory = $derived(
 		artwork?.category ? i18n.pick(artwork.category.name_en, artwork.category.name_my) : ''
 	);
@@ -285,7 +293,7 @@
 					{#if displayCategory}
 						<span class="detail-category">{displayCategory}</span>
 					{/if}
-					<h1>{displayTitle}</h1>
+					<h1 class={[isUntitled && 'detail-title--untitled']}>{displayTitle}</h1>
 				</div>
 
 				{#if hasMeta}
@@ -325,8 +333,10 @@
 								<ArrowLeft size={16} weight="bold" />
 								<span class="neighbour__text">
 									<span class="neighbour__label">{i18n.t.gallery.previous}</span>
-									<span class="neighbour__title">
-										{i18n.pick(prevArtwork.title_en, prevArtwork.title_my)}
+									<span class={['neighbour__title', isUntitledArtwork(prevArtwork) && 'neighbour__title--untitled']}>
+										{isUntitledArtwork(prevArtwork)
+											? i18n.t.gallery.untitled
+											: i18n.pick(prevArtwork.title_en, prevArtwork.title_my)}
 									</span>
 								</span>
 							</a>
@@ -336,7 +346,12 @@
 							<a href="/artworks/{nextArtwork.slug}" class="neighbour neighbour--next">
 								<span class="neighbour__text">
 									<span class="neighbour__label">
-										{i18n.t.gallery.next}: {i18n.pick(nextArtwork.title_en, nextArtwork.title_my)}
+										{i18n.t.gallery.next}:
+									</span>
+									<span class={['neighbour__title', isUntitledArtwork(nextArtwork) && 'neighbour__title--untitled']}>
+										{isUntitledArtwork(nextArtwork)
+											? i18n.t.gallery.untitled
+											: i18n.pick(nextArtwork.title_en, nextArtwork.title_my)}
 									</span>
 								</span>
 								<ArrowRight size={16} weight="bold" />
@@ -614,6 +629,12 @@
 		font-weight: 700;
 	}
 
+	.detail-info h1.detail-title--untitled {
+		font-style: italic;
+		font-weight: 500;
+		color: var(--text-muted);
+	}
+
 	.meta-list {
 		display: flex;
 		flex-direction: column;
@@ -714,6 +735,10 @@
 
 	.neighbour__title {
 		color: var(--text-muted);
+	}
+
+	.neighbour__title--untitled {
+		font-style: italic;
 	}
 
 	.lightbox {
