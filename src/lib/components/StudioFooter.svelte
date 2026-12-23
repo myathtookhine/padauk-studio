@@ -16,7 +16,9 @@
 	.studio-footer {
 		width: 100%;
 		max-width: var(--container-max);
-		margin: auto auto 0;
+		align-self: center;
+		margin-top: auto;
+		margin-inline: auto;
 		padding: 0 1rem;
 	}
 
