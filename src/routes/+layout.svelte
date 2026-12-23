@@ -5,6 +5,7 @@
 	import StudioHeader from '$components/StudioHeader.svelte';
 	import StudioFooter from '$components/StudioFooter.svelte';
 	import FloatingNav from '$components/FloatingNav.svelte';
+	import OfflineOverlay from '$components/OfflineOverlay.svelte';
 	import Toast from '$components/ui/Toast.svelte';
 	import ConfirmDialog from '$components/ui/ConfirmDialog.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
@@ -33,6 +34,7 @@
 	<FloatingNav />
 {/if}
 
+<OfflineOverlay />
 <Toast />
 <ConfirmDialog />
 

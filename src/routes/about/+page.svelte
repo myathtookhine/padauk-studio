@@ -7,12 +7,14 @@
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
 	import { getSupabase, isSupabaseConfigured } from '$lib/supabase';
+	import { network } from '$lib/stores/network.svelte';
 	import type { StudioSettings } from '$types/studio';
 
 	let settings = $state<StudioSettings | null>(null);
 	let loading = $state(isSupabaseConfigured());
 
 	$effect(() => {
+		void network.reconnectCount;
 		loadSettings();
 	});
 

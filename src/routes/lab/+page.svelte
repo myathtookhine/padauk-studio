@@ -8,6 +8,7 @@
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
 	import { getSupabase, isSupabaseConfigured } from '$lib/supabase';
+	import { network } from '$lib/stores/network.svelte';
 	import { isVideoUrl } from '$lib/utils/image';
 	import type { LabItem } from '$types/studio';
 
@@ -16,6 +17,7 @@
 	let prefersReducedMotion = $state(false);
 
 	$effect(() => {
+		void network.reconnectCount;
 		loadLab();
 	});
 

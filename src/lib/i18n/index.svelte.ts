@@ -61,6 +61,16 @@ const dictionary = {
 			save: 'Save changes',
 			cancel: 'Cancel',
 			create: 'Create'
+		},
+		offline: {
+			title: 'No internet connection',
+			subtitle:
+				'Check your Wi-Fi or mobile data and try again. This page will reconnect automatically once you are back online.',
+			retry: 'Try again',
+			stillOffline: 'Still offline — please check your internet connection.',
+			backOnline: 'Back online',
+			simulatedBadge: 'Simulated offline preview',
+			endSimulation: 'Go back online'
 		}
 	},
 	my: {
@@ -119,6 +129,16 @@ const dictionary = {
 			save: 'သိမ်းဆည်းရန်',
 			cancel: 'မလုပ်တော့ပါ',
 			create: 'အသစ်ဖန်တီးရန်'
+		},
+		offline: {
+			title: 'အင်တာနက် ချိတ်ဆက်မှု မရှိပါ',
+			subtitle:
+				'Wi-Fi သို့မဟုတ် မိုဘိုင်းဒေတာကို စစ်ဆေးပြီး ပြန်လည်ကြိုးစားကြည့်ပါ။ အင်တာနက် ပြန်ရပါက အလိုအလျောက် ပြန်ချိတ်ဆက်ပေးပါမည်။',
+			retry: 'ပြန်ကြိုးစားရန်',
+			stillOffline: 'အင်တာနက် မရသေးပါ — ချိတ်ဆက်မှုကို ပြန်စစ်ဆေးပါ။',
+			backOnline: 'အင်တာနက် ပြန်ရပါပြီ',
+			simulatedBadge: 'အော့ဖ်လိုင်း နမူနာကြည့်ရှုမှု',
+			endSimulation: 'အွန်လိုင်း ပြန်ဖွင့်ရန်'
 		}
 	}
 } as const;

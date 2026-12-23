@@ -7,6 +7,7 @@
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
 	import { getSupabase, isSupabaseConfigured } from '$lib/supabase';
+	import { network } from '$lib/stores/network.svelte';
 	import { getArtworkCategoryIds } from '$lib/utils/artwork';
 	import type { Artwork, Category } from '$types/studio';
 
@@ -16,6 +17,7 @@
 	let loading = $state(isSupabaseConfigured());
 
 	$effect(() => {
+		void network.reconnectCount;
 		loadGallery();
 	});
 
