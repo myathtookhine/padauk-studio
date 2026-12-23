@@ -3,18 +3,37 @@
 	import { artworkTransition } from '$lib/stores/artworkTransition.svelte';
 
 	let imgEl = $state<HTMLImageElement | null>(null);
+	let backdropOpaque = $state(false);
 	let animatedKey = '';
+
+	// Smoothly fade backdrop IN during 'covering' -> 'waiting-target', then OUT during 'flying'
+	$effect(() => {
+		const state = artworkTransition.active;
+		if (!state) {
+			backdropOpaque = false;
+			animatedKey = '';
+			return;
+		}
+
+		if (state.phase === 'covering') {
+			backdropOpaque = false;
+			requestAnimationFrame(() => {
+				if (artworkTransition.active?.phase === 'covering') {
+					backdropOpaque = true;
+				}
+			});
+		} else if (state.phase === 'waiting-target') {
+			backdropOpaque = true;
+		} else if (state.phase === 'flying' || state.phase === 'handing-off') {
+			backdropOpaque = false;
+		}
+	});
 
 	$effect(() => {
 		const state = artworkTransition.active;
 		const el = imgEl;
 
-		if (!state) {
-			animatedKey = '';
-			return;
-		}
-
-		if (state.phase !== 'flying' || !state.toRect || !el) return;
+		if (!state || state.phase !== 'flying' || !state.toRect || !el) return;
 
 		const runKey = `${state.direction}:${state.artworkId}:${state.toRect.left}:${state.toRect.top}`;
 		if (animatedKey === runKey) return;
@@ -36,7 +55,9 @@
 		const anim = el.animate(
 			[
 				{ transform: 'translate3d(0px, 0px, 0) scale(1, 1)' },
-				{ transform: `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})` }
+				{
+					transform: `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`
+				}
 			],
 			{
 				duration: 340,
@@ -55,20 +76,12 @@
 </script>
 
 {#if artworkTransition.active}
-	<div
-		class={[
-			'flyer-layer',
-			artworkTransition.active.phase === 'settling' && 'flyer-layer--settling'
-		]}
-		aria-hidden="true"
-	>
+	<div class="flyer-layer" aria-hidden="true">
 		<div
 			class={[
 				'flyer-backdrop',
-				artworkTransition.active.direction === 'to-detail' && 'flyer-backdrop--to-detail',
-				artworkTransition.active.direction === 'to-hall' && 'flyer-backdrop--to-hall',
-				artworkTransition.active.phase === 'flying' && 'flyer-backdrop--flying',
-				artworkTransition.active.phase === 'settling' && 'flyer-backdrop--settling'
+				artworkTransition.active.direction === 'to-hall' && 'flyer-backdrop--hall',
+				backdropOpaque && 'flyer-backdrop--opaque'
 			]}
 		></div>
 
@@ -91,43 +104,37 @@
 		inset: 0;
 		z-index: 90;
 		pointer-events: none;
-		opacity: 1;
-		transition: opacity 150ms ease-out;
-	}
-
-	.flyer-layer--settling {
-		opacity: 0;
 	}
 
 	.flyer-backdrop {
 		position: absolute;
 		inset: 0;
 		background-color: var(--bg-base);
-		transition: opacity 320ms var(--ease-out);
-	}
-
-	.flyer-backdrop--to-detail {
-		opacity: 0.92;
-	}
-
-	.flyer-backdrop--to-detail.flyer-backdrop--flying {
 		opacity: 0;
+		transition: opacity 220ms var(--ease-out);
 	}
 
-	.flyer-backdrop--to-hall {
-		opacity: 0.96;
+	.flyer-backdrop--hall {
+		background-color: #1a1a1a;
 	}
 
-	.flyer-backdrop--to-hall.flyer-backdrop--flying,
-	.flyer-backdrop--to-hall.flyer-backdrop--settling {
-		opacity: 0;
+	.flyer-backdrop--opaque {
+		opacity: 1;
+		transition: opacity 150ms ease-out;
 	}
 
 	.flyer-img {
 		position: fixed;
+		z-index: 2;
 		transform-origin: top left;
 		object-fit: cover;
 		will-change: transform;
-		box-shadow: 0 18px 48px rgba(0, 0, 0, 0.52);
+		box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.flyer-backdrop {
+			transition: none;
+		}
 	}
 </style>

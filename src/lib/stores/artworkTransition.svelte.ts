@@ -17,7 +17,7 @@ export interface FlyerState {
 	toRect: FlyerRect | null;
 	artworkSnapshot: Artwork | null;
 	categoriesSnapshot: Category[];
-	phase: 'waiting-target' | 'flying' | 'settling';
+	phase: 'covering' | 'waiting-target' | 'flying' | 'handing-off';
 }
 
 class ArtworkTransitionStore {
@@ -55,13 +55,22 @@ class ArtworkTransitionStore {
 			toRect: null,
 			artworkSnapshot: params.artwork,
 			categoriesSnapshot: params.categories ?? [],
-			phase: 'waiting-target'
+			phase: 'covering'
 		};
 
-		// Failsafe so UI can never stay hidden if navigation is cancelled
+		// Failsafe so UI can never stay stuck
 		this.safetyTimer = setTimeout(() => {
 			this.reset();
-		}, 1800);
+		}, 2200);
+	}
+
+	/** Called once the cover veil has smoothly faded in and navigation starts. */
+	markWaitingTarget() {
+		if (!this.active || this.active.phase !== 'covering') return;
+		this.active = {
+			...this.active,
+			phase: 'waiting-target'
+		};
 	}
 
 	/** Called from `/artworks/[slug]` Back button when returning to 3D Hall. */
@@ -73,7 +82,7 @@ class ArtworkTransitionStore {
 		fromRect: FlyerRect;
 	}) {
 		this.clearTimer();
-		this.hideDetailImage = false;
+		this.hideDetailImage = true;
 		this.revealDetailMeta = true;
 		this.active = {
 			direction: 'to-hall',
@@ -85,17 +94,22 @@ class ArtworkTransitionStore {
 			toRect: null,
 			artworkSnapshot: null,
 			categoriesSnapshot: [],
-			phase: 'waiting-target'
+			phase: 'covering'
 		};
 
 		this.safetyTimer = setTimeout(() => {
 			this.reset();
-		}, 1800);
+		}, 2200);
 	}
 
 	/** Provides the destination viewport rectangle so the flyer animates smoothly into place. */
 	landAt(toRect: FlyerRect) {
-		if (!this.active || this.active.phase !== 'waiting-target') return;
+		if (
+			!this.active ||
+			(this.active.phase !== 'waiting-target' && this.active.phase !== 'covering')
+		) {
+			return;
+		}
 		this.active = {
 			...this.active,
 			toRect,
@@ -103,19 +117,31 @@ class ArtworkTransitionStore {
 		};
 	}
 
-	/** Marks the flyer flight finished so the real destination image takes over seamlessly. */
+	/**
+	 * Seamless zero-blink handoff:
+	 * 1) Reveal the real underlying image instantly (opacity 1, no fade) while flyer is still on top.
+	 * 2) Two animation frames later (after paint), remove the flyer cleanly.
+	 */
 	completeFlight() {
 		this.clearTimer();
 		this.hideDetailImage = false;
 		this.revealDetailMeta = true;
 		if (!this.active) return;
+
 		this.active = {
 			...this.active,
-			phase: 'settling'
+			phase: 'handing-off'
 		};
-		this.safetyTimer = setTimeout(() => {
+
+		if (typeof requestAnimationFrame === 'function') {
+			requestAnimationFrame(() => {
+				requestAnimationFrame(() => {
+					this.active = null;
+				});
+			});
+		} else {
 			this.active = null;
-		}, 180);
+		}
 	}
 
 	reset() {

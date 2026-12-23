@@ -95,7 +95,7 @@
 		if (
 			!transition ||
 			transition.direction !== 'to-detail' ||
-			transition.phase !== 'waiting-target' ||
+			(transition.phase !== 'waiting-target' && transition.phase !== 'covering') ||
 			!imgEl ||
 			!currentArt ||
 			currentArt.slug !== transition.slug
@@ -449,7 +449,10 @@
 			galleryView.setLastArtworkId(artwork.id);
 		}
 
-		if (galleryView.mode === 'hall' && artwork && activeImage && detailImgEl) {
+		const reduced =
+			browser && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+		if (!reduced && galleryView.mode === 'hall' && artwork && activeImage && detailImgEl) {
 			const rect = detailImgEl.getBoundingClientRect();
 			if (rect.width > 10 && rect.height > 10) {
 				artworkTransition.startToHall({
@@ -464,6 +467,11 @@
 						height: rect.height
 					}
 				});
+				setTimeout(() => {
+					artworkTransition.markWaitingTarget();
+					goto('/');
+				}, 150);
+				return;
 			}
 		}
 
@@ -1010,12 +1018,10 @@
 		max-width: 100%;
 		max-height: 78dvh;
 		margin: 0 auto;
-		transition: opacity 140ms ease-out;
 	}
 
 	.image-trigger img.detail-img--hidden {
 		opacity: 0;
-		transition: none;
 	}
 
 	.image-trigger__icon {

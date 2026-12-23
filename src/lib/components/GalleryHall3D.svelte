@@ -76,7 +76,10 @@
 	function openArtworkDetail(art: Artwork, fromRect?: FlyerRect | null) {
 		galleryView.setLastArtworkId(art.id);
 		const coverUrl = art.images?.[0]?.url;
-		if (fromRect && coverUrl && fromRect.width > 10 && fromRect.height > 10) {
+		const reduced =
+			browser && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+		if (!reduced && fromRect && coverUrl && fromRect.width > 10 && fromRect.height > 10) {
 			artworkTransition.startToDetail({
 				artwork: art,
 				categories: galleryView.cachedCategories,
@@ -84,7 +87,14 @@
 				alt: isUntitledArtwork(art) ? i18n.t.gallery.untitled : i18n.pick(art.title_en, art.title_my),
 				fromRect
 			});
+			// Let the dark backdrop smoothly cover the 3D room before unmounting the canvas
+			setTimeout(() => {
+				artworkTransition.markWaitingTarget();
+				goto(`/artworks/${art.slug}`);
+			}, 150);
+			return;
 		}
+
 		goto(`/artworks/${art.slug}`);
 	}
 
@@ -415,6 +425,9 @@
 				totalTextures = totalUniqueTextures;
 				showLoader = false;
 				let entranceStarted = false;
+				const loadedArtIds = new Set<string>();
+				let returnLandingDone = false;
+				let triggerReturnLandingFn: (() => void) | null = null;
 
 				const loaderDelayTimer = setTimeout(() => {
 					if (!entranceStarted && !disposed) {
@@ -422,9 +435,13 @@
 					}
 				}, 180);
 
-				const markTextureDone = () => {
+				const markTextureDone = (artId: string) => {
+					loadedArtIds.add(artId);
 					texturesLoadedCount += 1;
 					loadedTextures = texturesLoadedCount;
+					if (triggerReturnLandingFn && !returnLandingDone) {
+						triggerReturnLandingFn();
+					}
 					maybeStartEntrance();
 				};
 
@@ -439,6 +456,7 @@
 					const coverUrl = art.images?.[0]?.url;
 					if (!coverUrl) {
 						artMaterials.set(art.id, placeholderMat);
+						loadedArtIds.add(art.id);
 						texturesLoadedCount += 1;
 						loadedTextures = texturesLoadedCount;
 						continue;
@@ -460,11 +478,11 @@
 							mat.map = tex;
 							mat.color.set('#ffffff');
 							mat.needsUpdate = true;
-							markTextureDone();
+							markTextureDone(art.id);
 						},
 						undefined,
 						() => {
-							markTextureDone();
+							markTextureDone(art.id);
 						}
 					);
 				}
@@ -1059,6 +1077,7 @@
 				camera.updateMatrixWorld(true);
 				renderer.render(scene, camera);
 
+				let returnFailsafeTimer: ReturnType<typeof setTimeout> | null = null;
 				if (returningTransition && matchingReturnSlot) {
 					entranceStarted = true;
 					clearTimeout(loaderDelayTimer);
@@ -1066,15 +1085,40 @@
 					sceneReady = true;
 					veilHidden = true;
 					onReady?.();
-					const landRect = projectSlotRect(matchingReturnSlot);
-					if (landRect) {
-						requestAnimationFrame(() => {
-							if (!disposed) {
-								artworkTransition.landAt(landRect);
-							}
-						});
+
+					const finishReturnLand = () => {
+						if (returnLandingDone || disposed || !matchingReturnSlot) return;
+						returnLandingDone = true;
+						if (returnFailsafeTimer) {
+							clearTimeout(returnFailsafeTimer);
+							returnFailsafeTimer = null;
+						}
+						applyPoseToCamera(pose);
+						scene.updateMatrixWorld(true);
+						camera.updateMatrixWorld(true);
+						renderer.render(scene, camera);
+						const landRect = projectSlotRect(matchingReturnSlot);
+						if (landRect) {
+							requestAnimationFrame(() => {
+								if (!disposed) {
+									artworkTransition.landAt(landRect);
+								}
+							});
+						} else {
+							artworkTransition.completeFlight();
+						}
+					};
+
+					triggerReturnLandingFn = () => {
+						if (matchingReturnSlot && loadedArtIds.has(matchingReturnSlot.artwork.id)) {
+							finishReturnLand();
+						}
+					};
+
+					if (loadedArtIds.has(matchingReturnSlot.artwork.id)) {
+						finishReturnLand();
 					} else {
-						artworkTransition.completeFlight();
+						returnFailsafeTimer = setTimeout(finishReturnLand, 450);
 					}
 				} else {
 					maybeStartEntrance();
@@ -1084,6 +1128,7 @@
 				cleanupScene = () => {
 					clearTimeout(loaderDelayTimer);
 					clearTimeout(failsafeTimer);
+					if (returnFailsafeTimer) clearTimeout(returnFailsafeTimer);
 					cancelAnimationFrame(rafId);
 					dom.removeEventListener('wheel', handleWheel);
 					dom.removeEventListener('pointerdown', handlePointerDown);
