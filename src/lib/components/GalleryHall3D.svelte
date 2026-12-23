@@ -17,13 +17,17 @@
 	interface Props {
 		artworks: Artwork[];
 		onSwitchToGrid: () => void;
+		onReady?: () => void;
 	}
 
-	let { artworks, onSwitchToGrid }: Props = $props();
+	let { artworks, onSwitchToGrid, onReady }: Props = $props();
 
 	let mountEl = $state<HTMLDivElement | null>(null);
 	let veilHidden = $state(artworkTransition.active?.direction === 'to-hall');
 	let sceneReady = $state(artworkTransition.active?.direction === 'to-hall');
+	let loadedTextures = $state(0);
+	let totalTextures = $state(0);
+	let showLoader = $state(false);
 	let isDragging = $state(false);
 	let isHoveringPrint = $state(false);
 	let focusedArtwork = $state<Artwork | null>(null);
@@ -406,12 +410,27 @@
 				}> = [];
 
 				let texturesLoadedCount = 0;
-				const targetInitialLoad = Math.min(currentArtworks.length, 6);
+				const totalUniqueTextures = currentArtworks.length;
+				loadedTextures = 0;
+				totalTextures = totalUniqueTextures;
+				showLoader = false;
 				let entranceStarted = false;
+
+				const loaderDelayTimer = setTimeout(() => {
+					if (!entranceStarted && !disposed) {
+						showLoader = true;
+					}
+				}, 180);
+
+				const markTextureDone = () => {
+					texturesLoadedCount += 1;
+					loadedTextures = texturesLoadedCount;
+					maybeStartEntrance();
+				};
 
 				const maybeStartEntrance = () => {
 					if (entranceStarted || disposed) return;
-					if (texturesLoadedCount >= targetInitialLoad) {
+					if (texturesLoadedCount >= totalUniqueTextures) {
 						startEntrance();
 					}
 				};
@@ -421,6 +440,7 @@
 					if (!coverUrl) {
 						artMaterials.set(art.id, placeholderMat);
 						texturesLoadedCount += 1;
+						loadedTextures = texturesLoadedCount;
 						continue;
 					}
 
@@ -440,13 +460,11 @@
 							mat.map = tex;
 							mat.color.set('#ffffff');
 							mat.needsUpdate = true;
-							texturesLoadedCount += 1;
-							maybeStartEntrance();
+							markTextureDone();
 						},
 						undefined,
 						() => {
-							texturesLoadedCount += 1;
-							maybeStartEntrance();
+							markTextureDone();
 						}
 					);
 				}
@@ -731,31 +749,46 @@
 				const startEntrance = () => {
 					if (entranceStarted || disposed) return;
 					entranceStarted = true;
+					clearTimeout(loaderDelayTimer);
+					showLoader = false;
 					sceneReady = true;
+
+					// Pre-render one full textured frame before revealing the veil
 					if (returningTransition) {
-						veilHidden = true;
 						applyPoseToCamera(pose);
+						renderer.render(scene, camera);
+						veilHidden = true;
+						onReady?.();
 						return;
 					}
-					requestAnimationFrame(() => {
-						veilHidden = true;
-					});
+
 					if (reducedMq.matches) {
 						applyPoseToCamera(pose);
+						renderer.render(scene, camera);
+						veilHidden = true;
+						onReady?.();
 						return;
 					}
+
 					introTo = getWalkPose(targetTh);
 					introFrom = { ...introTo, th: introTo.th + 0.16, r: introTo.r - 0.35 };
 					pose = { ...introFrom };
 					introActive = true;
 					introStart = performance.now();
 					applyPoseToCamera(pose);
+					renderer.render(scene, camera);
+
+					requestAnimationFrame(() => {
+						if (disposed) return;
+						veilHidden = true;
+						onReady?.();
+					});
 				};
 
-				// Failsafe entrance timer in case textures are slow
+				// Failsafe entrance timer in case an image is very slow
 				const failsafeTimer = setTimeout(() => {
 					startEntrance();
-				}, 2200);
+				}, 6000);
 
 				const startGlideTo = (nextPose: CameraPose) => {
 					introActive = false;
@@ -1028,8 +1061,11 @@
 
 				if (returningTransition && matchingReturnSlot) {
 					entranceStarted = true;
+					clearTimeout(loaderDelayTimer);
+					showLoader = false;
 					sceneReady = true;
 					veilHidden = true;
+					onReady?.();
 					const landRect = projectSlotRect(matchingReturnSlot);
 					if (landRect) {
 						requestAnimationFrame(() => {
@@ -1046,6 +1082,7 @@
 				rafId = requestAnimationFrame(renderFrame);
 
 				cleanupScene = () => {
+					clearTimeout(loaderDelayTimer);
 					clearTimeout(failsafeTimer);
 					cancelAnimationFrame(rafId);
 					dom.removeEventListener('wheel', handleWheel);
@@ -1090,7 +1127,18 @@
 	]}
 >
 	<div class="hall-canvas" bind:this={mountEl}></div>
-	<div class={['hall-veil', veilHidden && 'hall-veil--hidden']} aria-hidden="true"></div>
+	<div class={['hall-veil', veilHidden && 'hall-veil--hidden']} aria-hidden={veilHidden}>
+		{#if showLoader && !veilHidden}
+			<div class="hall-loader">
+				<div class="hall-loader__bar">
+					<div
+						class="hall-loader__fill"
+						style:width="{totalTextures > 0 ? Math.max(8, Math.round((loadedTextures / totalTextures) * 100)) : 20}%"
+					></div>
+				</div>
+			</div>
+		{/if}
+	</div>
 
 	<!-- Glassmorphism HUD Overlay -->
 	<div class={['hall-hud', sceneReady && 'hall-hud--ready']}>
@@ -1238,13 +1286,49 @@
 		inset: 0;
 		z-index: 15;
 		background-color: #1a1a1a;
+		display: flex;
+		align-items: center;
+		justify-content: center;
 		opacity: 1;
 		pointer-events: none;
-		transition: opacity 800ms ease-out;
+		transition: opacity 720ms ease-out;
 	}
 
 	.hall-veil--hidden {
 		opacity: 0;
+	}
+
+	.hall-loader {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.75rem;
+		width: 140px;
+		animation: loaderFadeIn 220ms ease-out both;
+	}
+
+	.hall-loader__bar {
+		width: 100%;
+		height: 3px;
+		border-radius: var(--radius-pill);
+		background-color: rgba(255, 255, 255, 0.12);
+		overflow: hidden;
+	}
+
+	.hall-loader__fill {
+		height: 100%;
+		border-radius: var(--radius-pill);
+		background-color: var(--color-primary);
+		transition: width 180ms var(--ease-out);
+	}
+
+	@keyframes loaderFadeIn {
+		from {
+			opacity: 0;
+		}
+		to {
+			opacity: 1;
+		}
 	}
 
 	.hall-hud {

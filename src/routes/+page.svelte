@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { browser } from '$app/environment';
 	import Images from 'phosphor-svelte/lib/Images';
 	import Cube from 'phosphor-svelte/lib/Cube';
 	import SquaresFour from 'phosphor-svelte/lib/SquaresFour';
@@ -10,7 +11,7 @@
 	import { studioConfig } from '$lib/config/studio.config';
 	import { getSupabase, isSupabaseConfigured } from '$lib/supabase';
 	import { network } from '$lib/stores/network.svelte';
-	import { galleryView } from '$lib/stores/galleryView.svelte';
+	import { galleryView, type GalleryViewMode } from '$lib/stores/galleryView.svelte';
 	import { getArtworkCategoryIds } from '$lib/utils/artwork';
 	import { trackCategoryClick } from '$lib/utils/analytics';
 	import type { Artwork, Category } from '$types/studio';
@@ -20,9 +21,26 @@
 	let categories = $state<Category[]>(galleryView.cachedCategories);
 	let loading = $state(isSupabaseConfigured() && !galleryView.hasCache);
 
+	// Smooth overlay transition between Gallery (3D) and Grid views
+	let switchOverlayVisible = $state(false);
+	let switchShowSpinner = $state(false);
+	let gridEntering = $state(false);
+	let isSwitching = false;
+	let switchTimer: ReturnType<typeof setTimeout> | null = null;
+	let spinnerTimer: ReturnType<typeof setTimeout> | null = null;
+	let fallbackRevealTimer: ReturnType<typeof setTimeout> | null = null;
+
 	$effect(() => {
 		void network.reconnectCount;
 		loadGallery();
+	});
+
+	$effect(() => {
+		return () => {
+			if (switchTimer) clearTimeout(switchTimer);
+			if (spinnerTimer) clearTimeout(spinnerTimer);
+			if (fallbackRevealTimer) clearTimeout(fallbackRevealTimer);
+		};
 	});
 
 	async function loadGallery() {
@@ -59,6 +77,71 @@
 		}
 	}
 
+	function finishSwitchOverlay() {
+		if (spinnerTimer) {
+			clearTimeout(spinnerTimer);
+			spinnerTimer = null;
+		}
+		if (fallbackRevealTimer) {
+			clearTimeout(fallbackRevealTimer);
+			fallbackRevealTimer = null;
+		}
+		switchShowSpinner = false;
+		switchOverlayVisible = false;
+		isSwitching = false;
+	}
+
+	function switchViewMode(nextMode: GalleryViewMode) {
+		if (galleryView.mode === nextMode || isSwitching) return;
+
+		const reduced =
+			browser && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		if (reduced) {
+			galleryView.setMode(nextMode);
+			if (nextMode === 'grid' && browser) window.scrollTo({ top: 0 });
+			return;
+		}
+
+		isSwitching = true;
+		switchShowSpinner = false;
+		switchOverlayVisible = true;
+
+		if (switchTimer) clearTimeout(switchTimer);
+		switchTimer = setTimeout(() => {
+			if (nextMode === 'grid') {
+				gridEntering = true;
+				galleryView.setMode('grid');
+				if (browser) window.scrollTo({ top: 0 });
+				requestAnimationFrame(() => {
+					requestAnimationFrame(() => {
+						finishSwitchOverlay();
+						setTimeout(() => {
+							gridEntering = false;
+						}, 340);
+					});
+				});
+			} else {
+				galleryView.setMode('hall');
+				// Only show a subtle loading indicator if WebGL + textures take > 280ms
+				spinnerTimer = setTimeout(() => {
+					if (switchOverlayVisible) {
+						switchShowSpinner = true;
+					}
+				}, 280);
+				// Failsafe reveal
+				fallbackRevealTimer = setTimeout(() => {
+					finishSwitchOverlay();
+				}, 6500);
+			}
+		}, 220);
+	}
+
+	function handleHallReady() {
+		if (switchOverlayVisible) {
+			finishSwitchOverlay();
+		}
+	}
+
 	const hasFeatured = $derived(artworks.some((a) => a.featured));
 
 	const categoryTabs = $derived([
@@ -85,10 +168,16 @@
 </svelte:head>
 
 {#if galleryView.mode === 'hall' && !loading && artworks.length > 0}
-	<GalleryHall3D {artworks} onSwitchToGrid={() => galleryView.setMode('grid')} />
+	<GalleryHall3D
+		{artworks}
+		onSwitchToGrid={() => switchViewMode('grid')}
+		onReady={handleHallReady}
+	/>
 {:else if galleryView.mode === 'hall' && loading}
 	<div class="hall-loading" aria-busy="true">
-		<div class="hall-loading__pulse"></div>
+		<div class="hall-loading__bar">
+			<div class="hall-loading__indeterminate"></div>
+		</div>
 	</div>
 {:else}
 	<div class="category-bar">
@@ -108,7 +197,7 @@
 						type="button"
 						class="view-toggle__btn"
 						aria-pressed="false"
-						onclick={() => galleryView.setMode('hall')}
+						onclick={() => switchViewMode('hall')}
 					>
 						<Cube size={14} weight="bold" />
 						<span>{i18n.t.gallery.viewHall}</span>
@@ -126,7 +215,7 @@
 		</div>
 	</div>
 
-	<main class="gallery-wrap">
+	<main class={['gallery-wrap', gridEntering && 'gallery-wrap--entering']}>
 		{#if loading}
 			<div class="skeleton-grid">
 				{#each Array(10) as _, idx (idx)}
@@ -147,6 +236,17 @@
 	</main>
 {/if}
 
+<div
+	class={['mode-veil', switchOverlayVisible && 'mode-veil--visible']}
+	aria-hidden={!switchOverlayVisible}
+>
+	{#if switchShowSpinner && switchOverlayVisible}
+		<div class="hall-loading__bar">
+			<div class="hall-loading__indeterminate"></div>
+		</div>
+	{/if}
+</div>
+
 <style>
 	.hall-loading {
 		position: fixed;
@@ -158,19 +258,48 @@
 		justify-content: center;
 	}
 
-	.hall-loading__pulse {
-		width: 44px;
-		height: 44px;
+	.hall-loading__bar {
+		width: 140px;
+		height: 3px;
 		border-radius: var(--radius-pill);
-		border: 2px solid rgba(250, 179, 4, 0.25);
-		border-top-color: var(--color-primary);
-		animation: hallSpin 0.9s linear infinite;
+		background-color: rgba(255, 255, 255, 0.12);
+		overflow: hidden;
 	}
 
-	@keyframes hallSpin {
-		to {
-			transform: rotate(360deg);
+	.hall-loading__indeterminate {
+		width: 45%;
+		height: 100%;
+		border-radius: var(--radius-pill);
+		background-color: var(--color-primary);
+		animation: hallBarSlide 1.1s ease-in-out infinite;
+	}
+
+	@keyframes hallBarSlide {
+		0% {
+			transform: translateX(-110%);
 		}
+		100% {
+			transform: translateX(240%);
+		}
+	}
+
+	.mode-veil {
+		position: fixed;
+		inset: 0;
+		z-index: 50;
+		background-color: #1a1a1a;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		opacity: 0;
+		pointer-events: none;
+		transition: opacity 280ms var(--ease-out);
+	}
+
+	.mode-veil--visible {
+		opacity: 1;
+		pointer-events: auto;
+		transition: opacity 200ms ease-out;
 	}
 
 	.category-bar {
@@ -269,6 +398,21 @@
 		padding: 0.75rem 1rem 2rem;
 	}
 
+	.gallery-wrap--entering {
+		animation: gridRiseIn 320ms var(--ease-out) both;
+	}
+
+	@keyframes gridRiseIn {
+		from {
+			opacity: 0;
+			transform: translate3d(0, 10px, 0);
+		}
+		to {
+			opacity: 1;
+			transform: translate3d(0, 0, 0);
+		}
+	}
+
 	@media (min-width: 1024px) {
 		.gallery-wrap {
 			padding: 0.85rem 1.75rem 2.5rem;
@@ -303,6 +447,14 @@
 	@keyframes shimmer {
 		to {
 			background-position: -200% 0;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.mode-veil,
+		.gallery-wrap--entering {
+			transition: none;
+			animation: none;
 		}
 	}
 </style>
