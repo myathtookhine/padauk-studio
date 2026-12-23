@@ -1838,7 +1838,7 @@
 	/* Top-Right Ambient Music Play / Pause Button */
 	.hall-audio-btn {
 		position: absolute;
-		top: calc(var(--nav-height) + 0.85rem);
+		top: calc(var(--nav-height) + env(safe-area-inset-top) + 0.85rem);
 		right: 1rem;
 		pointer-events: auto;
 		display: inline-flex;

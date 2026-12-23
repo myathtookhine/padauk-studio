@@ -64,6 +64,7 @@
 		position: sticky;
 		top: 0;
 		z-index: 30;
+		padding-top: env(safe-area-inset-top);
 		background-color: rgba(30, 30, 30, 0.84);
 		backdrop-filter: blur(18px) saturate(150%);
 		-webkit-backdrop-filter: blur(18px) saturate(150%);
