@@ -312,3 +312,144 @@ grant execute on function public.record_category_click(uuid) to anon, authentica
 
 revoke all on function public.record_lab_click(uuid) from public;
 grant execute on function public.record_lab_click(uuid) to anon, authenticated;
+
+-- ----------------------------------------------------------------------------
+-- 7. Owner-Only Aggregated Analytics Summary RPC (Scales past 1,000-row cap)
+-- ----------------------------------------------------------------------------
+create or replace function public.get_analytics_summary(p_days integer default 30)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+	v_cutoff date := case
+		when p_days is null then null
+		else (now() at time zone 'utc')::date - (greatest(1, p_days) - 1)
+	end;
+	v_daily jsonb;
+	v_referrers jsonb;
+	v_artworks jsonb;
+	v_categories jsonb;
+	v_lab jsonb;
+begin
+	if not public.is_studio_owner() then
+		raise exception 'Forbidden' using errcode = '42501';
+	end if;
+
+	select coalesce(
+		jsonb_agg(
+			jsonb_build_object(
+				'day', d.day,
+				'page_views', d.page_views,
+				'sessions', d.sessions,
+				'gallery_views', d.gallery_views,
+				'artwork_views', d.artwork_views,
+				'lab_views', d.lab_views,
+				'about_views', d.about_views,
+				'lang_en', d.lang_en,
+				'lang_my', d.lang_my,
+				'device_mobile', d.device_mobile,
+				'device_desktop', d.device_desktop
+			)
+			order by d.day asc
+		),
+		'[]'::jsonb
+	)
+	into v_daily
+	from public.analytics_daily d
+	where v_cutoff is null or d.day >= v_cutoff;
+
+	select coalesce(
+		jsonb_agg(
+			jsonb_build_object('referrer', r.referrer, 'visits', r.visits)
+			order by r.visits desc, r.referrer asc
+		),
+		'[]'::jsonb
+	)
+	into v_referrers
+	from (
+		select referrer, sum(visits)::integer as visits
+		from public.analytics_referrers_daily
+		where v_cutoff is null or day >= v_cutoff
+		group by referrer
+		having sum(visits) > 0
+		order by sum(visits) desc, referrer asc
+		limit 20
+	) r;
+
+	select coalesce(
+		jsonb_agg(
+			jsonb_build_object(
+				'artwork_id', a.artwork_id,
+				'views', a.views,
+				'lightbox_opens', a.lightbox_opens
+			)
+			order by a.views desc, a.lightbox_opens desc
+		),
+		'[]'::jsonb
+	)
+	into v_artworks
+	from (
+		select
+			artwork_id,
+			sum(views)::integer as views,
+			sum(lightbox_opens)::integer as lightbox_opens
+		from public.analytics_artworks_daily
+		where v_cutoff is null or day >= v_cutoff
+		group by artwork_id
+		having sum(views) > 0 or sum(lightbox_opens) > 0
+	) a;
+
+	select coalesce(
+		jsonb_agg(
+			jsonb_build_object(
+				'category_id', c.category_id,
+				'clicks', c.clicks,
+				'artwork_views', c.artwork_views
+			)
+			order by (c.clicks + c.artwork_views) desc
+		),
+		'[]'::jsonb
+	)
+	into v_categories
+	from (
+		select
+			category_id,
+			sum(clicks)::integer as clicks,
+			sum(artwork_views)::integer as artwork_views
+		from public.analytics_categories_daily
+		where v_cutoff is null or day >= v_cutoff
+		group by category_id
+		having sum(clicks) > 0 or sum(artwork_views) > 0
+	) c;
+
+	select coalesce(
+		jsonb_agg(
+			jsonb_build_object('lab_item_id', l.lab_item_id, 'clicks', l.clicks)
+			order by l.clicks desc
+		),
+		'[]'::jsonb
+	)
+	into v_lab
+	from (
+		select lab_item_id, sum(clicks)::integer as clicks
+		from public.analytics_lab_daily
+		where v_cutoff is null or day >= v_cutoff
+		group by lab_item_id
+		having sum(clicks) > 0
+	) l;
+
+	return jsonb_build_object(
+		'daily', v_daily,
+		'referrers', v_referrers,
+		'artworks', v_artworks,
+		'categories', v_categories,
+		'lab', v_lab
+	);
+end;
+$$;
+
+revoke all on function public.get_analytics_summary(integer) from public;
+grant execute on function public.get_analytics_summary(integer) to authenticated;

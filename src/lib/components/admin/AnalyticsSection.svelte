@@ -4,15 +4,19 @@
 	import Images from 'phosphor-svelte/lib/Images';
 	import CursorClick from 'phosphor-svelte/lib/CursorClick';
 	import MagnifyingGlassPlus from 'phosphor-svelte/lib/MagnifyingGlassPlus';
+	import MagnifyingGlass from 'phosphor-svelte/lib/MagnifyingGlass';
 	import Globe from 'phosphor-svelte/lib/Globe';
 	import DeviceMobile from 'phosphor-svelte/lib/DeviceMobile';
 	import Desktop from 'phosphor-svelte/lib/Desktop';
 	import LinkSimple from 'phosphor-svelte/lib/LinkSimple';
 	import Flask from 'phosphor-svelte/lib/Flask';
+	import Tag from 'phosphor-svelte/lib/Tag';
+	import CaretDown from 'phosphor-svelte/lib/CaretDown';
 	import ArrowsClockwise from 'phosphor-svelte/lib/ArrowsClockwise';
 	import Alert from '$components/ui/Alert.svelte';
 	import Badge from '$components/ui/Badge.svelte';
 	import Button from '$components/ui/Button.svelte';
+	import Modal from '$components/ui/Modal.svelte';
 	import Skeleton from '$components/ui/Skeleton.svelte';
 	import VisitorsChart, { type DailyTrafficPoint } from '$components/admin/VisitorsChart.svelte';
 	import { getSupabase, isSupabaseConfigured } from '$lib/supabase';
@@ -78,20 +82,41 @@
 		clicks: number;
 	}
 
+	interface AnalyticsSummaryPayload {
+		daily?: DailyRow[];
+		referrers?: ReferrerRow[];
+		artworks?: ArtworkStatRow[];
+		categories?: CategoryStatRow[];
+		lab?: LabStatRow[];
+	}
+
 	let { artworks, categories, labItems }: Props = $props();
 
-	const RANGES: Array<{ id: AnalyticsRange; label: string; days: number | null }> = [
-		{ id: '7d', label: '7D', days: 7 },
-		{ id: '30d', label: '30D', days: 30 },
-		{ id: '90d', label: '90D', days: 90 },
-		{ id: 'all', label: 'All', days: null }
+	const RANGES: Array<{ id: AnalyticsRange; label: string; periodLabel: string; days: number | null }> = [
+		{ id: '7d', label: '7D', periodLabel: 'Last 7 days', days: 7 },
+		{ id: '30d', label: '30D', periodLabel: 'Last 30 days', days: 30 },
+		{ id: '90d', label: '90D', periodLabel: 'Last 90 days', days: 90 },
+		{ id: 'all', label: 'All', periodLabel: 'All time', days: null }
 	];
+
+	const CARD_TOP_LIMIT = 6;
 
 	let range = $state<AnalyticsRange>('30d');
 	let loading = $state(isSupabaseConfigured());
 	let migrationMissing = $state(false);
 	let loadError = $state<string | null>(null);
-	let showAllArtworks = $state(false);
+
+	// Collapsible state for the 4 cards below the chart
+	let openCards = $state({
+		artworks: true,
+		audience: true,
+		categories: true,
+		lab: true
+	});
+
+	// Modal state for Top Artworks "Show all"
+	let artworksModalOpen = $state(false);
+	let artworkSearch = $state('');
 
 	let dailyRows = $state<DailyRow[]>([]);
 	let referrerRows = $state<ReferrerRow[]>([]);
@@ -99,19 +124,29 @@
 	let categoryStatRows = $state<CategoryStatRow[]>([]);
 	let labStatRows = $state<LabStatRow[]>([]);
 
+	const currentRangeMeta = $derived(RANGES.find((r) => r.id === range) ?? RANGES[1]);
+
+	function toggleCard(key: keyof typeof openCards) {
+		openCards[key] = !openCards[key];
+	}
+
 	function utcDateIso(offsetDays = 0): string {
 		const now = new Date();
 		const utc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offsetDays);
 		return new Date(utc).toISOString().slice(0, 10);
 	}
 
-	function isMissingTableError(err: { code?: string; message?: string } | null): boolean {
+	function isMissingMigrationError(err: { code?: string; message?: string } | null): boolean {
 		if (!err) return false;
 		const msg = (err.message ?? '').toLowerCase();
 		return (
 			err.code === '42P01' ||
+			err.code === '42883' ||
+			err.code === 'PGRST202' ||
 			err.code === 'PGRST205' ||
+			msg.includes('get_analytics_summary') ||
 			msg.includes('analytics_daily') ||
+			msg.includes('could not find the function') ||
 			msg.includes('could not find the table')
 		);
 	}
@@ -133,49 +168,27 @@
 		migrationMissing = false;
 
 		const rangeObj = RANGES.find((r) => r.id === selectedRange);
-		const cutoff = rangeObj?.days ? utcDateIso(-(rangeObj.days - 1)) : null;
 
 		try {
-			let dailyQuery = supabase
-				.from('analytics_daily')
-				.select('*')
-				.order('day', { ascending: true });
-			let refQuery = supabase.from('analytics_referrers_daily').select('referrer, visits');
-			let artQuery = supabase.from('analytics_artworks_daily').select('artwork_id, views, lightbox_opens');
-			let catQuery = supabase.from('analytics_categories_daily').select('category_id, clicks, artwork_views');
-			let labQuery = supabase.from('analytics_lab_daily').select('lab_item_id, clicks');
+			const { data, error } = await supabase.rpc('get_analytics_summary', {
+				p_days: rangeObj?.days ?? null
+			});
 
-			if (cutoff) {
-				dailyQuery = dailyQuery.gte('day', cutoff);
-				refQuery = refQuery.gte('day', cutoff);
-				artQuery = artQuery.gte('day', cutoff);
-				catQuery = catQuery.gte('day', cutoff);
-				labQuery = labQuery.gte('day', cutoff);
-			}
-
-			const [dailyRes, refRes, artRes, catRes, labRes] = await Promise.all([
-				dailyQuery,
-				refQuery,
-				artQuery,
-				catQuery,
-				labQuery
-			]);
-
-			const firstError = dailyRes.error || refRes.error || artRes.error || catRes.error || labRes.error;
-			if (firstError) {
-				if (isMissingTableError(firstError)) {
+			if (error) {
+				if (isMissingMigrationError(error)) {
 					migrationMissing = true;
 				} else {
-					loadError = firstError.message;
+					loadError = error.message;
 				}
 				return;
 			}
 
-			dailyRows = (dailyRes.data as DailyRow[]) ?? [];
-			referrerRows = (refRes.data as ReferrerRow[]) ?? [];
-			artworkStatRows = (artRes.data as ArtworkStatRow[]) ?? [];
-			categoryStatRows = (catRes.data as CategoryStatRow[]) ?? [];
-			labStatRows = (labRes.data as LabStatRow[]) ?? [];
+			const payload = (data as AnalyticsSummaryPayload | null) ?? {};
+			dailyRows = Array.isArray(payload.daily) ? payload.daily : [];
+			referrerRows = Array.isArray(payload.referrers) ? payload.referrers : [];
+			artworkStatRows = Array.isArray(payload.artworks) ? payload.artworks : [];
+			categoryStatRows = Array.isArray(payload.categories) ? payload.categories : [];
+			labStatRows = Array.isArray(payload.lab) ? payload.lab : [];
 		} catch (err) {
 			loadError = err instanceof Error ? err.message : 'Failed to load analytics.';
 		} finally {
@@ -210,7 +223,6 @@
 			return filled;
 		}
 
-		// "All": fill from earliest recorded day through today (capped to 365 days for smooth rendering)
 		if (dailyRows.length === 0) {
 			const fallback: DailyTrafficPoint[] = [];
 			for (let offset = -13; offset <= 0; offset++) {
@@ -286,49 +298,53 @@
 		};
 	});
 
+	// Only artworks with at least 1 view or zoom open in this period
 	const topArtworks = $derived.by(() => {
-		const totals = new Map<string, { views: number; lightbox: number }>();
-		for (const row of artworkStatRows) {
-			const cur = totals.get(row.artwork_id) ?? { views: 0, lightbox: 0 };
-			cur.views += row.views;
-			cur.lightbox += row.lightbox_opens;
-			totals.set(row.artwork_id, cur);
+		const artById = new Map<string, AnalyticsArtworkMeta>();
+		for (const art of artworks) {
+			artById.set(art.id, art);
 		}
 
-		const list = artworks
-			.map((art) => {
-				const stat = totals.get(art.id) ?? { views: 0, lightbox: 0 };
+		const list = artworkStatRows
+			.filter((row) => row.views > 0 || row.lightbox_opens > 0)
+			.map((row) => {
+				const art = artById.get(row.artwork_id);
+				if (!art) return null;
 				return {
 					id: art.id,
 					title: isUntitledArtwork(art) ? 'Untitled' : art.title_en,
+					titleMy: art.title_my ?? '',
 					untitled: isUntitledArtwork(art),
 					thumb: art.images?.[0]?.url ?? '',
-					views: stat.views,
-					lightbox: stat.lightbox
+					views: row.views,
+					lightbox: row.lightbox_opens
 				};
 			})
+			.filter((item): item is NonNullable<typeof item> => item !== null)
 			.sort((a, b) => b.views - a.views || b.lightbox - a.lightbox);
 
 		const maxViews = list.reduce((max, item) => Math.max(max, item.views), 0);
 		return {
 			items: list,
-			maxViews,
-			hasViews: maxViews > 0
+			maxViews
 		};
 	});
 
-	const visibleArtworks = $derived(
-		showAllArtworks ? topArtworks.items : topArtworks.items.slice(0, 6)
-	);
+	const visibleTopArtworks = $derived(topArtworks.items.slice(0, CARD_TOP_LIMIT));
+
+	const filteredModalArtworks = $derived.by(() => {
+		const q = artworkSearch.trim().toLowerCase();
+		if (!q) return topArtworks.items;
+		return topArtworks.items.filter(
+			(item) =>
+				item.title.toLowerCase().includes(q) || item.titleMy.toLowerCase().includes(q)
+		);
+	});
 
 	const topReferrers = $derived.by(() => {
-		const totals = new Map<string, number>();
-		for (const row of referrerRows) {
-			const key = row.referrer || 'Direct';
-			totals.set(key, (totals.get(key) ?? 0) + row.visits);
-		}
-		const sorted = Array.from(totals.entries())
-			.map(([referrer, visits]) => ({ referrer, visits }))
+		const sorted = referrerRows
+			.filter((r) => r.visits > 0)
+			.map((r) => ({ referrer: r.referrer || 'Direct', visits: r.visits }))
 			.sort((a, b) => b.visits - a.visits)
 			.slice(0, 6);
 		const totalVisits = sorted.reduce((sum, r) => sum + r.visits, 0);
@@ -343,27 +359,31 @@
 		};
 	});
 
+	const hasAudienceData = $derived(
+		kpis.langTotal > 0 || kpis.deviceTotal > 0 || topReferrers.items.length > 0
+	);
+
+	// Only categories with at least 1 click or artwork view in this period
 	const categoryStats = $derived.by(() => {
-		const totals = new Map<string, { clicks: number; artworkViews: number }>();
-		for (const row of categoryStatRows) {
-			const cur = totals.get(row.category_id) ?? { clicks: 0, artworkViews: 0 };
-			cur.clicks += row.clicks;
-			cur.artworkViews += row.artwork_views;
-			totals.set(row.category_id, cur);
+		const catById = new Map<string, AnalyticsCategoryMeta>();
+		for (const cat of categories) {
+			catById.set(cat.id, cat);
 		}
 
-		const list = categories
-			.map((cat) => {
-				const stat = totals.get(cat.id) ?? { clicks: 0, artworkViews: 0 };
-				const total = stat.clicks + stat.artworkViews;
+		const list = categoryStatRows
+			.filter((row) => row.clicks > 0 || row.artwork_views > 0)
+			.map((row) => {
+				const cat = catById.get(row.category_id);
+				if (!cat) return null;
 				return {
 					id: cat.id,
 					name: cat.name_en,
-					clicks: stat.clicks,
-					artworkViews: stat.artworkViews,
-					total
+					clicks: row.clicks,
+					artworkViews: row.artwork_views,
+					total: row.clicks + row.artwork_views
 				};
 			})
+			.filter((item): item is NonNullable<typeof item> => item !== null)
 			.sort((a, b) => b.total - a.total);
 
 		const maxTotal = list.reduce((max, item) => Math.max(max, item.total), 0);
@@ -373,20 +393,27 @@
 		};
 	});
 
+	// Only lab items with at least 1 click in this period
 	const labStats = $derived.by(() => {
-		const totals = new Map<string, number>();
-		for (const row of labStatRows) {
-			totals.set(row.lab_item_id, (totals.get(row.lab_item_id) ?? 0) + row.clicks);
+		const labById = new Map<string, AnalyticsLabMeta>();
+		for (const item of labItems) {
+			labById.set(item.id, item);
 		}
 
-		const list = labItems
-			.map((item) => ({
-				id: item.id,
-				title: item.title_en,
-				coverUrl: item.cover_url,
-				isVideo: item.cover_url ? isVideoUrl(item.cover_url) : false,
-				clicks: totals.get(item.id) ?? 0
-			}))
+		const list = labStatRows
+			.filter((row) => row.clicks > 0)
+			.map((row) => {
+				const item = labById.get(row.lab_item_id);
+				if (!item) return null;
+				return {
+					id: item.id,
+					title: item.title_en,
+					coverUrl: item.cover_url,
+					isVideo: item.cover_url ? isVideoUrl(item.cover_url) : false,
+					clicks: row.clicks
+				};
+			})
+			.filter((item): item is NonNullable<typeof item> => item !== null)
 			.sort((a, b) => b.clicks - a.clicks);
 
 		const maxClicks = list.reduce((max, item) => Math.max(max, item.clicks), 0);
@@ -395,6 +422,11 @@
 			maxClicks
 		};
 	});
+
+	function openAllArtworksModal() {
+		artworkSearch = '';
+		artworksModalOpen = true;
+	}
 </script>
 
 <section class="analytics-section" aria-labelledby="analytics-heading">
@@ -450,8 +482,8 @@
 		</div>
 		<Skeleton height="290px" radius="var(--radius-lg)" />
 		<div class="detail-grid">
-			<Skeleton height="250px" radius="var(--radius-lg)" />
-			<Skeleton height="250px" radius="var(--radius-lg)" />
+			<Skeleton height="220px" radius="var(--radius-lg)" />
+			<Skeleton height="220px" radius="var(--radius-lg)" />
 		</div>
 	{:else}
 		<!-- 4 KPI Cards -->
@@ -496,261 +528,416 @@
 		<!-- Daily Visitors & Page Views Chart -->
 		<VisitorsChart points={chartPoints} />
 
-		<!-- Row 1: Top Artworks + Audience Snapshot -->
+		<!-- Row 1: Top Artworks + Audience Snapshot (Collapsible) -->
 		<div class="detail-grid">
 			<div class="panel">
-				<div class="panel__head">
-					<div>
-						<h3>Top Artworks</h3>
+				<button
+					type="button"
+					class="panel__trigger"
+					aria-expanded={openCards.artworks}
+					onclick={() => toggleCard('artworks')}
+				>
+					<div class="panel__trigger-text">
+						<div class="panel__title-row">
+							<h3>Top Artworks</h3>
+							{#if topArtworks.items.length > 0}
+								<span class="panel__count">{topArtworks.items.length}</span>
+							{/if}
+						</div>
 						<p>Detail page views and fullscreen zoom inspections.</p>
 					</div>
-				</div>
+					<span class={['panel__chevron', openCards.artworks && 'panel__chevron--open']} aria-hidden="true">
+						<CaretDown size={16} weight="bold" />
+					</span>
+				</button>
 
-				{#if topArtworks.items.length === 0}
-					<p class="panel__empty">No artworks published yet.</p>
-				{:else}
-					<ul class="ranked-list">
-						{#each visibleArtworks as item (item.id)}
-							<li class="ranked-item">
-								<a href="/admin/artworks/{item.id}" class="art-row">
-									<div class="art-thumb">
-										{#if item.thumb}
-											<img src={item.thumb} alt="" loading="lazy" />
-										{:else}
-											<Images size={16} />
-										{/if}
-									</div>
-									<div class="art-info">
-										<div class="art-info__top">
-											<span class={['art-title', item.untitled && 'art-title--untitled']}>
-												{item.title}
-											</span>
-											<span class="art-metrics">
-												<span class="art-views">{item.views.toLocaleString()}</span>
-												{#if item.lightbox > 0}
-													<span class="art-zoom" title="Fullscreen zoom opens">
-														<MagnifyingGlassPlus size={12} weight="bold" />
-														{item.lightbox.toLocaleString()}
-													</span>
+				{#if openCards.artworks}
+					<div class="panel__body">
+						{#if topArtworks.items.length === 0}
+							<div class="panel-empty">
+								<span class="panel-empty__icon" aria-hidden="true">
+									<Images size={20} weight="duotone" />
+								</span>
+								<p class="panel-empty__title">No artwork views yet</p>
+								<p class="panel-empty__sub">Viewed artworks for {currentRangeMeta.periodLabel.toLowerCase()} will appear here.</p>
+							</div>
+						{:else}
+							<ul class="ranked-list">
+								{#each visibleTopArtworks as item (item.id)}
+									<li class="ranked-item">
+										<a href="/admin/artworks/{item.id}" class="art-row">
+											<div class="art-thumb">
+												{#if item.thumb}
+													<img src={item.thumb} alt="" loading="lazy" />
+												{:else}
+													<Images size={16} />
 												{/if}
-											</span>
-										</div>
-										<div class="bar-track">
-											<div
-												class="bar-fill"
-												style:width="{topArtworks.maxViews > 0 && item.views > 0
-													? Math.max(4, Math.round((item.views / topArtworks.maxViews) * 100))
-													: 0}%"
-											></div>
-										</div>
-									</div>
-								</a>
-							</li>
-						{/each}
-					</ul>
+											</div>
+											<div class="art-info">
+												<div class="art-info__top">
+													<span class={['art-title', item.untitled && 'art-title--untitled']}>
+														{item.title}
+													</span>
+													<span class="art-metrics">
+														<span class="art-views">{item.views.toLocaleString()}</span>
+														{#if item.lightbox > 0}
+															<span class="art-zoom" title="Fullscreen zoom opens">
+																<MagnifyingGlassPlus size={12} weight="bold" />
+																{item.lightbox.toLocaleString()}
+															</span>
+														{/if}
+													</span>
+												</div>
+												<div class="bar-track">
+													<div
+														class="bar-fill"
+														style:width="{topArtworks.maxViews > 0 && item.views > 0
+															? Math.max(4, Math.round((item.views / topArtworks.maxViews) * 100))
+															: 0}%"
+													></div>
+												</div>
+											</div>
+										</a>
+									</li>
+								{/each}
+							</ul>
 
-					{#if topArtworks.items.length > 6}
-						<button
-							type="button"
-							class="panel__toggle"
-							onclick={() => (showAllArtworks = !showAllArtworks)}
-						>
-							{showAllArtworks ? 'Show top 6' : `Show all (${topArtworks.items.length})`}
-						</button>
-					{/if}
+							{#if topArtworks.items.length > CARD_TOP_LIMIT}
+								<div class="panel__footer">
+									<button
+										type="button"
+										class="panel__toggle"
+										onclick={openAllArtworksModal}
+									>
+										Show all ({topArtworks.items.length})
+									</button>
+								</div>
+							{/if}
+						{/if}
+					</div>
 				{/if}
 			</div>
 
 			<div class="panel">
-				<div class="panel__head">
-					<div>
-						<h3>Audience Snapshot</h3>
+				<button
+					type="button"
+					class="panel__trigger"
+					aria-expanded={openCards.audience}
+					onclick={() => toggleCard('audience')}
+				>
+					<div class="panel__trigger-text">
+						<div class="panel__title-row">
+							<h3>Audience Snapshot</h3>
+						</div>
 						<p>Language, device, and referral sources for visitors.</p>
 					</div>
-				</div>
+					<span class={['panel__chevron', openCards.audience && 'panel__chevron--open']} aria-hidden="true">
+						<CaretDown size={16} weight="bold" />
+					</span>
+				</button>
 
-				<div class="snapshot-blocks">
-					<!-- Language split -->
-					<div class="split-block">
-						<div class="split-block__head">
-							<span class="split-block__title">
-								<Globe size={14} />
-								<span>Language</span>
-							</span>
-							{#if kpis.langTotal > 0}
-								<span class="split-block__meta">EN {kpis.langEnPct}% · MM {kpis.langMyPct}%</span>
-							{:else}
-								<span class="split-block__meta">No data yet</span>
-							{/if}
-						</div>
-						<div class="dual-bar" aria-hidden="true">
-							{#if kpis.langTotal > 0}
-								<div class="dual-bar__a" style:width="{kpis.langEnPct}%"></div>
-								<div class="dual-bar__b" style:width="{kpis.langMyPct}%"></div>
-							{/if}
-						</div>
-						<div class="split-block__legend">
-							<span><i class="swatch swatch--a"></i>English ({kpis.langEn})</span>
-							<span><i class="swatch swatch--b"></i>Myanmar ({kpis.langMy})</span>
-						</div>
-					</div>
-
-					<!-- Device split -->
-					<div class="split-block">
-						<div class="split-block__head">
-							<span class="split-block__title">
-								<DeviceMobile size={14} />
-								<span>Device</span>
-							</span>
-							{#if kpis.deviceTotal > 0}
-								<span class="split-block__meta">Mobile {kpis.mobilePct}% · Desktop {kpis.desktopPct}%</span>
-							{:else}
-								<span class="split-block__meta">No data yet</span>
-							{/if}
-						</div>
-						<div class="dual-bar" aria-hidden="true">
-							{#if kpis.deviceTotal > 0}
-								<div class="dual-bar__a" style:width="{kpis.mobilePct}%"></div>
-								<div class="dual-bar__c" style:width="{kpis.desktopPct}%"></div>
-							{/if}
-						</div>
-						<div class="split-block__legend">
-							<span>
-								<DeviceMobile size={12} />
-								Mobile ({kpis.mobile})
-							</span>
-							<span>
-								<Desktop size={12} />
-								Desktop ({kpis.desktop})
-							</span>
-						</div>
-					</div>
-
-					<!-- Top Referrers -->
-					<div class="split-block">
-						<div class="split-block__head">
-							<span class="split-block__title">
-								<LinkSimple size={14} />
-								<span>Top Referrers</span>
-							</span>
-						</div>
-
-						{#if topReferrers.items.length === 0}
-							<p class="panel__empty panel__empty--compact">No referral visits recorded yet.</p>
+				{#if openCards.audience}
+					<div class="panel__body">
+						{#if !hasAudienceData}
+							<div class="panel-empty">
+								<span class="panel-empty__icon" aria-hidden="true">
+									<Globe size={20} weight="duotone" />
+								</span>
+								<p class="panel-empty__title">No audience data yet</p>
+								<p class="panel-empty__sub">Language, device, and referral breakdowns will appear once visitors arrive.</p>
+							</div>
 						{:else}
-							<ul class="ref-list">
-								{#each topReferrers.items as ref (ref.referrer)}
-									<li class="ref-row">
-										<div class="ref-row__top">
-											<span class="ref-name">{ref.referrer}</span>
-											<span class="ref-val">
-												<strong>{ref.visits.toLocaleString()}</strong>
-												<span>{ref.pct}%</span>
+							<div class="snapshot-blocks">
+								{#if kpis.langTotal > 0}
+									<div class="split-block">
+										<div class="split-block__head">
+											<span class="split-block__title">
+												<Globe size={14} />
+												<span>Language</span>
+											</span>
+											<span class="split-block__meta">EN {kpis.langEnPct}% · MM {kpis.langMyPct}%</span>
+										</div>
+										<div class="dual-bar" aria-hidden="true">
+											{#if kpis.langEn > 0}
+												<div class="dual-bar__a" style:width="{kpis.langEnPct}%"></div>
+											{/if}
+											{#if kpis.langMy > 0}
+												<div class="dual-bar__b" style:width="{kpis.langMyPct}%"></div>
+											{/if}
+										</div>
+										<div class="split-block__legend">
+											<span><i class="swatch swatch--a"></i>English ({kpis.langEn.toLocaleString()})</span>
+											<span><i class="swatch swatch--b"></i>Myanmar ({kpis.langMy.toLocaleString()})</span>
+										</div>
+									</div>
+								{/if}
+
+								{#if kpis.deviceTotal > 0}
+									<div class="split-block">
+										<div class="split-block__head">
+											<span class="split-block__title">
+												<DeviceMobile size={14} />
+												<span>Device</span>
+											</span>
+											<span class="split-block__meta">Mobile {kpis.mobilePct}% · Desktop {kpis.desktopPct}%</span>
+										</div>
+										<div class="dual-bar" aria-hidden="true">
+											{#if kpis.mobile > 0}
+												<div class="dual-bar__a" style:width="{kpis.mobilePct}%"></div>
+											{/if}
+											{#if kpis.desktop > 0}
+												<div class="dual-bar__c" style:width="{kpis.desktopPct}%"></div>
+											{/if}
+										</div>
+										<div class="split-block__legend">
+											<span>
+												<DeviceMobile size={12} />
+												Mobile ({kpis.mobile.toLocaleString()})
+											</span>
+											<span>
+												<Desktop size={12} />
+												Desktop ({kpis.desktop.toLocaleString()})
 											</span>
 										</div>
-										<div class="bar-track bar-track--slim">
-											<div class="bar-fill bar-fill--info" style:width="{ref.barPct}%"></div>
+									</div>
+								{/if}
+
+								{#if topReferrers.items.length > 0}
+									<div class="split-block">
+										<div class="split-block__head">
+											<span class="split-block__title">
+												<LinkSimple size={14} />
+												<span>Top Referrers</span>
+											</span>
+										</div>
+
+										<ul class="ref-list">
+											{#each topReferrers.items as ref (ref.referrer)}
+												<li class="ref-row">
+													<div class="ref-row__top">
+														<span class="ref-name">{ref.referrer}</span>
+														<span class="ref-val">
+															<strong>{ref.visits.toLocaleString()}</strong>
+															<span>{ref.pct}%</span>
+														</span>
+													</div>
+													<div class="bar-track bar-track--slim">
+														<div class="bar-fill bar-fill--info" style:width="{ref.barPct}%"></div>
+													</div>
+												</li>
+											{/each}
+										</ul>
+									</div>
+								{/if}
+							</div>
+						{/if}
+					</div>
+				{/if}
+			</div>
+		</div>
+
+		<!-- Row 2: Category Interest + Lab Project Clicks (Collapsible) -->
+		<div class="detail-grid">
+			<div class="panel">
+				<button
+					type="button"
+					class="panel__trigger"
+					aria-expanded={openCards.categories}
+					onclick={() => toggleCard('categories')}
+				>
+					<div class="panel__trigger-text">
+						<div class="panel__title-row">
+							<h3>Category Interest</h3>
+							{#if categoryStats.items.length > 0}
+								<span class="panel__count">{categoryStats.items.length}</span>
+							{/if}
+						</div>
+						<p>Gallery filter clicks and artwork views per category.</p>
+					</div>
+					<span class={['panel__chevron', openCards.categories && 'panel__chevron--open']} aria-hidden="true">
+						<CaretDown size={16} weight="bold" />
+					</span>
+				</button>
+
+				{#if openCards.categories}
+					<div class="panel__body">
+						{#if categoryStats.items.length === 0}
+							<div class="panel-empty">
+								<span class="panel-empty__icon" aria-hidden="true">
+									<Tag size={20} weight="duotone" />
+								</span>
+								<p class="panel-empty__title">No category activity yet</p>
+								<p class="panel-empty__sub">Filter clicks and category views for {currentRangeMeta.periodLabel.toLowerCase()} will appear here.</p>
+							</div>
+						{:else}
+							<div class="mini-legend">
+								<span><i class="swatch swatch--a"></i>Filter clicks</span>
+								<span><i class="swatch swatch--b"></i>Artwork views</span>
+							</div>
+							<ul class="ranked-list">
+								{#each categoryStats.items as cat (cat.id)}
+									<li class="cat-row">
+										<div class="cat-row__top">
+											<span class="cat-name">{cat.name}</span>
+											<span class="cat-meta">
+												{cat.clicks.toLocaleString()} clicks · {cat.artworkViews.toLocaleString()} views
+											</span>
+										</div>
+										<div class="bar-track bar-track--stacked">
+											{#if categoryStats.maxTotal > 0 && cat.clicks > 0}
+												<div
+													class="bar-fill"
+													style:width="{Math.max(3, Math.round((cat.clicks / categoryStats.maxTotal) * 100))}%"
+												></div>
+											{/if}
+											{#if categoryStats.maxTotal > 0 && cat.artworkViews > 0}
+												<div
+													class="bar-fill bar-fill--info"
+													style:width="{Math.max(3, Math.round((cat.artworkViews / categoryStats.maxTotal) * 100))}%"
+												></div>
+											{/if}
 										</div>
 									</li>
 								{/each}
 							</ul>
 						{/if}
 					</div>
-				</div>
-			</div>
-		</div>
-
-		<!-- Row 2: Category Interest + Lab Project Clicks -->
-		<div class="detail-grid">
-			<div class="panel">
-				<div class="panel__head">
-					<div>
-						<h3>Category Interest</h3>
-						<p>Gallery filter clicks and artwork views per category.</p>
-					</div>
-					<div class="mini-legend">
-						<span><i class="swatch swatch--a"></i>Clicks</span>
-						<span><i class="swatch swatch--b"></i>Views</span>
-					</div>
-				</div>
-
-				{#if categoryStats.items.length === 0}
-					<p class="panel__empty">No categories created yet.</p>
-				{:else}
-					<ul class="ranked-list">
-						{#each categoryStats.items as cat (cat.id)}
-							<li class="cat-row">
-								<div class="cat-row__top">
-									<span class="cat-name">{cat.name}</span>
-									<span class="cat-meta">
-										{cat.clicks.toLocaleString()} clicks · {cat.artworkViews.toLocaleString()} views
-									</span>
-								</div>
-								<div class="bar-track bar-track--stacked">
-									{#if categoryStats.maxTotal > 0 && cat.clicks > 0}
-										<div
-											class="bar-fill"
-											style:width="{Math.max(3, Math.round((cat.clicks / categoryStats.maxTotal) * 100))}%"
-										></div>
-									{/if}
-									{#if categoryStats.maxTotal > 0 && cat.artworkViews > 0}
-										<div
-											class="bar-fill bar-fill--info"
-											style:width="{Math.max(3, Math.round((cat.artworkViews / categoryStats.maxTotal) * 100))}%"
-										></div>
-									{/if}
-								</div>
-							</li>
-						{/each}
-					</ul>
 				{/if}
 			</div>
 
 			<div class="panel">
-				<div class="panel__head">
-					<div>
-						<h3>Lab Project Clicks</h3>
+				<button
+					type="button"
+					class="panel__trigger"
+					aria-expanded={openCards.lab}
+					onclick={() => toggleCard('lab')}
+				>
+					<div class="panel__trigger-text">
+						<div class="panel__title-row">
+							<h3>Lab Project Clicks</h3>
+							{#if labStats.items.length > 0}
+								<span class="panel__count">{labStats.items.length}</span>
+							{/if}
+						</div>
 						<p>Outbound link clicks from your Lab showcase.</p>
 					</div>
-				</div>
+					<span class={['panel__chevron', openCards.lab && 'panel__chevron--open']} aria-hidden="true">
+						<CaretDown size={16} weight="bold" />
+					</span>
+				</button>
 
-				{#if labStats.items.length === 0}
-					<p class="panel__empty">No lab projects created yet.</p>
-				{:else}
-					<ul class="ranked-list">
-						{#each labStats.items as item (item.id)}
-							<li class="ranked-item">
-								<a href="/admin/lab/{item.id}" class="art-row">
-									<div class="art-thumb">
-										{#if item.coverUrl && !item.isVideo}
-											<img src={item.coverUrl} alt="" loading="lazy" />
-										{:else}
-											<Flask size={16} />
-										{/if}
-									</div>
-									<div class="art-info">
-										<div class="art-info__top">
-											<span class="art-title">{item.title}</span>
-											<span class="art-views">{item.clicks.toLocaleString()}</span>
-										</div>
-										<div class="bar-track">
-											<div
-												class="bar-fill bar-fill--success"
-												style:width="{labStats.maxClicks > 0 && item.clicks > 0
-													? Math.max(4, Math.round((item.clicks / labStats.maxClicks) * 100))
-													: 0}%"
-											></div>
-										</div>
-									</div>
-								</a>
-							</li>
-						{/each}
-					</ul>
+				{#if openCards.lab}
+					<div class="panel__body">
+						{#if labStats.items.length === 0}
+							<div class="panel-empty">
+								<span class="panel-empty__icon" aria-hidden="true">
+									<Flask size={20} weight="duotone" />
+								</span>
+								<p class="panel-empty__title">No lab project clicks yet</p>
+								<p class="panel-empty__sub">Outbound project visits for {currentRangeMeta.periodLabel.toLowerCase()} will appear here.</p>
+							</div>
+						{:else}
+							<ul class="ranked-list">
+								{#each labStats.items as item (item.id)}
+									<li class="ranked-item">
+										<a href="/admin/lab/{item.id}" class="art-row">
+											<div class="art-thumb">
+												{#if item.coverUrl && !item.isVideo}
+													<img src={item.coverUrl} alt="" loading="lazy" />
+												{:else}
+													<Flask size={16} />
+												{/if}
+											</div>
+											<div class="art-info">
+												<div class="art-info__top">
+													<span class="art-title">{item.title}</span>
+													<span class="art-views">{item.clicks.toLocaleString()}</span>
+												</div>
+												<div class="bar-track">
+													<div
+														class="bar-fill bar-fill--success"
+														style:width="{labStats.maxClicks > 0 && item.clicks > 0
+															? Math.max(4, Math.round((item.clicks / labStats.maxClicks) * 100))
+															: 0}%"
+													></div>
+												</div>
+											</div>
+										</a>
+									</li>
+								{/each}
+							</ul>
+						{/if}
+					</div>
 				{/if}
 			</div>
 		</div>
 	{/if}
 </section>
+
+<!-- Modal: All Viewed Artworks -->
+<Modal
+	bind:open={artworksModalOpen}
+	title="Top Artworks ({topArtworks.items.length})"
+	subtitle="{currentRangeMeta.periodLabel} · Detail page views and fullscreen zoom opens"
+	size="md"
+>
+	{#if topArtworks.items.length > 8}
+		<div class="modal-search">
+			<MagnifyingGlass size={16} />
+			<input
+				type="search"
+				bind:value={artworkSearch}
+				placeholder="Filter artworks by title..."
+				aria-label="Filter artworks by title"
+			/>
+		</div>
+	{/if}
+
+	{#if filteredModalArtworks.length === 0}
+		<p class="modal-empty">No artworks match "{artworkSearch}".</p>
+	{:else}
+		<ul class="ranked-list">
+			{#each filteredModalArtworks as item, idx (item.id)}
+				<li class="ranked-item">
+					<a href="/admin/artworks/{item.id}" class="art-row">
+						<span class="art-rank">#{idx + 1}</span>
+						<div class="art-thumb">
+							{#if item.thumb}
+								<img src={item.thumb} alt="" loading="lazy" />
+							{:else}
+								<Images size={16} />
+							{/if}
+						</div>
+						<div class="art-info">
+							<div class="art-info__top">
+								<span class={['art-title', item.untitled && 'art-title--untitled']}>
+									{item.title}
+								</span>
+								<span class="art-metrics">
+									<span class="art-views">{item.views.toLocaleString()}</span>
+									{#if item.lightbox > 0}
+										<span class="art-zoom" title="Fullscreen zoom opens">
+											<MagnifyingGlassPlus size={12} weight="bold" />
+											{item.lightbox.toLocaleString()}
+										</span>
+									{/if}
+								</span>
+							</div>
+							<div class="bar-track">
+								<div
+									class="bar-fill"
+									style:width="{topArtworks.maxViews > 0 && item.views > 0
+										? Math.max(4, Math.round((item.views / topArtworks.maxViews) * 100))
+										: 0}%"
+								></div>
+							</div>
+						</div>
+					</a>
+				</li>
+			{/each}
+		</ul>
+	{/if}
+</Modal>
 
 <style>
 	.analytics-section {
@@ -904,6 +1091,7 @@
 		display: grid;
 		grid-template-columns: 1fr;
 		gap: 1rem;
+		align-items: start;
 	}
 
 	@media (min-width: 768px) {
@@ -913,47 +1101,141 @@
 	}
 
 	.panel {
-		padding: 1.2rem 1.25rem;
 		border-radius: var(--radius-lg);
 		background-color: var(--bg-surface);
 		border: 1px solid var(--border-subtle);
+		overflow: hidden;
 		display: flex;
 		flex-direction: column;
-		gap: 1rem;
 	}
 
-	.panel__head {
+	.panel__trigger {
+		width: 100%;
 		display: flex;
-		align-items: flex-start;
+		align-items: center;
 		justify-content: space-between;
-		gap: 0.75rem;
+		gap: 0.85rem;
+		padding: 1.1rem 1.25rem;
+		text-align: left;
+		transition: background-color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			background-color: var(--bg-elevated);
+		}
 	}
 
-	.panel__head h3 {
+	.panel__trigger-text {
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 0.15rem;
+	}
+
+	.panel__title-row {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+	}
+
+	.panel__trigger h3 {
 		font-size: var(--text-base);
 		font-weight: 600;
-		margin-bottom: 0.15rem;
+		color: var(--text-primary);
 	}
 
-	.panel__head p {
+	.panel__count {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-width: 20px;
+		height: 20px;
+		padding: 0 0.4rem;
+		border-radius: var(--radius-pill);
+		background-color: var(--bg-input);
+		border: 1px solid var(--border-subtle);
+		font-size: 11px;
+		font-weight: 600;
+		color: var(--text-secondary);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.panel__trigger p {
 		font-size: var(--text-xs);
 		color: var(--text-muted);
 	}
 
-	.panel__empty {
-		font-size: var(--text-xs);
+	.panel__chevron {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 28px;
+		height: 28px;
+		border-radius: var(--radius-pill);
 		color: var(--text-muted);
-		padding: 1.25rem 0.5rem;
+		flex-shrink: 0;
+		transition:
+			transform var(--duration-fast) var(--ease-out),
+			color var(--duration-fast) var(--ease-out);
+	}
+
+	.panel__chevron--open {
+		transform: rotate(180deg);
+		color: var(--text-secondary);
+	}
+
+	.panel__body {
+		padding: 0.25rem 1.25rem 1.25rem;
+		display: flex;
+		flex-direction: column;
+		gap: 0.9rem;
+	}
+
+	.panel-empty {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
 		text-align: center;
+		gap: 0.3rem;
+		padding: 1.5rem 0.75rem;
+		border-radius: var(--radius-md);
+		background-color: var(--bg-input);
+		border: 1px dashed var(--border-subtle);
 	}
 
-	.panel__empty--compact {
-		padding: 0.5rem 0;
-		text-align: left;
+	.panel-empty__icon {
+		width: 36px;
+		height: 36px;
+		border-radius: var(--radius-pill);
+		background-color: var(--bg-surface);
+		color: var(--text-muted);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		margin-bottom: 0.2rem;
+	}
+
+	.panel-empty__title {
+		font-size: var(--text-sm);
+		font-weight: 600;
+		color: var(--text-secondary);
+	}
+
+	.panel-empty__sub {
+		font-size: var(--text-xs);
+		color: var(--text-muted);
+		max-width: 30ch;
+		line-height: 1.45;
+	}
+
+	.panel__footer {
+		padding-top: 0.5rem;
+		border-top: 1px solid var(--border-subtle);
+		display: flex;
+		justify-content: flex-start;
 	}
 
 	.panel__toggle {
-		align-self: flex-start;
 		font-size: var(--text-xs);
 		font-weight: 600;
 		color: var(--color-primary);
@@ -983,6 +1265,15 @@
 		&:hover {
 			background-color: var(--bg-elevated);
 		}
+	}
+
+	.art-rank {
+		font-size: var(--text-xs);
+		font-weight: 600;
+		color: var(--text-muted);
+		font-variant-numeric: tabular-nums;
+		min-width: 24px;
+		flex-shrink: 0;
 	}
 
 	.art-thumb {
@@ -1186,10 +1477,9 @@
 	.mini-legend {
 		display: flex;
 		align-items: center;
-		gap: 0.65rem;
+		gap: 0.85rem;
 		font-size: 11px;
 		color: var(--text-muted);
-		flex-shrink: 0;
 	}
 
 	.mini-legend span {
@@ -1268,5 +1558,39 @@
 		color: var(--text-muted);
 		font-variant-numeric: tabular-nums;
 		flex-shrink: 0;
+	}
+
+	.modal-search {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		padding: 0 0.85rem;
+		height: 42px;
+		border-radius: var(--radius-sm);
+		background-color: var(--bg-input);
+		border: 1px solid var(--border-default);
+		color: var(--text-muted);
+
+		&:focus-within {
+			border-color: var(--color-primary);
+			color: var(--text-primary);
+		}
+	}
+
+	.modal-search input {
+		flex: 1;
+		min-width: 0;
+		background: transparent;
+		border: none;
+		outline: none;
+		color: var(--text-primary);
+		font-size: var(--text-sm);
+	}
+
+	.modal-empty {
+		font-size: var(--text-sm);
+		color: var(--text-muted);
+		text-align: center;
+		padding: 1.5rem 0;
 	}
 </style>
