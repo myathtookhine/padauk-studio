@@ -9,7 +9,7 @@
 
 <footer class={['studio-footer', narrow && 'studio-footer--narrow', hasBottomNav && 'studio-footer--bottom-nav']}>
 	<div class="studio-footer__inner">
-		<p>Studio of Artist MHK</p>
+		<p>Online Studio of Artist MHK</p>
 	</div>
 </footer>
 
