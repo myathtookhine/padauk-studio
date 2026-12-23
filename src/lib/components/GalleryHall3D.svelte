@@ -419,10 +419,26 @@
 					texture: ThreeTypes.CanvasTexture;
 				}> = [];
 
+				// Determine which unique artworks are immediately visible in front of the camera
+				// so the room opens as soon as everything visible is painted (zero blank paintings, much faster reveal!)
+				const innerOffset = Math.max(1, Math.floor(currentArtworks.length / 2));
+				const visiblePriorityIds = new Set<string>();
+				const previewOuterCount = Math.min(currentArtworks.length, 4);
+				for (let i = 0; i < previewOuterCount; i++) {
+					visiblePriorityIds.add(currentArtworks[i % currentArtworks.length].id);
+				}
+				const previewInnerCount = Math.min(currentArtworks.length, 3);
+				for (let i = 0; i < previewInnerCount; i++) {
+					visiblePriorityIds.add(currentArtworks[(i + innerOffset) % currentArtworks.length].id);
+				}
+				if (galleryView.lastArtworkId) {
+					visiblePriorityIds.add(galleryView.lastArtworkId);
+				}
+
 				let texturesLoadedCount = 0;
 				const totalUniqueTextures = currentArtworks.length;
 				loadedTextures = 0;
-				totalTextures = totalUniqueTextures;
+				totalTextures = visiblePriorityIds.size || totalUniqueTextures;
 				showLoader = false;
 				let entranceStarted = false;
 				const loadedArtIds = new Set<string>();
@@ -433,12 +449,20 @@
 					if (!entranceStarted && !disposed) {
 						showLoader = true;
 					}
-				}, 180);
+				}, 120);
+
+				const countPriorityLoaded = () => {
+					let n = 0;
+					for (const id of visiblePriorityIds) {
+						if (loadedArtIds.has(id)) n += 1;
+					}
+					return n;
+				};
 
 				const markTextureDone = (artId: string) => {
 					loadedArtIds.add(artId);
 					texturesLoadedCount += 1;
-					loadedTextures = texturesLoadedCount;
+					loadedTextures = countPriorityLoaded();
 					if (triggerReturnLandingFn && !returnLandingDone) {
 						triggerReturnLandingFn();
 					}
@@ -447,18 +471,27 @@
 
 				const maybeStartEntrance = () => {
 					if (entranceStarted || disposed) return;
-					if (texturesLoadedCount >= totalUniqueTextures) {
+					if (
+						countPriorityLoaded() >= visiblePriorityIds.size ||
+						texturesLoadedCount >= totalUniqueTextures
+					) {
 						startEntrance();
 					}
 				};
 
-				for (const art of currentArtworks) {
+				// Load visible front-of-camera artworks first so they paint immediately
+				const orderedArtworks = [
+					...currentArtworks.filter((a) => visiblePriorityIds.has(a.id)),
+					...currentArtworks.filter((a) => !visiblePriorityIds.has(a.id))
+				];
+
+				for (const art of orderedArtworks) {
 					const coverUrl = art.images?.[0]?.url;
 					if (!coverUrl) {
 						artMaterials.set(art.id, placeholderMat);
 						loadedArtIds.add(art.id);
 						texturesLoadedCount += 1;
-						loadedTextures = texturesLoadedCount;
+						loadedTextures = countPriorityLoaded();
 						continue;
 					}
 
@@ -617,7 +650,6 @@
 					mountSlot(art, 'outer', s * STEP);
 				}
 
-				const innerOffset = Math.max(1, Math.floor(currentArtworks.length / 2));
 				for (let k = 0; k < INNER_SLOTS; k++) {
 					const art = currentArtworks[(k + innerOffset) % currentArtworks.length];
 					mountSlot(art, 'inner', ((k + 0.5) * Math.PI * 2) / INNER_SLOTS);

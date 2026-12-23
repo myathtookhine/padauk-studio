@@ -91,6 +91,12 @@
 		isSwitching = false;
 	}
 
+	function preloadThreeModule() {
+		if (browser) {
+			void import('three');
+		}
+	}
+
 	function switchViewMode(nextMode: GalleryViewMode) {
 		if (galleryView.mode === nextMode || isSwitching) return;
 
@@ -103,8 +109,12 @@
 		}
 
 		isSwitching = true;
-		switchShowSpinner = false;
+		switchShowSpinner = nextMode === 'hall';
 		switchOverlayVisible = true;
+
+		if (nextMode === 'hall') {
+			preloadThreeModule();
+		}
 
 		if (switchTimer) clearTimeout(switchTimer);
 		switchTimer = setTimeout(() => {
@@ -122,18 +132,12 @@
 				});
 			} else {
 				galleryView.setMode('hall');
-				// Only show a subtle loading indicator if WebGL + textures take > 280ms
-				spinnerTimer = setTimeout(() => {
-					if (switchOverlayVisible) {
-						switchShowSpinner = true;
-					}
-				}, 280);
-				// Failsafe reveal
+				// Failsafe reveal in case WebGL takes longer
 				fallbackRevealTimer = setTimeout(() => {
 					finishSwitchOverlay();
-				}, 6500);
+				}, 5000);
 			}
-		}, 220);
+		}, nextMode === 'hall' ? 140 : 210);
 	}
 
 	function handleHallReady() {
@@ -197,6 +201,7 @@
 						type="button"
 						class="view-toggle__btn"
 						aria-pressed="false"
+						onpointerenter={preloadThreeModule}
 						onclick={() => switchViewMode('hall')}
 					>
 						<Cube size={14} weight="bold" />
@@ -241,8 +246,11 @@
 	aria-hidden={!switchOverlayVisible}
 >
 	{#if switchShowSpinner && switchOverlayVisible}
-		<div class="hall-loading__bar">
-			<div class="hall-loading__indeterminate"></div>
+		<div class="mode-veil__loader">
+			<span class="mode-veil__label">{i18n.t.gallery.openingGallery}</span>
+			<div class="hall-loading__bar">
+				<div class="hall-loading__indeterminate"></div>
+			</div>
 		</div>
 	{/if}
 </div>
@@ -299,7 +307,25 @@
 	.mode-veil--visible {
 		opacity: 1;
 		pointer-events: auto;
-		transition: opacity 200ms ease-out;
+		transition: opacity 150ms ease-out;
+	}
+
+	.mode-veil__loader {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.7rem;
+	}
+
+	.mode-veil__label {
+		font-size: var(--text-xs);
+		font-weight: 500;
+		letter-spacing: 0.04em;
+		color: var(--text-secondary);
+	}
+
+	:global(:lang(my)) .mode-veil__label {
+		letter-spacing: 0;
 	}
 
 	.category-bar {
