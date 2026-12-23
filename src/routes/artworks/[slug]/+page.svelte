@@ -140,6 +140,20 @@
 		};
 	});
 
+	// Preload adjacent artworks' cover images so Previous/Next slides are instant and smooth
+	$effect(() => {
+		if (!browser || !galleryView.hasCache) return;
+		const slugs = [prevArtwork?.slug, nextArtwork?.slug].filter(Boolean) as string[];
+		for (const s of slugs) {
+			const match = galleryView.cachedArtworks.find((a) => a.slug === s);
+			const url = match?.images?.[0]?.url;
+			if (url) {
+				const img = new Image();
+				img.src = url;
+			}
+		}
+	});
+
 	async function loadArtwork(currentSlug: string | undefined) {
 		const reqId = ++loadRequestId;
 		if (!currentSlug) {
@@ -147,6 +161,33 @@
 			switchingArtwork = false;
 			return;
 		}
+
+		// Instant memory transition when artwork is already in gallery cache
+		const cachedList = galleryView.cachedArtworks;
+		const cachedIdx = cachedList.findIndex((item) => item.slug === currentSlug);
+		if (cachedIdx >= 0) {
+			const cachedArt = cachedList[cachedIdx];
+			artworkDirection = pendingArtworkDirection;
+			pendingArtworkDirection = 'none';
+			imageDirection = 'none';
+			activeIndex = 0;
+			resetZoom();
+
+			artwork = cachedArt;
+			if (galleryView.cachedCategories.length > 0) {
+				allCategories = galleryView.cachedCategories;
+			}
+			prevArtwork = cachedIdx > 0 ? cachedList[cachedIdx - 1] : null;
+			nextArtwork = cachedIdx < cachedList.length - 1 ? cachedList[cachedIdx + 1] : null;
+			loading = false;
+			switchingArtwork = false;
+
+			if (cachedArt.status === 'published') {
+				trackArtworkView(cachedArt.id);
+			}
+			return;
+		}
+
 		const supabase = getSupabase();
 		if (!supabase) {
 			loading = false;
@@ -172,14 +213,20 @@
 					.maybeSingle(),
 				supabase
 					.from('artworks')
-					.select('slug, title_en, title_my')
+					.select('*')
 					.eq('status', 'published')
 					.order('sort_order', { ascending: true })
 					.order('created_at', { ascending: false }),
-				supabase.from('categories').select('id, slug, name_en, name_my').order('sort_order', { ascending: true })
+				supabase.from('categories').select('*').order('sort_order', { ascending: true })
 			]);
 
 			if (reqId !== loadRequestId) return;
+
+			const fullList = (listRes.data as Artwork[]) ?? [];
+			const fullCats = (catRes.data as Category[]) ?? [];
+			if (fullList.length > 0 && !galleryView.hasCache) {
+				galleryView.setCache(fullList, fullCats);
+			}
 
 			artworkDirection = pendingArtworkDirection;
 			pendingArtworkDirection = 'none';
@@ -190,18 +237,17 @@
 			resetZoom();
 
 			artwork = (artRes.data as ArtworkWithCategory) ?? null;
-			allCategories = (catRes.data as CategorySummary[]) ?? [];
+			allCategories = fullCats;
 
 			if (artwork && artwork.status === 'published') {
 				trackArtworkView(artwork.id);
 			}
 
-			if (!listRes.error && listRes.data) {
-				const list = listRes.data as NeighbourArtwork[];
-				const idx = list.findIndex((item) => item.slug === currentSlug);
+			if (fullList.length > 0) {
+				const idx = fullList.findIndex((item) => item.slug === currentSlug);
 				if (idx >= 0) {
-					prevArtwork = idx > 0 ? list[idx - 1] : null;
-					nextArtwork = idx < list.length - 1 ? list[idx + 1] : null;
+					prevArtwork = idx > 0 ? fullList[idx - 1] : null;
+					nextArtwork = idx < fullList.length - 1 ? fullList[idx + 1] : null;
 				}
 			}
 		} finally {

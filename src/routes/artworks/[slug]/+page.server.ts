@@ -25,7 +25,13 @@ interface ArtworkSeoRow {
 	images: ArtworkImage[];
 }
 
-export const load: PageServerLoad = async ({ params, fetch }) => {
+export const load: PageServerLoad = async ({ params, fetch, isDataRequest }) => {
+	// Open Graph SEO metadata is only needed for initial SSR / social crawlers.
+	// Skip the server round-trip on client-side navigation so transitions are instant.
+	if (isDataRequest) {
+		return { seo: null as RouteSeoMeta | null };
+	}
+
 	const url = env.PUBLIC_SUPABASE_URL;
 	const key = env.PUBLIC_SUPABASE_ANON_KEY;
 	const slug = params.slug;
