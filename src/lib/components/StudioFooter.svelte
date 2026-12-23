@@ -1,12 +1,13 @@
 <script lang="ts">
 	interface Props {
 		narrow?: boolean;
+		hasBottomNav?: boolean;
 	}
 
-	let { narrow = false }: Props = $props();
+	let { narrow = false, hasBottomNav = true }: Props = $props();
 </script>
 
-<footer class={['studio-footer', narrow && 'studio-footer--narrow', !narrow && 'studio-footer--public']}>
+<footer class={['studio-footer', narrow && 'studio-footer--narrow', hasBottomNav && 'studio-footer--bottom-nav']}>
 	<div class="studio-footer__inner">
 		<p>Studio of Artist MHK</p>
 	</div>
@@ -34,7 +35,7 @@
 		text-align: center;
 	}
 
-	.studio-footer--public .studio-footer__inner {
+	.studio-footer--bottom-nav .studio-footer__inner {
 		padding-bottom: calc(64px + env(safe-area-inset-bottom) + 1.5rem);
 	}
 
@@ -50,7 +51,7 @@
 		}
 
 		.studio-footer__inner,
-		.studio-footer--public .studio-footer__inner {
+		.studio-footer--bottom-nav .studio-footer__inner {
 			padding: 1.2rem 1.4rem 1.3rem;
 		}
 	}

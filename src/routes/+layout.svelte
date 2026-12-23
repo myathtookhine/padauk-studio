@@ -13,6 +13,7 @@
 	let { children } = $props();
 
 	const isAdmin = $derived(page.url.pathname.startsWith('/admin'));
+	const hasBottomNav = $derived(page.url.pathname !== '/admin/login');
 </script>
 
 <svelte:head>
@@ -27,7 +28,7 @@
 	<div class="app-shell__content">
 		{@render children()}
 	</div>
-	<StudioFooter narrow={isAdmin} />
+	<StudioFooter narrow={isAdmin} {hasBottomNav} />
 </div>
 
 {#if !isAdmin}

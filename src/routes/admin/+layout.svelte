@@ -123,6 +123,21 @@
 			{@render children()}
 		</main>
 	</div>
+
+	<nav class="admin-bottom-nav" aria-label="Admin sections">
+		{#each adminNavItems as item (item.id)}
+			<a
+				href={item.href}
+				class={['bottom-nav__item', isNavActive(item.href) && 'bottom-nav__item--active']}
+				aria-current={isNavActive(item.href) ? 'page' : undefined}
+			>
+				<span class="bottom-nav__icon" aria-hidden="true">
+					<item.icon size={21} weight={isNavActive(item.href) ? 'fill' : 'regular'} />
+				</span>
+				<span class="bottom-nav__label">{item.label}</span>
+			</a>
+		{/each}
+	</nav>
 {/if}
 
 <style>
@@ -150,7 +165,7 @@
 	.admin-header__inner {
 		max-width: 960px;
 		margin: 0 auto;
-		padding: 0.9rem 1rem 0;
+		padding: 0.7rem 1rem;
 		display: flex;
 		flex-direction: column;
 		gap: 0.5rem;
@@ -219,9 +234,9 @@
 	}
 
 	.admin-nav {
-		display: flex;
+		display: none;
 		align-items: center;
-		gap: 1.25rem;
+		gap: 1.5rem;
 		overflow-x: auto;
 		scrollbar-width: none;
 
@@ -232,7 +247,7 @@
 
 	@media (min-width: 768px) {
 		.admin-nav {
-			gap: 1.5rem;
+			display: flex;
 		}
 	}
 
@@ -281,5 +296,76 @@
 		display: flex;
 		flex-direction: column;
 		gap: 1.5rem;
+	}
+
+	.admin-bottom-nav {
+		position: fixed;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		z-index: 40;
+		display: flex;
+		align-items: stretch;
+		height: calc(64px + env(safe-area-inset-bottom));
+		padding-bottom: env(safe-area-inset-bottom);
+		background-color: var(--bg-surface);
+		border-top: 1px solid var(--border-subtle);
+	}
+
+	@media (min-width: 768px) {
+		.admin-bottom-nav {
+			display: none;
+		}
+	}
+
+	.bottom-nav__item {
+		position: relative;
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 0.2rem;
+		min-width: 0;
+		padding: 0 0.2rem;
+		color: var(--text-secondary);
+		transition: color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			color: var(--text-primary);
+		}
+	}
+
+	.bottom-nav__item--active {
+		color: var(--text-primary);
+	}
+
+	.bottom-nav__item--active::before {
+		content: '';
+		position: absolute;
+		top: 0;
+		left: 16%;
+		right: 16%;
+		height: 2px;
+		background-color: var(--color-primary);
+	}
+
+	.bottom-nav__icon {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 21px;
+		height: 21px;
+		flex-shrink: 0;
+	}
+
+	.bottom-nav__label {
+		font-size: 11px;
+		font-weight: 500;
+		line-height: 1.2;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		max-width: 100%;
 	}
 </style>
