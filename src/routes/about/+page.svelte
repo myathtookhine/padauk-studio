@@ -2,13 +2,15 @@
 	import ArrowUpRight from 'phosphor-svelte/lib/ArrowUpRight';
 	import EnvelopeSimple from 'phosphor-svelte/lib/EnvelopeSimple';
 	import SocialIcon from '$components/SocialIcon.svelte';
+	import Skeleton from '$components/ui/Skeleton.svelte';
 	import { getSocialIcon } from '$lib/config/social-icons';
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
-	import { getSupabase } from '$lib/supabase';
+	import { getSupabase, isSupabaseConfigured } from '$lib/supabase';
 	import type { StudioSettings } from '$types/studio';
 
 	let settings = $state<StudioSettings | null>(null);
+	let loading = $state(isSupabaseConfigured());
 
 	$effect(() => {
 		loadSettings();
@@ -16,9 +18,17 @@
 
 	async function loadSettings() {
 		const supabase = getSupabase();
-		if (!supabase) return;
-		const { data } = await supabase.from('studio_settings').select('*').eq('id', 'default').maybeSingle();
-		settings = (data as StudioSettings) ?? null;
+		if (!supabase) {
+			loading = false;
+			return;
+		}
+		loading = true;
+		try {
+			const { data } = await supabase.from('studio_settings').select('*').eq('id', 'default').maybeSingle();
+			settings = (data as StudioSettings) ?? null;
+		} finally {
+			loading = false;
+		}
 	}
 
 	const tagline = $derived(
@@ -47,37 +57,44 @@
 		<p class="about__lead">{tagline}</p>
 	</header>
 
-	<section class="about__card">
-		<p>{aboutText}</p>
-	</section>
-
-	{#if settings?.email || (settings?.socials && settings.socials.length > 0)}
-		<section class="about__links">
-			{#if settings.email}
-				<a href="mailto:{settings.email}" class="link-row">
-					<span class="link-row__left">
-						<EnvelopeSimple size={18} />
-						<span>{settings.email}</span>
-					</span>
-					<ArrowUpRight size={16} />
-				</a>
-			{/if}
-
-			{#each settings.socials ?? [] as social (social.id ?? social.url)}
-				<a href={social.url} target="_blank" rel="noopener noreferrer" class="link-row">
-					<span class="link-row__left">
-						<span class="link-row__icon">
-							<SocialIcon icon={social.icon || social.platform} size={19} />
-						</span>
-						<strong class="platform">{social.label || getSocialIcon(social.icon || social.platform).name}</strong>
-						{#if social.handle}
-							<span class="handle">{social.handle}</span>
-						{/if}
-					</span>
-					<ArrowUpRight size={16} />
-				</a>
-			{/each}
+	{#if loading}
+		<div class="about__skeleton">
+			<Skeleton height="128px" radius="var(--radius-lg)" />
+			<Skeleton height="112px" radius="var(--radius-md)" />
+		</div>
+	{:else}
+		<section class="about__card">
+			<p>{aboutText}</p>
 		</section>
+
+		{#if settings?.email || (settings?.socials && settings.socials.length > 0)}
+			<section class="about__links">
+				{#if settings.email}
+					<a href="mailto:{settings.email}" class="link-row">
+						<span class="link-row__left">
+							<EnvelopeSimple size={18} />
+							<span>{settings.email}</span>
+						</span>
+						<ArrowUpRight size={16} />
+					</a>
+				{/if}
+
+				{#each settings.socials ?? [] as social (social.id ?? social.url)}
+					<a href={social.url} target="_blank" rel="noopener noreferrer" class="link-row">
+						<span class="link-row__left">
+							<span class="link-row__icon">
+								<SocialIcon icon={social.icon || social.platform} size={19} />
+							</span>
+							<strong class="platform">{social.label || getSocialIcon(social.icon || social.platform).name}</strong>
+							{#if social.handle}
+								<span class="handle">{social.handle}</span>
+							{/if}
+						</span>
+						<ArrowUpRight size={16} />
+					</a>
+				{/each}
+			</section>
+		{/if}
 	{/if}
 </article>
 
@@ -119,6 +136,13 @@
 		line-height: 1.6;
 		color: var(--text-muted);
 		max-width: 52ch;
+	}
+
+	.about__skeleton {
+		width: 100%;
+		display: flex;
+		flex-direction: column;
+		gap: 1.75rem;
 	}
 
 	.about__card {

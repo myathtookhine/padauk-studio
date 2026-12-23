@@ -4,13 +4,15 @@
 	import ArrowUpRight from 'phosphor-svelte/lib/ArrowUpRight';
 	import EmptyState from '$components/ui/EmptyState.svelte';
 	import Button from '$components/ui/Button.svelte';
+	import Skeleton from '$components/ui/Skeleton.svelte';
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
-	import { getSupabase } from '$lib/supabase';
+	import { getSupabase, isSupabaseConfigured } from '$lib/supabase';
 	import { isVideoUrl } from '$lib/utils/image';
 	import type { LabItem } from '$types/studio';
 
 	let labItems = $state<LabItem[]>([]);
+	let loading = $state(isSupabaseConfigured());
 	let prefersReducedMotion = $state(false);
 
 	$effect(() => {
@@ -30,13 +32,21 @@
 
 	async function loadLab() {
 		const supabase = getSupabase();
-		if (!supabase) return;
-		const { data } = await supabase
-			.from('lab_items')
-			.select('*')
-			.order('sort_order', { ascending: true })
-			.order('created_at', { ascending: false });
-		labItems = (data as LabItem[]) ?? [];
+		if (!supabase) {
+			loading = false;
+			return;
+		}
+		loading = true;
+		try {
+			const { data } = await supabase
+				.from('lab_items')
+				.select('*')
+				.order('sort_order', { ascending: true })
+				.order('created_at', { ascending: false });
+			labItems = (data as LabItem[]) ?? [];
+		} finally {
+			loading = false;
+		}
 	}
 </script>
 
@@ -50,7 +60,20 @@
 		<p class="page__subtitle">{i18n.t.lab.subtitle}</p>
 	</header>
 
-	{#if labItems.length > 0}
+	{#if loading}
+		<div class="lab-grid">
+			{#each Array(3) as _, idx (idx)}
+				<div class="lab-skeleton-card">
+					<Skeleton height="220px" radius="var(--radius-lg) var(--radius-lg) 0 0" />
+					<div class="lab-skeleton-card__body">
+						<Skeleton height="1.25rem" width="60%" />
+						<Skeleton height="0.85rem" width="90%" />
+						<Skeleton height="0.85rem" width="70%" />
+					</div>
+				</div>
+			{/each}
+		</div>
+	{:else if labItems.length > 0}
 		<div class="lab-grid">
 			{#each labItems as item (item.id)}
 				<a href={item.live_url} target="_blank" rel="noopener noreferrer" class="lab-card">
@@ -164,6 +187,22 @@
 		.lab-grid {
 			grid-template-columns: repeat(3, minmax(0, 1fr));
 		}
+	}
+
+	.lab-skeleton-card {
+		display: flex;
+		flex-direction: column;
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-subtle);
+		border-radius: var(--radius-lg);
+		overflow: hidden;
+	}
+
+	.lab-skeleton-card__body {
+		padding: 1.15rem 1.25rem 1.35rem;
+		display: flex;
+		flex-direction: column;
+		gap: 0.65rem;
 	}
 
 	.lab-card {

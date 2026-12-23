@@ -6,14 +6,14 @@
 	import Button from '$components/ui/Button.svelte';
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
-	import { getSupabase } from '$lib/supabase';
+	import { getSupabase, isSupabaseConfigured } from '$lib/supabase';
 	import { getArtworkCategoryIds } from '$lib/utils/artwork';
 	import type { Artwork, Category } from '$types/studio';
 
 	let activeCategory = $state('all');
 	let artworks = $state<Artwork[]>([]);
 	let categories = $state<Category[]>([]);
-	let loading = $state(false);
+	let loading = $state(isSupabaseConfigured());
 
 	$effect(() => {
 		loadGallery();
@@ -21,23 +21,29 @@
 
 	async function loadGallery() {
 		const supabase = getSupabase();
-		if (!supabase) return;
+		if (!supabase) {
+			loading = false;
+			return;
+		}
 
 		loading = true;
-		const [artRes, catRes] = await Promise.all([
-			supabase
-				.from('artworks')
-				.select('*')
-				.eq('status', 'published')
-				.order('sort_order', { ascending: true })
-				.order('created_at', { ascending: false }),
-			supabase.from('categories').select('*').order('sort_order', { ascending: true })
-		]);
+		try {
+			const [artRes, catRes] = await Promise.all([
+				supabase
+					.from('artworks')
+					.select('*')
+					.eq('status', 'published')
+					.order('sort_order', { ascending: true })
+					.order('created_at', { ascending: false }),
+				supabase.from('categories').select('*').order('sort_order', { ascending: true })
+			]);
 
-		artworks = (artRes.data as Artwork[]) ?? [];
-		categories = (catRes.data as Category[]) ?? [];
-		activeCategory = artworks.some((a) => a.featured) ? 'featured' : 'all';
-		loading = false;
+			artworks = (artRes.data as Artwork[]) ?? [];
+			categories = (catRes.data as Category[]) ?? [];
+			activeCategory = artworks.some((a) => a.featured) ? 'featured' : 'all';
+		} finally {
+			loading = false;
+		}
 	}
 
 	const hasFeatured = $derived(artworks.some((a) => a.featured));
