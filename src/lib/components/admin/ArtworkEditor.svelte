@@ -357,9 +357,7 @@
 
 <style>
 	.editor-page {
-		max-width: 720px;
 		width: 100%;
-		margin: 0 auto;
 		display: flex;
 		flex-direction: column;
 		gap: 1.5rem;
@@ -500,8 +498,14 @@
 
 	.grid-2 {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+		grid-template-columns: 1fr;
 		gap: 0.9rem;
+	}
+
+	@media (min-width: 640px) {
+		.grid-2 {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
 	}
 
 	.form-actions {

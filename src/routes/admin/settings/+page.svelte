@@ -309,7 +309,23 @@
 		</Alert>
 	{:else}
 		<form class="settings-form" novalidate onsubmit={handleSave}>
-			<Input label="Studio Name" bind:value={studioName} placeholder={studioConfig.name} />
+			<div class="grid-2">
+				<Input label="Studio Name" bind:value={studioName} placeholder={studioConfig.name} />
+
+				<Input
+					label="Contact Email"
+					type="email"
+					bind:value={email}
+					placeholder="hello@studio.com"
+					state={emailState}
+					message={emailError}
+					onblur={() => (emailTouched = true)}
+				>
+					{#snippet leading()}
+						<EnvelopeSimple size={18} />
+					{/snippet}
+				</Input>
+			</div>
 
 			<Tabs items={langTabs} bind:active={langTab} variant="underline" />
 
@@ -324,20 +340,6 @@
 					<Textarea label="အကြောင်းအရာ (မြန်မာ)" bind:value={aboutMy} rows={4} maxlength={1000} showCount />
 				</div>
 			{/if}
-
-			<Input
-				label="Contact Email"
-				type="email"
-				bind:value={email}
-				placeholder="hello@studio.com"
-				state={emailState}
-				message={emailError}
-				onblur={() => (emailTouched = true)}
-			>
-				{#snippet leading()}
-					<EnvelopeSimple size={18} />
-				{/snippet}
-			</Input>
 
 			<section class="socials-section">
 				<div class="socials-head">
@@ -423,7 +425,9 @@
 				/>
 			</div>
 
-			<Button type="submit" variant="primary" fullWidth loading={saving}>Save Settings</Button>
+			<div class="form-actions">
+				<Button type="submit" variant="primary" loading={saving}>Save Settings</Button>
+			</div>
 		</form>
 	{/if}
 </div>
@@ -507,8 +511,6 @@
 <style>
 	.settings-page {
 		width: 100%;
-		max-width: 640px;
-		margin: 0 auto;
 		display: flex;
 		flex-direction: column;
 		gap: 1.5rem;
@@ -533,9 +535,32 @@
 
 	.settings-form {
 		width: 100%;
+		padding: 1.4rem;
+		border-radius: var(--radius-lg);
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-default);
 		display: flex;
 		flex-direction: column;
-		gap: 1.15rem;
+		gap: 1.25rem;
+	}
+
+	.grid-2 {
+		display: grid;
+		grid-template-columns: 1fr;
+		gap: 0.9rem;
+	}
+
+	@media (min-width: 640px) {
+		.grid-2 {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+	}
+
+	.form-actions {
+		display: flex;
+		align-items: center;
+		padding-top: 0.5rem;
+		border-top: 1px solid var(--border-subtle);
 	}
 
 	.lang-fields {
@@ -585,7 +610,7 @@
 		gap: 0.75rem;
 		padding: 0.75rem 0.95rem;
 		border-radius: var(--radius-md);
-		background-color: var(--bg-surface);
+		background-color: var(--bg-base);
 		border: 1px solid var(--border-subtle);
 	}
 
@@ -644,7 +669,7 @@
 		gap: 0.75rem;
 		padding: 1.5rem;
 		border-radius: var(--radius-md);
-		background-color: var(--bg-surface);
+		background-color: var(--bg-base);
 		border: 1px dashed var(--border-default);
 		color: var(--text-muted);
 		font-size: var(--text-sm);
@@ -653,7 +678,7 @@
 	.settings-toggle-card {
 		padding: 0.75rem 1rem;
 		border-radius: var(--radius-md);
-		background-color: var(--bg-surface);
+		background-color: var(--bg-base);
 		border: 1px solid var(--border-subtle);
 	}
 
