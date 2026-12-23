@@ -96,7 +96,7 @@
 		.about {
 			width: 50%;
 			min-width: 520px;
-			padding: 2.25rem 0 3.5rem;
+			padding: 2rem 0 3.5rem;
 		}
 	}
 
@@ -105,7 +105,7 @@
 		flex-direction: column;
 		align-items: center;
 		text-align: center;
-		gap: 0.75rem;
+		gap: 0.65rem;
 		max-width: 680px;
 	}
 
@@ -115,8 +115,10 @@
 	}
 
 	.about__lead {
+		font-size: var(--text-base);
+		line-height: 1.6;
 		color: var(--text-muted);
-		font-size: var(--text-lg);
+		max-width: 52ch;
 	}
 
 	.about__card {

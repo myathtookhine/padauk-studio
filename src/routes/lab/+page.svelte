@@ -136,6 +136,8 @@
 	}
 
 	.page__subtitle {
+		font-size: var(--text-base);
+		line-height: 1.6;
 		color: var(--text-muted);
 		max-width: 52ch;
 	}
