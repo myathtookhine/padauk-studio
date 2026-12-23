@@ -566,10 +566,6 @@
 									<Badge tone="warning">No MM</Badge>
 								{/if}
 							</div>
-							{#if cat.name_my}
-								<span>{cat.name_my}</span>
-							{/if}
-							<small>/{cat.slug}</small>
 						</div>
 					</div>
 
@@ -646,9 +642,6 @@
 						</span>
 						<strong>{draggedItem.name_en}</strong>
 					</div>
-					{#if draggedItem.name_my}
-						<span>{draggedItem.name_my}</span>
-					{/if}
 				</div>
 			</div>
 		</div>
@@ -894,16 +887,6 @@
 		align-items: center;
 		gap: 0.5rem;
 		flex-wrap: wrap;
-	}
-
-	.item-row__meta span {
-		font-size: var(--text-sm);
-		color: var(--text-secondary);
-	}
-
-	.item-row__meta small {
-		font-size: var(--text-xs);
-		color: var(--text-muted);
 	}
 
 	.item-row__actions {
