@@ -1187,6 +1187,16 @@
 
 	<!-- Glassmorphism HUD Overlay -->
 	<div class={['hall-hud', sceneReady && 'hall-hud--ready']}>
+		<!-- Top Hint on Mobile, Bottom-Right on Desktop -->
+		<div class="hall-hud-hint" aria-live="polite">
+			{#if focusedArtwork}
+				<span>{i18n.t.gallery.hallHintFocus1}</span>
+				<span>{i18n.t.gallery.hallHintFocus2}</span>
+			{:else}
+				<span>{i18n.t.gallery.hallHintWalk1}</span>
+				<span>{i18n.t.gallery.hallHintWalk2}</span>
+			{/if}
+		</div>
 		<!-- Left / Right Corridor Navigation Arrows -->
 		<div class="hall-arrows" role="group" aria-label="Walk gallery hall">
 			<button
@@ -1244,18 +1254,8 @@
 			</div>
 		</div>
 
-		<!-- Bottom Right Hint + View Toggle -->
+		<!-- Bottom Right View Toggle -->
 		<div class="hall-controls-right">
-			<div class="hall-hint" aria-live="polite">
-				{#if focusedArtwork}
-					<span>{i18n.t.gallery.hallHintFocus1}</span>
-					<span>{i18n.t.gallery.hallHintFocus2}</span>
-				{:else}
-					<span>{i18n.t.gallery.hallHintWalk1}</span>
-					<span>{i18n.t.gallery.hallHintWalk2}</span>
-				{/if}
-			</div>
-
 			<div class="view-toggle" role="group" aria-label="Gallery view mode">
 				<button
 					type="button"
@@ -1622,25 +1622,38 @@
 		}
 	}
 
-	.hall-hint {
-		display: none;
+	.hall-hud-hint {
+		position: absolute;
+		top: calc(var(--nav-height) + 0.7rem);
+		left: 1rem;
+		right: 1rem;
+		z-index: 21;
+		display: flex;
 		flex-direction: column;
-		align-items: flex-end;
-		text-align: right;
+		align-items: center;
+		text-align: center;
 		font-size: 11px;
-		line-height: 1.55;
-		letter-spacing: 0.04em;
-		color: rgba(245, 245, 245, 0.68);
-		text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+		line-height: 1.5;
+		letter-spacing: 0.03em;
+		color: rgba(245, 245, 245, 0.76);
+		text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+		pointer-events: none;
 	}
 
 	@media (min-width: 768px) {
-		.hall-hint {
-			display: flex;
+		.hall-hud-hint {
+			top: auto;
+			left: auto;
+			right: 1.75rem;
+			bottom: 5.1rem;
+			align-items: flex-end;
+			text-align: right;
+			letter-spacing: 0.04em;
+			color: rgba(245, 245, 245, 0.68);
 		}
 	}
 
-	:global(:lang(my)) .hall-hint {
+	:global(:lang(my)) .hall-hud-hint {
 		letter-spacing: 0;
 	}
 

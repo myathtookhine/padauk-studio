@@ -44,7 +44,7 @@ const dictionary = {
 			viewHall: 'Gallery',
 			viewGrid: 'Grid',
 			hallKicker: 'GALLERY',
-			hallHintWalk1: 'Scroll or drag to walk round',
+			hallHintWalk1: 'Scroll or drag to walk around',
 			hallHintWalk2: 'Click a painting to look closer',
 			hallHintFocus1: 'Click again to open artwork',
 			hallHintFocus2: 'Esc or tap away to step back',
