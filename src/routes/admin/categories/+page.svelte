@@ -7,15 +7,18 @@
 	import Input from '$components/ui/Input.svelte';
 	import Modal from '$components/ui/Modal.svelte';
 	import Badge from '$components/ui/Badge.svelte';
+	import Alert from '$components/ui/Alert.svelte';
 	import Skeleton from '$components/ui/Skeleton.svelte';
 	import EmptyState from '$components/ui/EmptyState.svelte';
 	import { getSupabase } from '$lib/supabase';
 	import { createUniqueSlug } from '$lib/utils/slug';
+	import { getArtworkCategoryIds } from '$lib/utils/artwork';
 	import { toast } from '$lib/stores/toast.svelte';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
-	import type { Category } from '$types/studio';
+	import type { Artwork, Category } from '$types/studio';
 
 	let items = $state<Category[]>([]);
+	let usageMap = $state<Record<string, number>>({});
 	let loading = $state(true);
 	let modalOpen = $state(false);
 	let editingCategory = $state<Category | null>(null);
@@ -33,6 +36,9 @@
 	const nameState = $derived(
 		nameError ? 'danger' : touchedName && nameEn.trim() ? 'success' : 'default'
 	);
+	const editingUsageCount = $derived(
+		editingCategory ? (usageMap[editingCategory.id] ?? 0) : 0
+	);
 
 	$effect(() => {
 		loadCategories();
@@ -45,16 +51,24 @@
 			return;
 		}
 		loading = true;
-		const { data, error } = await supabase
-			.from('categories')
-			.select('*')
-			.order('sort_order', { ascending: true });
+		const [catRes, artRes] = await Promise.all([
+			supabase.from('categories').select('*').order('sort_order', { ascending: true }),
+			supabase.from('artworks').select('id, category_id, category_ids')
+		]);
 		loading = false;
-		if (error) {
-			toast.error(error.message);
+		if (catRes.error) {
+			toast.error(catRes.error.message);
 			return;
 		}
-		items = (data as Category[]) ?? [];
+		items = (catRes.data as Category[]) ?? [];
+
+		const counts: Record<string, number> = {};
+		for (const art of (artRes.data as Pick<Artwork, 'id' | 'category_id' | 'category_ids'>[]) ?? []) {
+			for (const catId of getArtworkCategoryIds(art)) {
+				counts[catId] = (counts[catId] ?? 0) + 1;
+			}
+		}
+		usageMap = counts;
 	}
 
 	function openCreateModal() {
@@ -134,19 +148,42 @@
 	}
 
 	async function removeCategory(cat: Category) {
+		const supabase = getSupabase();
+		if (!supabase) return;
+
+		// Live-verify no artwork (published or draft) is still linked to this category
+		const { data: allArtworks, error: checkError } = await supabase
+			.from('artworks')
+			.select('id, category_id, category_ids');
+		if (checkError) {
+			toast.error(checkError.message);
+			return;
+		}
+		const linkedCount = (
+			(allArtworks as Pick<Artwork, 'id' | 'category_id' | 'category_ids'>[]) ?? []
+		).filter((art) => getArtworkCategoryIds(art).includes(cat.id)).length;
+
+		if (linkedCount > 0) {
+			usageMap = { ...usageMap, [cat.id]: linkedCount };
+			toast.warning(
+				`Cannot delete "${cat.name_en}" — it is linked to ${linkedCount} artwork${linkedCount === 1 ? '' : 's'}. Remove it from those artworks first.`
+			);
+			return;
+		}
+
 		const confirmed = await confirmDialog.ask({
 			title: 'Delete category?',
-			message: `Delete "${cat.name_en}"? Artworks assigned to it will remain published as uncategorized.`,
+			message: `Delete "${cat.name_en}"? This category has no linked artworks.`,
 			confirmText: 'Delete category',
 			tone: 'danger'
 		});
 		if (!confirmed) return;
 
-		const supabase = getSupabase();
-		if (!supabase) return;
 		const { data, error } = await supabase.from('categories').delete().eq('id', cat.id).select('id');
 		if (error || !data?.length) {
-			toast.error(error?.message ?? 'Category was not deleted. Check that this account is the studio owner.');
+			toast.error(
+				error?.message ?? 'Category was not deleted. Check that this account is the studio owner.'
+			);
 			return;
 		}
 		toast.success('Category deleted');
@@ -158,7 +195,7 @@
 <section class="section-head">
 	<div>
 		<h1>Categories</h1>
-		<p>Organize artworks into filter tabs on the Home gallery.</p>
+		<p>Organize artworks into filter tabs on the Home gallery. Categories linked to artworks cannot be deleted.</p>
 	</div>
 	<Button variant="primary" size="sm" onclick={openCreateModal}>
 		<Plus size={16} weight="bold" />
@@ -179,6 +216,9 @@
 				<div class="item-row__meta">
 					<div class="item-row__title">
 						<strong>{cat.name_en}</strong>
+						<Badge tone={(usageMap[cat.id] ?? 0) > 0 ? 'primary' : 'neutral'}>
+							{usageMap[cat.id] ?? 0} {(usageMap[cat.id] ?? 0) === 1 ? 'artwork' : 'artworks'}
+						</Badge>
 						{#if !cat.name_my?.trim()}
 							<Badge tone="warning">No MM</Badge>
 						{/if}
@@ -192,7 +232,15 @@
 					<Button variant="icon" size="sm" ariaLabel="Edit category" onclick={() => openEditModal(cat)}>
 						<PencilSimple size={15} />
 					</Button>
-					<Button variant="icon" size="sm" ariaLabel="Delete category" onclick={() => removeCategory(cat)}>
+					<Button
+						variant="icon"
+						size="sm"
+						disabled={(usageMap[cat.id] ?? 0) > 0}
+						ariaLabel={(usageMap[cat.id] ?? 0) > 0
+							? `Cannot delete ${cat.name_en} while linked to artworks`
+							: 'Delete category'}
+						onclick={() => removeCategory(cat)}
+					>
 						<Trash size={15} />
 					</Button>
 				</div>
@@ -242,6 +290,13 @@
 			placeholder="0"
 			hint="Lower appears first"
 		/>
+
+		{#if editingCategory && editingUsageCount > 0}
+			<Alert tone="info">
+				Linked to <strong>{editingUsageCount}</strong> {editingUsageCount === 1 ? 'artwork' : 'artworks'}.
+				Remove this category from those artworks before deleting it.
+			</Alert>
+		{/if}
 	</form>
 
 	{#snippet footer()}
@@ -250,10 +305,14 @@
 				<Button
 					variant="danger"
 					size="sm"
+					iconOnly
+					disabled={editingUsageCount > 0}
+					ariaLabel={editingUsageCount > 0
+						? 'Cannot delete while linked to artworks'
+						: 'Delete category'}
 					onclick={() => editingCategory && removeCategory(editingCategory)}
 				>
 					<Trash size={15} />
-					<span>Delete</span>
 				</Button>
 			{/if}
 		</div>
