@@ -10,6 +10,7 @@
 	import { getSupabase, isSupabaseConfigured } from '$lib/supabase';
 	import { network } from '$lib/stores/network.svelte';
 	import { isVideoUrl } from '$lib/utils/image';
+	import { trackLabClick } from '$lib/utils/analytics';
 	import type { LabItem } from '$types/studio';
 
 	let labItems = $state<LabItem[]>([]);
@@ -78,7 +79,13 @@
 	{:else if labItems.length > 0}
 		<div class="lab-grid">
 			{#each labItems as item (item.id)}
-				<a href={item.live_url} target="_blank" rel="noopener noreferrer" class="lab-card">
+				<a
+					href={item.live_url}
+					target="_blank"
+					rel="noopener noreferrer"
+					class="lab-card"
+					onclick={() => trackLabClick(item.id)}
+				>
 					{#if item.cover_url}
 						<div class="lab-card__cover">
 							{#if isVideoUrl(item.cover_url)}

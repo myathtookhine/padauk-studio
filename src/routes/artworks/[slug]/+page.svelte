@@ -16,6 +16,7 @@
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
 	import { isUntitledArtwork, getArtworkCategoryIds } from '$lib/utils/artwork';
+	import { trackArtworkView, trackArtworkLightbox } from '$lib/utils/analytics';
 	import type { Artwork, Category } from '$types/studio';
 
 	type CategorySummary = Pick<Category, 'id' | 'slug' | 'name_en' | 'name_my'>;
@@ -90,6 +91,10 @@
 		artwork = (artRes.data as ArtworkWithCategory) ?? null;
 		allCategories = (catRes.data as CategorySummary[]) ?? [];
 
+		if (artwork && artwork.status === 'published') {
+			trackArtworkView(artwork.id);
+		}
+
 		if (!listRes.error && listRes.data) {
 			const list = listRes.data as NeighbourArtwork[];
 			const idx = list.findIndex((item) => item.slug === currentSlug);
@@ -155,6 +160,9 @@
 	function openLightbox() {
 		resetZoom();
 		dialogEl?.showModal();
+		if (artwork && artwork.status === 'published') {
+			trackArtworkLightbox(artwork.id);
+		}
 	}
 
 	function closeLightbox() {

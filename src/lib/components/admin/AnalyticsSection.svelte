@@ -1,0 +1,1272 @@
+<script lang="ts">
+	import Users from 'phosphor-svelte/lib/Users';
+	import Eye from 'phosphor-svelte/lib/Eye';
+	import Images from 'phosphor-svelte/lib/Images';
+	import CursorClick from 'phosphor-svelte/lib/CursorClick';
+	import MagnifyingGlassPlus from 'phosphor-svelte/lib/MagnifyingGlassPlus';
+	import Globe from 'phosphor-svelte/lib/Globe';
+	import DeviceMobile from 'phosphor-svelte/lib/DeviceMobile';
+	import Desktop from 'phosphor-svelte/lib/Desktop';
+	import LinkSimple from 'phosphor-svelte/lib/LinkSimple';
+	import Flask from 'phosphor-svelte/lib/Flask';
+	import ArrowsClockwise from 'phosphor-svelte/lib/ArrowsClockwise';
+	import Alert from '$components/ui/Alert.svelte';
+	import Badge from '$components/ui/Badge.svelte';
+	import Button from '$components/ui/Button.svelte';
+	import Skeleton from '$components/ui/Skeleton.svelte';
+	import VisitorsChart, { type DailyTrafficPoint } from '$components/admin/VisitorsChart.svelte';
+	import { getSupabase, isSupabaseConfigured } from '$lib/supabase';
+	import { isUntitledArtwork } from '$lib/utils/artwork';
+	import { isVideoUrl } from '$lib/utils/image';
+	import type { ArtworkImage } from '$types/studio';
+
+	export type AnalyticsRange = '7d' | '30d' | '90d' | 'all';
+
+	export interface AnalyticsArtworkMeta {
+		id: string;
+		title_en: string;
+		title_my: string;
+		images: ArtworkImage[];
+		status: 'published' | 'draft';
+	}
+
+	export interface AnalyticsCategoryMeta {
+		id: string;
+		name_en: string;
+		name_my: string;
+	}
+
+	export interface AnalyticsLabMeta {
+		id: string;
+		title_en: string;
+		title_my: string;
+		cover_url: string;
+	}
+
+	interface Props {
+		artworks: AnalyticsArtworkMeta[];
+		categories: AnalyticsCategoryMeta[];
+		labItems: AnalyticsLabMeta[];
+	}
+
+	interface DailyRow extends DailyTrafficPoint {
+		lang_en: number;
+		lang_my: number;
+		device_mobile: number;
+		device_desktop: number;
+	}
+
+	interface ReferrerRow {
+		referrer: string;
+		visits: number;
+	}
+
+	interface ArtworkStatRow {
+		artwork_id: string;
+		views: number;
+		lightbox_opens: number;
+	}
+
+	interface CategoryStatRow {
+		category_id: string;
+		clicks: number;
+		artwork_views: number;
+	}
+
+	interface LabStatRow {
+		lab_item_id: string;
+		clicks: number;
+	}
+
+	let { artworks, categories, labItems }: Props = $props();
+
+	const RANGES: Array<{ id: AnalyticsRange; label: string; days: number | null }> = [
+		{ id: '7d', label: '7D', days: 7 },
+		{ id: '30d', label: '30D', days: 30 },
+		{ id: '90d', label: '90D', days: 90 },
+		{ id: 'all', label: 'All', days: null }
+	];
+
+	let range = $state<AnalyticsRange>('30d');
+	let loading = $state(isSupabaseConfigured());
+	let migrationMissing = $state(false);
+	let loadError = $state<string | null>(null);
+	let showAllArtworks = $state(false);
+
+	let dailyRows = $state<DailyRow[]>([]);
+	let referrerRows = $state<ReferrerRow[]>([]);
+	let artworkStatRows = $state<ArtworkStatRow[]>([]);
+	let categoryStatRows = $state<CategoryStatRow[]>([]);
+	let labStatRows = $state<LabStatRow[]>([]);
+
+	function utcDateIso(offsetDays = 0): string {
+		const now = new Date();
+		const utc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offsetDays);
+		return new Date(utc).toISOString().slice(0, 10);
+	}
+
+	function isMissingTableError(err: { code?: string; message?: string } | null): boolean {
+		if (!err) return false;
+		const msg = (err.message ?? '').toLowerCase();
+		return (
+			err.code === '42P01' ||
+			err.code === 'PGRST205' ||
+			msg.includes('analytics_daily') ||
+			msg.includes('could not find the table')
+		);
+	}
+
+	$effect(() => {
+		const activeRange = range;
+		loadAnalytics(activeRange);
+	});
+
+	async function loadAnalytics(selectedRange: AnalyticsRange) {
+		const supabase = getSupabase();
+		if (!supabase) {
+			loading = false;
+			return;
+		}
+
+		loading = true;
+		loadError = null;
+		migrationMissing = false;
+
+		const rangeObj = RANGES.find((r) => r.id === selectedRange);
+		const cutoff = rangeObj?.days ? utcDateIso(-(rangeObj.days - 1)) : null;
+
+		try {
+			let dailyQuery = supabase
+				.from('analytics_daily')
+				.select('*')
+				.order('day', { ascending: true });
+			let refQuery = supabase.from('analytics_referrers_daily').select('referrer, visits');
+			let artQuery = supabase.from('analytics_artworks_daily').select('artwork_id, views, lightbox_opens');
+			let catQuery = supabase.from('analytics_categories_daily').select('category_id, clicks, artwork_views');
+			let labQuery = supabase.from('analytics_lab_daily').select('lab_item_id, clicks');
+
+			if (cutoff) {
+				dailyQuery = dailyQuery.gte('day', cutoff);
+				refQuery = refQuery.gte('day', cutoff);
+				artQuery = artQuery.gte('day', cutoff);
+				catQuery = catQuery.gte('day', cutoff);
+				labQuery = labQuery.gte('day', cutoff);
+			}
+
+			const [dailyRes, refRes, artRes, catRes, labRes] = await Promise.all([
+				dailyQuery,
+				refQuery,
+				artQuery,
+				catQuery,
+				labQuery
+			]);
+
+			const firstError = dailyRes.error || refRes.error || artRes.error || catRes.error || labRes.error;
+			if (firstError) {
+				if (isMissingTableError(firstError)) {
+					migrationMissing = true;
+				} else {
+					loadError = firstError.message;
+				}
+				return;
+			}
+
+			dailyRows = (dailyRes.data as DailyRow[]) ?? [];
+			referrerRows = (refRes.data as ReferrerRow[]) ?? [];
+			artworkStatRows = (artRes.data as ArtworkStatRow[]) ?? [];
+			categoryStatRows = (catRes.data as CategoryStatRow[]) ?? [];
+			labStatRows = (labRes.data as LabStatRow[]) ?? [];
+		} catch (err) {
+			loadError = err instanceof Error ? err.message : 'Failed to load analytics.';
+		} finally {
+			loading = false;
+		}
+	}
+
+	const chartPoints = $derived.by((): DailyTrafficPoint[] => {
+		const byDay = new Map<string, DailyRow>();
+		for (const row of dailyRows) {
+			byDay.set(row.day, row);
+		}
+
+		const rangeObj = RANGES.find((r) => r.id === range);
+		const emptyDay = (day: string): DailyTrafficPoint => ({
+			day,
+			page_views: 0,
+			sessions: 0,
+			gallery_views: 0,
+			artwork_views: 0,
+			lab_views: 0,
+			about_views: 0
+		});
+
+		if (rangeObj?.days) {
+			const filled: DailyTrafficPoint[] = [];
+			for (let offset = -(rangeObj.days - 1); offset <= 0; offset++) {
+				const day = utcDateIso(offset);
+				const found = byDay.get(day);
+				filled.push(found ?? emptyDay(day));
+			}
+			return filled;
+		}
+
+		// "All": fill from earliest recorded day through today (capped to 365 days for smooth rendering)
+		if (dailyRows.length === 0) {
+			const fallback: DailyTrafficPoint[] = [];
+			for (let offset = -13; offset <= 0; offset++) {
+				fallback.push(emptyDay(utcDateIso(offset)));
+			}
+			return fallback;
+		}
+
+		const firstDay = new Date(`${dailyRows[0].day}T00:00:00Z`);
+		const today = new Date(`${utcDateIso(0)}T00:00:00Z`);
+		const totalDays = Math.min(
+			365,
+			Math.max(7, Math.round((today.getTime() - firstDay.getTime()) / 86_400_000) + 1)
+		);
+
+		const filled: DailyTrafficPoint[] = [];
+		for (let offset = -(totalDays - 1); offset <= 0; offset++) {
+			const day = utcDateIso(offset);
+			const found = byDay.get(day);
+			filled.push(found ?? emptyDay(day));
+		}
+		return filled;
+	});
+
+	const kpis = $derived.by(() => {
+		let visitors = 0;
+		let pageViews = 0;
+		let langEn = 0;
+		let langMy = 0;
+		let mobile = 0;
+		let desktop = 0;
+
+		for (const row of dailyRows) {
+			visitors += row.sessions;
+			pageViews += row.page_views;
+			langEn += row.lang_en;
+			langMy += row.lang_my;
+			mobile += row.device_mobile;
+			desktop += row.device_desktop;
+		}
+
+		let artworkViews = 0;
+		let lightboxOpens = 0;
+		for (const row of artworkStatRows) {
+			artworkViews += row.views;
+			lightboxOpens += row.lightbox_opens;
+		}
+
+		let labClicks = 0;
+		for (const row of labStatRows) {
+			labClicks += row.clicks;
+		}
+
+		const langTotal = langEn + langMy;
+		const deviceTotal = mobile + desktop;
+
+		return {
+			visitors,
+			pageViews,
+			artworkViews,
+			lightboxOpens,
+			labClicks,
+			langEn,
+			langMy,
+			langEnPct: langTotal > 0 ? Math.round((langEn / langTotal) * 100) : 0,
+			langMyPct: langTotal > 0 ? Math.round((langMy / langTotal) * 100) : 0,
+			langTotal,
+			mobile,
+			desktop,
+			mobilePct: deviceTotal > 0 ? Math.round((mobile / deviceTotal) * 100) : 0,
+			desktopPct: deviceTotal > 0 ? Math.round((desktop / deviceTotal) * 100) : 0,
+			deviceTotal
+		};
+	});
+
+	const topArtworks = $derived.by(() => {
+		const totals = new Map<string, { views: number; lightbox: number }>();
+		for (const row of artworkStatRows) {
+			const cur = totals.get(row.artwork_id) ?? { views: 0, lightbox: 0 };
+			cur.views += row.views;
+			cur.lightbox += row.lightbox_opens;
+			totals.set(row.artwork_id, cur);
+		}
+
+		const list = artworks
+			.map((art) => {
+				const stat = totals.get(art.id) ?? { views: 0, lightbox: 0 };
+				return {
+					id: art.id,
+					title: isUntitledArtwork(art) ? 'Untitled' : art.title_en,
+					untitled: isUntitledArtwork(art),
+					thumb: art.images?.[0]?.url ?? '',
+					views: stat.views,
+					lightbox: stat.lightbox
+				};
+			})
+			.sort((a, b) => b.views - a.views || b.lightbox - a.lightbox);
+
+		const maxViews = list.reduce((max, item) => Math.max(max, item.views), 0);
+		return {
+			items: list,
+			maxViews,
+			hasViews: maxViews > 0
+		};
+	});
+
+	const visibleArtworks = $derived(
+		showAllArtworks ? topArtworks.items : topArtworks.items.slice(0, 6)
+	);
+
+	const topReferrers = $derived.by(() => {
+		const totals = new Map<string, number>();
+		for (const row of referrerRows) {
+			const key = row.referrer || 'Direct';
+			totals.set(key, (totals.get(key) ?? 0) + row.visits);
+		}
+		const sorted = Array.from(totals.entries())
+			.map(([referrer, visits]) => ({ referrer, visits }))
+			.sort((a, b) => b.visits - a.visits)
+			.slice(0, 6);
+		const totalVisits = sorted.reduce((sum, r) => sum + r.visits, 0);
+		const maxVisits = sorted[0]?.visits ?? 0;
+		return {
+			items: sorted.map((r) => ({
+				...r,
+				pct: totalVisits > 0 ? Math.round((r.visits / totalVisits) * 100) : 0,
+				barPct: maxVisits > 0 ? Math.max(6, Math.round((r.visits / maxVisits) * 100)) : 0
+			})),
+			totalVisits
+		};
+	});
+
+	const categoryStats = $derived.by(() => {
+		const totals = new Map<string, { clicks: number; artworkViews: number }>();
+		for (const row of categoryStatRows) {
+			const cur = totals.get(row.category_id) ?? { clicks: 0, artworkViews: 0 };
+			cur.clicks += row.clicks;
+			cur.artworkViews += row.artwork_views;
+			totals.set(row.category_id, cur);
+		}
+
+		const list = categories
+			.map((cat) => {
+				const stat = totals.get(cat.id) ?? { clicks: 0, artworkViews: 0 };
+				const total = stat.clicks + stat.artworkViews;
+				return {
+					id: cat.id,
+					name: cat.name_en,
+					clicks: stat.clicks,
+					artworkViews: stat.artworkViews,
+					total
+				};
+			})
+			.sort((a, b) => b.total - a.total);
+
+		const maxTotal = list.reduce((max, item) => Math.max(max, item.total), 0);
+		return {
+			items: list,
+			maxTotal
+		};
+	});
+
+	const labStats = $derived.by(() => {
+		const totals = new Map<string, number>();
+		for (const row of labStatRows) {
+			totals.set(row.lab_item_id, (totals.get(row.lab_item_id) ?? 0) + row.clicks);
+		}
+
+		const list = labItems
+			.map((item) => ({
+				id: item.id,
+				title: item.title_en,
+				coverUrl: item.cover_url,
+				isVideo: item.cover_url ? isVideoUrl(item.cover_url) : false,
+				clicks: totals.get(item.id) ?? 0
+			}))
+			.sort((a, b) => b.clicks - a.clicks);
+
+		const maxClicks = list.reduce((max, item) => Math.max(max, item.clicks), 0);
+		return {
+			items: list,
+			maxClicks
+		};
+	});
+</script>
+
+<section class="analytics-section" aria-labelledby="analytics-heading">
+	<div class="analytics-head">
+		<div class="analytics-head__title">
+			<div class="analytics-head__row">
+				<h2 id="analytics-heading">Analytics</h2>
+				<Badge tone="neutral">Production only</Badge>
+			</div>
+			<p>Anonymous visitor traffic, artwork views, category interest, and lab clicks.</p>
+		</div>
+
+		<div class="analytics-controls">
+			<div class="range-pills" role="group" aria-label="Analytics time range">
+				{#each RANGES as opt (opt.id)}
+					<button
+						type="button"
+						class={['range-pill', range === opt.id && 'range-pill--active']}
+						aria-pressed={range === opt.id}
+						onclick={() => (range = opt.id)}
+					>
+						{opt.label}
+					</button>
+				{/each}
+			</div>
+
+			<Button
+				variant="icon"
+				size="sm"
+				ariaLabel="Refresh analytics"
+				loading={loading}
+				onclick={() => loadAnalytics(range)}
+			>
+				<ArrowsClockwise size={15} weight="bold" />
+			</Button>
+		</div>
+	</div>
+
+	{#if migrationMissing}
+		<Alert tone="info" title="Analytics database migration needed">
+			Run <code class="inline-code">supabase/migrations/20261224000001_studio_analytics.sql</code> in
+			your Supabase SQL Editor to enable live production analytics.
+		</Alert>
+	{:else if loadError}
+		<Alert tone="danger" title="Could not load analytics">
+			{loadError}
+		</Alert>
+	{:else if loading}
+		<div class="kpi-grid">
+			{#each Array(4) as _, idx (idx)}
+				<Skeleton height="92px" radius="var(--radius-md)" />
+			{/each}
+		</div>
+		<Skeleton height="290px" radius="var(--radius-lg)" />
+		<div class="detail-grid">
+			<Skeleton height="250px" radius="var(--radius-lg)" />
+			<Skeleton height="250px" radius="var(--radius-lg)" />
+		</div>
+	{:else}
+		<!-- 4 KPI Cards -->
+		<div class="kpi-grid">
+			<div class="kpi-card">
+				<div class="kpi-card__top">
+					<span class="kpi-card__label">Visitors</span>
+					<span class="kpi-card__icon kpi-card__icon--info"><Users size={16} weight="duotone" /></span>
+				</div>
+				<span class="kpi-card__value">{kpis.visitors.toLocaleString()}</span>
+				<span class="kpi-card__sub">Unique sessions</span>
+			</div>
+
+			<div class="kpi-card">
+				<div class="kpi-card__top">
+					<span class="kpi-card__label">Page Views</span>
+					<span class="kpi-card__icon"><Eye size={16} weight="duotone" /></span>
+				</div>
+				<span class="kpi-card__value">{kpis.pageViews.toLocaleString()}</span>
+				<span class="kpi-card__sub">Public pages</span>
+			</div>
+
+			<div class="kpi-card">
+				<div class="kpi-card__top">
+					<span class="kpi-card__label">Artwork Views</span>
+					<span class="kpi-card__icon"><Images size={16} weight="duotone" /></span>
+				</div>
+				<span class="kpi-card__value">{kpis.artworkViews.toLocaleString()}</span>
+				<span class="kpi-card__sub">{kpis.lightboxOpens.toLocaleString()} fullscreen zoom opens</span>
+			</div>
+
+			<div class="kpi-card">
+				<div class="kpi-card__top">
+					<span class="kpi-card__label">Lab Clicks</span>
+					<span class="kpi-card__icon kpi-card__icon--success"><CursorClick size={16} weight="duotone" /></span>
+				</div>
+				<span class="kpi-card__value">{kpis.labClicks.toLocaleString()}</span>
+				<span class="kpi-card__sub">Outbound project visits</span>
+			</div>
+		</div>
+
+		<!-- Daily Visitors & Page Views Chart -->
+		<VisitorsChart points={chartPoints} />
+
+		<!-- Row 1: Top Artworks + Audience Snapshot -->
+		<div class="detail-grid">
+			<div class="panel">
+				<div class="panel__head">
+					<div>
+						<h3>Top Artworks</h3>
+						<p>Detail page views and fullscreen zoom inspections.</p>
+					</div>
+				</div>
+
+				{#if topArtworks.items.length === 0}
+					<p class="panel__empty">No artworks published yet.</p>
+				{:else}
+					<ul class="ranked-list">
+						{#each visibleArtworks as item (item.id)}
+							<li class="ranked-item">
+								<a href="/admin/artworks/{item.id}" class="art-row">
+									<div class="art-thumb">
+										{#if item.thumb}
+											<img src={item.thumb} alt="" loading="lazy" />
+										{:else}
+											<Images size={16} />
+										{/if}
+									</div>
+									<div class="art-info">
+										<div class="art-info__top">
+											<span class={['art-title', item.untitled && 'art-title--untitled']}>
+												{item.title}
+											</span>
+											<span class="art-metrics">
+												<span class="art-views">{item.views.toLocaleString()}</span>
+												{#if item.lightbox > 0}
+													<span class="art-zoom" title="Fullscreen zoom opens">
+														<MagnifyingGlassPlus size={12} weight="bold" />
+														{item.lightbox.toLocaleString()}
+													</span>
+												{/if}
+											</span>
+										</div>
+										<div class="bar-track">
+											<div
+												class="bar-fill"
+												style:width="{topArtworks.maxViews > 0 && item.views > 0
+													? Math.max(4, Math.round((item.views / topArtworks.maxViews) * 100))
+													: 0}%"
+											></div>
+										</div>
+									</div>
+								</a>
+							</li>
+						{/each}
+					</ul>
+
+					{#if topArtworks.items.length > 6}
+						<button
+							type="button"
+							class="panel__toggle"
+							onclick={() => (showAllArtworks = !showAllArtworks)}
+						>
+							{showAllArtworks ? 'Show top 6' : `Show all (${topArtworks.items.length})`}
+						</button>
+					{/if}
+				{/if}
+			</div>
+
+			<div class="panel">
+				<div class="panel__head">
+					<div>
+						<h3>Audience Snapshot</h3>
+						<p>Language, device, and referral sources for visitors.</p>
+					</div>
+				</div>
+
+				<div class="snapshot-blocks">
+					<!-- Language split -->
+					<div class="split-block">
+						<div class="split-block__head">
+							<span class="split-block__title">
+								<Globe size={14} />
+								<span>Language</span>
+							</span>
+							{#if kpis.langTotal > 0}
+								<span class="split-block__meta">EN {kpis.langEnPct}% · MM {kpis.langMyPct}%</span>
+							{:else}
+								<span class="split-block__meta">No data yet</span>
+							{/if}
+						</div>
+						<div class="dual-bar" aria-hidden="true">
+							{#if kpis.langTotal > 0}
+								<div class="dual-bar__a" style:width="{kpis.langEnPct}%"></div>
+								<div class="dual-bar__b" style:width="{kpis.langMyPct}%"></div>
+							{/if}
+						</div>
+						<div class="split-block__legend">
+							<span><i class="swatch swatch--a"></i>English ({kpis.langEn})</span>
+							<span><i class="swatch swatch--b"></i>Myanmar ({kpis.langMy})</span>
+						</div>
+					</div>
+
+					<!-- Device split -->
+					<div class="split-block">
+						<div class="split-block__head">
+							<span class="split-block__title">
+								<DeviceMobile size={14} />
+								<span>Device</span>
+							</span>
+							{#if kpis.deviceTotal > 0}
+								<span class="split-block__meta">Mobile {kpis.mobilePct}% · Desktop {kpis.desktopPct}%</span>
+							{:else}
+								<span class="split-block__meta">No data yet</span>
+							{/if}
+						</div>
+						<div class="dual-bar" aria-hidden="true">
+							{#if kpis.deviceTotal > 0}
+								<div class="dual-bar__a" style:width="{kpis.mobilePct}%"></div>
+								<div class="dual-bar__c" style:width="{kpis.desktopPct}%"></div>
+							{/if}
+						</div>
+						<div class="split-block__legend">
+							<span>
+								<DeviceMobile size={12} />
+								Mobile ({kpis.mobile})
+							</span>
+							<span>
+								<Desktop size={12} />
+								Desktop ({kpis.desktop})
+							</span>
+						</div>
+					</div>
+
+					<!-- Top Referrers -->
+					<div class="split-block">
+						<div class="split-block__head">
+							<span class="split-block__title">
+								<LinkSimple size={14} />
+								<span>Top Referrers</span>
+							</span>
+						</div>
+
+						{#if topReferrers.items.length === 0}
+							<p class="panel__empty panel__empty--compact">No referral visits recorded yet.</p>
+						{:else}
+							<ul class="ref-list">
+								{#each topReferrers.items as ref (ref.referrer)}
+									<li class="ref-row">
+										<div class="ref-row__top">
+											<span class="ref-name">{ref.referrer}</span>
+											<span class="ref-val">
+												<strong>{ref.visits.toLocaleString()}</strong>
+												<span>{ref.pct}%</span>
+											</span>
+										</div>
+										<div class="bar-track bar-track--slim">
+											<div class="bar-fill bar-fill--info" style:width="{ref.barPct}%"></div>
+										</div>
+									</li>
+								{/each}
+							</ul>
+						{/if}
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<!-- Row 2: Category Interest + Lab Project Clicks -->
+		<div class="detail-grid">
+			<div class="panel">
+				<div class="panel__head">
+					<div>
+						<h3>Category Interest</h3>
+						<p>Gallery filter clicks and artwork views per category.</p>
+					</div>
+					<div class="mini-legend">
+						<span><i class="swatch swatch--a"></i>Clicks</span>
+						<span><i class="swatch swatch--b"></i>Views</span>
+					</div>
+				</div>
+
+				{#if categoryStats.items.length === 0}
+					<p class="panel__empty">No categories created yet.</p>
+				{:else}
+					<ul class="ranked-list">
+						{#each categoryStats.items as cat (cat.id)}
+							<li class="cat-row">
+								<div class="cat-row__top">
+									<span class="cat-name">{cat.name}</span>
+									<span class="cat-meta">
+										{cat.clicks.toLocaleString()} clicks · {cat.artworkViews.toLocaleString()} views
+									</span>
+								</div>
+								<div class="bar-track bar-track--stacked">
+									{#if categoryStats.maxTotal > 0 && cat.clicks > 0}
+										<div
+											class="bar-fill"
+											style:width="{Math.max(3, Math.round((cat.clicks / categoryStats.maxTotal) * 100))}%"
+										></div>
+									{/if}
+									{#if categoryStats.maxTotal > 0 && cat.artworkViews > 0}
+										<div
+											class="bar-fill bar-fill--info"
+											style:width="{Math.max(3, Math.round((cat.artworkViews / categoryStats.maxTotal) * 100))}%"
+										></div>
+									{/if}
+								</div>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			</div>
+
+			<div class="panel">
+				<div class="panel__head">
+					<div>
+						<h3>Lab Project Clicks</h3>
+						<p>Outbound link clicks from your Lab showcase.</p>
+					</div>
+				</div>
+
+				{#if labStats.items.length === 0}
+					<p class="panel__empty">No lab projects created yet.</p>
+				{:else}
+					<ul class="ranked-list">
+						{#each labStats.items as item (item.id)}
+							<li class="ranked-item">
+								<a href="/admin/lab/{item.id}" class="art-row">
+									<div class="art-thumb">
+										{#if item.coverUrl && !item.isVideo}
+											<img src={item.coverUrl} alt="" loading="lazy" />
+										{:else}
+											<Flask size={16} />
+										{/if}
+									</div>
+									<div class="art-info">
+										<div class="art-info__top">
+											<span class="art-title">{item.title}</span>
+											<span class="art-views">{item.clicks.toLocaleString()}</span>
+										</div>
+										<div class="bar-track">
+											<div
+												class="bar-fill bar-fill--success"
+												style:width="{labStats.maxClicks > 0 && item.clicks > 0
+													? Math.max(4, Math.round((item.clicks / labStats.maxClicks) * 100))
+													: 0}%"
+											></div>
+										</div>
+									</div>
+								</a>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			</div>
+		</div>
+	{/if}
+</section>
+
+<style>
+	.analytics-section {
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
+		padding-top: 0.35rem;
+	}
+
+	.analytics-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-end;
+		justify-content: space-between;
+		gap: 0.85rem;
+	}
+
+	.analytics-head__title {
+		display: flex;
+		flex-direction: column;
+		gap: 0.2rem;
+	}
+
+	.analytics-head__row {
+		display: flex;
+		align-items: center;
+		gap: 0.6rem;
+	}
+
+	.analytics-head h2 {
+		font-size: var(--text-lg);
+		font-weight: 700;
+	}
+
+	.analytics-head p {
+		font-size: var(--text-xs);
+		color: var(--text-muted);
+	}
+
+	.analytics-controls {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+	}
+
+	.range-pills {
+		display: inline-flex;
+		align-items: center;
+		padding: 3px;
+		border-radius: var(--radius-sm);
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-subtle);
+	}
+
+	.range-pill {
+		min-height: 30px;
+		padding: 0 0.7rem;
+		border-radius: var(--radius-xs);
+		font-size: var(--text-xs);
+		font-weight: 600;
+		color: var(--text-muted);
+		transition:
+			background-color var(--duration-fast) var(--ease-out),
+			color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			color: var(--text-primary);
+		}
+	}
+
+	.range-pill--active {
+		background-color: var(--color-primary);
+		color: var(--color-primary-ink);
+
+		&:hover {
+			color: var(--color-primary-ink);
+		}
+	}
+
+	.inline-code {
+		font-family: ui-monospace, monospace;
+		font-size: 0.8rem;
+		padding: 0.1rem 0.35rem;
+		border-radius: 4px;
+		background-color: rgba(0, 0, 0, 0.28);
+	}
+
+	.kpi-grid {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 0.75rem;
+	}
+
+	@media (min-width: 640px) {
+		.kpi-grid {
+			grid-template-columns: repeat(4, minmax(0, 1fr));
+		}
+	}
+
+	.kpi-card {
+		padding: 1rem 1.1rem;
+		border-radius: var(--radius-md);
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-subtle);
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+	}
+
+	.kpi-card__top {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.4rem;
+		margin-bottom: 0.2rem;
+	}
+
+	.kpi-card__label {
+		font-size: var(--text-xs);
+		font-weight: 500;
+		color: var(--text-muted);
+	}
+
+	.kpi-card__icon {
+		color: var(--color-primary);
+		display: inline-flex;
+	}
+
+	.kpi-card__icon--info {
+		color: var(--color-info);
+	}
+
+	.kpi-card__icon--success {
+		color: var(--color-success);
+	}
+
+	.kpi-card__value {
+		font-family: var(--font-display);
+		font-size: var(--text-xl);
+		font-weight: 700;
+		font-variant-numeric: tabular-nums;
+		color: var(--text-primary);
+	}
+
+	.kpi-card__sub {
+		font-size: 11px;
+		color: var(--text-muted);
+	}
+
+	.detail-grid {
+		display: grid;
+		grid-template-columns: 1fr;
+		gap: 1rem;
+	}
+
+	@media (min-width: 768px) {
+		.detail-grid {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+	}
+
+	.panel {
+		padding: 1.2rem 1.25rem;
+		border-radius: var(--radius-lg);
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-subtle);
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
+	}
+
+	.panel__head {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 0.75rem;
+	}
+
+	.panel__head h3 {
+		font-size: var(--text-base);
+		font-weight: 600;
+		margin-bottom: 0.15rem;
+	}
+
+	.panel__head p {
+		font-size: var(--text-xs);
+		color: var(--text-muted);
+	}
+
+	.panel__empty {
+		font-size: var(--text-xs);
+		color: var(--text-muted);
+		padding: 1.25rem 0.5rem;
+		text-align: center;
+	}
+
+	.panel__empty--compact {
+		padding: 0.5rem 0;
+		text-align: left;
+	}
+
+	.panel__toggle {
+		align-self: flex-start;
+		font-size: var(--text-xs);
+		font-weight: 600;
+		color: var(--color-primary);
+		padding: 0.25rem 0;
+
+		&:hover {
+			text-decoration: underline;
+		}
+	}
+
+	.ranked-list {
+		list-style: none;
+		display: flex;
+		flex-direction: column;
+		gap: 0.7rem;
+	}
+
+	.art-row {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		padding: 0.35rem 0.4rem;
+		margin: -0.35rem -0.4rem;
+		border-radius: var(--radius-sm);
+		transition: background-color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			background-color: var(--bg-elevated);
+		}
+	}
+
+	.art-thumb {
+		width: 40px;
+		height: 40px;
+		border-radius: var(--radius-xs);
+		background-color: var(--bg-input);
+		border: 1px solid var(--border-subtle);
+		overflow: hidden;
+		flex-shrink: 0;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		color: var(--text-muted);
+	}
+
+	.art-thumb img {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+		display: block;
+	}
+
+	.art-info {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 0.35rem;
+	}
+
+	.art-info__top {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.6rem;
+		font-size: var(--text-sm);
+	}
+
+	.art-title {
+		color: var(--text-primary);
+		font-weight: 500;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.art-title--untitled {
+		font-style: italic;
+		color: var(--text-muted);
+	}
+
+	.art-metrics {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+		flex-shrink: 0;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.art-views {
+		font-size: var(--text-sm);
+		font-weight: 600;
+		color: var(--text-primary);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.art-zoom {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.2rem;
+		padding: 0.1rem 0.4rem;
+		border-radius: var(--radius-pill);
+		background-color: var(--bg-input);
+		border: 1px solid var(--border-subtle);
+		font-size: 11px;
+		color: var(--text-secondary);
+	}
+
+	.bar-track {
+		width: 100%;
+		height: 6px;
+		border-radius: var(--radius-pill);
+		background-color: var(--bg-input);
+		overflow: hidden;
+	}
+
+	.bar-track--slim {
+		height: 5px;
+	}
+
+	.bar-track--stacked {
+		display: flex;
+		gap: 2px;
+	}
+
+	.bar-fill {
+		height: 100%;
+		border-radius: var(--radius-pill);
+		background-color: var(--color-primary);
+		transition: width var(--duration-base) var(--ease-out);
+	}
+
+	.bar-fill--info {
+		background-color: var(--color-info);
+	}
+
+	.bar-fill--success {
+		background-color: var(--color-success);
+	}
+
+	.snapshot-blocks {
+		display: flex;
+		flex-direction: column;
+		gap: 1.05rem;
+	}
+
+	.split-block {
+		display: flex;
+		flex-direction: column;
+		gap: 0.45rem;
+	}
+
+	.split-block__head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		font-size: var(--text-xs);
+	}
+
+	.split-block__title {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		font-weight: 600;
+		color: var(--text-primary);
+	}
+
+	.split-block__meta {
+		color: var(--text-muted);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.dual-bar {
+		width: 100%;
+		height: 8px;
+		border-radius: var(--radius-pill);
+		background-color: var(--bg-input);
+		overflow: hidden;
+		display: flex;
+		gap: 2px;
+	}
+
+	.dual-bar__a {
+		height: 100%;
+		background-color: var(--color-primary);
+	}
+
+	.dual-bar__b {
+		height: 100%;
+		background-color: var(--color-info);
+	}
+
+	.dual-bar__c {
+		height: 100%;
+		background-color: var(--color-success);
+	}
+
+	.split-block__legend {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		font-size: 11px;
+		color: var(--text-muted);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.split-block__legend span {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3rem;
+	}
+
+	.swatch {
+		width: 7px;
+		height: 7px;
+		border-radius: var(--radius-pill);
+		display: inline-block;
+	}
+
+	.swatch--a {
+		background-color: var(--color-primary);
+	}
+
+	.swatch--b {
+		background-color: var(--color-info);
+	}
+
+	.mini-legend {
+		display: flex;
+		align-items: center;
+		gap: 0.65rem;
+		font-size: 11px;
+		color: var(--text-muted);
+		flex-shrink: 0;
+	}
+
+	.mini-legend span {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.3rem;
+	}
+
+	.ref-list {
+		list-style: none;
+		display: flex;
+		flex-direction: column;
+		gap: 0.55rem;
+		margin-top: 0.15rem;
+	}
+
+	.ref-row {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+	}
+
+	.ref-row__top {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		font-size: var(--text-xs);
+	}
+
+	.ref-name {
+		color: var(--text-secondary);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.ref-val {
+		display: inline-flex;
+		align-items: baseline;
+		gap: 0.35rem;
+		font-variant-numeric: tabular-nums;
+		color: var(--text-muted);
+		flex-shrink: 0;
+	}
+
+	.ref-val strong {
+		color: var(--text-primary);
+		font-weight: 600;
+	}
+
+	.cat-row {
+		display: flex;
+		flex-direction: column;
+		gap: 0.35rem;
+	}
+
+	.cat-row__top {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		font-size: var(--text-sm);
+	}
+
+	.cat-name {
+		color: var(--text-primary);
+		font-weight: 500;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.cat-meta {
+		font-size: var(--text-xs);
+		color: var(--text-muted);
+		font-variant-numeric: tabular-nums;
+		flex-shrink: 0;
+	}
+</style>

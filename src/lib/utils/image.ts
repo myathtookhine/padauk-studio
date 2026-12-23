@@ -108,6 +108,73 @@ export interface UnusedMediaFile {
 	size: number;
 }
 
+export interface StorageUsageStats {
+	totalBytes: number;
+	totalFiles: number;
+	artworkBytes: number;
+	artworkFiles: number;
+	labBytes: number;
+	labFiles: number;
+	quotaBytes: number;
+}
+
+export const SUPABASE_FREE_STORAGE_QUOTA_BYTES = 1024 * 1024 * 1024; // 1 GB
+
+async function listFolderMediaFiles(folder: 'artworks' | 'lab'): Promise<UnusedMediaFile[]> {
+	const supabase = getSupabase();
+	if (!supabase) throw new Error('Supabase is not configured');
+
+	const files: UnusedMediaFile[] = [];
+	let offset = 0;
+	const limit = 100;
+
+	while (true) {
+		const { data, error } = await supabase.storage.from('studio-media').list(folder, {
+			limit,
+			offset,
+			sortBy: { column: 'created_at', order: 'desc' }
+		});
+		if (error) throw new Error(error.message);
+		const entries = data ?? [];
+		for (const entry of entries) {
+			if (!entry.name || entry.name === '.emptyFolderPlaceholder' || !entry.id) continue;
+			const metaSize =
+				entry.metadata && typeof entry.metadata.size === 'number' ? entry.metadata.size : 0;
+			files.push({
+				path: `${folder}/${entry.name}`,
+				name: entry.name,
+				folder,
+				size: metaSize
+			});
+		}
+		if (entries.length < limit) break;
+		offset += limit;
+	}
+
+	return files;
+}
+
+/** Returns total storage usage across `artworks/` and `lab/` in `studio-media`. */
+export async function getStudioStorageStats(): Promise<StorageUsageStats> {
+	const [artworkFiles, labFiles] = await Promise.all([
+		listFolderMediaFiles('artworks'),
+		listFolderMediaFiles('lab')
+	]);
+
+	const artworkBytes = artworkFiles.reduce((sum, f) => sum + f.size, 0);
+	const labBytes = labFiles.reduce((sum, f) => sum + f.size, 0);
+
+	return {
+		totalBytes: artworkBytes + labBytes,
+		totalFiles: artworkFiles.length + labFiles.length,
+		artworkBytes,
+		artworkFiles: artworkFiles.length,
+		labBytes,
+		labFiles: labFiles.length,
+		quotaBytes: SUPABASE_FREE_STORAGE_QUOTA_BYTES
+	};
+}
+
 /**
  * Lists files in `studio-media` (`artworks/` and `lab/`) that are not referenced
  * by any row in `artworks` (draft or published) or `lab_items`.
@@ -121,9 +188,11 @@ export async function listUnusedStudioMedia(): Promise<UnusedMediaFile[]> {
 		.getPublicUrl('')
 		.data.publicUrl.replace(/\/*$/, '/');
 
-	const [artRes, labRes] = await Promise.all([
+	const [artRes, labRes, artworkFiles, labFiles] = await Promise.all([
 		supabase.from('artworks').select('images', { count: 'exact' }),
-		supabase.from('lab_items').select('cover_url', { count: 'exact' })
+		supabase.from('lab_items').select('cover_url', { count: 'exact' }),
+		listFolderMediaFiles('artworks'),
+		listFolderMediaFiles('lab')
 	]);
 
 	if (artRes.error) throw new Error(artRes.error.message);
@@ -148,40 +217,7 @@ export async function listUnusedStudioMedia(): Promise<UnusedMediaFile[]> {
 		recordUrl(row.cover_url);
 	}
 
-	const unused: UnusedMediaFile[] = [];
-	const folders: Array<'artworks' | 'lab'> = ['artworks', 'lab'];
-
-	for (const folder of folders) {
-		let offset = 0;
-		const limit = 100;
-		while (true) {
-			const { data, error } = await supabase.storage.from('studio-media').list(folder, {
-				limit,
-				offset,
-				sortBy: { column: 'created_at', order: 'desc' }
-			});
-			if (error) throw new Error(error.message);
-			const entries = data ?? [];
-			for (const entry of entries) {
-				if (!entry.name || entry.name === '.emptyFolderPlaceholder' || !entry.id) continue;
-				const fullPath = `${folder}/${entry.name}`;
-				if (!usedPaths.has(fullPath)) {
-					const metaSize =
-						entry.metadata && typeof entry.metadata.size === 'number' ? entry.metadata.size : 0;
-					unused.push({
-						path: fullPath,
-						name: entry.name,
-						folder,
-						size: metaSize
-					});
-				}
-			}
-			if (entries.length < limit) break;
-			offset += limit;
-		}
-	}
-
-	return unused;
+	return [...artworkFiles, ...labFiles].filter((file) => !usedPaths.has(file.path));
 }
 
 /** Deletes exact storage object paths in batches of 50. */

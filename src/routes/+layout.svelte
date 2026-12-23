@@ -9,11 +9,19 @@
 	import Toast from '$components/ui/Toast.svelte';
 	import ConfirmDialog from '$components/ui/ConfirmDialog.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
+	import { trackPageView } from '$lib/utils/analytics';
 
 	let { children } = $props();
 
 	const isAdmin = $derived(page.url.pathname.startsWith('/admin'));
 	const hasBottomNav = $derived(page.url.pathname !== '/admin/login');
+
+	$effect(() => {
+		const pathname = page.url.pathname;
+		if (!pathname.startsWith('/admin')) {
+			trackPageView(pathname);
+		}
+	});
 </script>
 
 <svelte:head>

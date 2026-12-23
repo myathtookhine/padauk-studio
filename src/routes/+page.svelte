@@ -9,6 +9,7 @@
 	import { getSupabase, isSupabaseConfigured } from '$lib/supabase';
 	import { network } from '$lib/stores/network.svelte';
 	import { getArtworkCategoryIds } from '$lib/utils/artwork';
+	import { trackCategoryClick } from '$lib/utils/analytics';
 	import type { Artwork, Category } from '$types/studio';
 
 	let activeCategory = $state('all');
@@ -61,6 +62,12 @@
 		if (activeCategory === 'featured') return artworks.filter((a) => a.featured);
 		return artworks.filter((a) => getArtworkCategoryIds(a).includes(activeCategory));
 	});
+
+	function handleCategoryChange(id: string) {
+		if (id !== 'all' && id !== 'featured') {
+			trackCategoryClick(id);
+		}
+	}
 </script>
 
 <svelte:head>
@@ -69,7 +76,12 @@
 
 <div class="category-bar">
 	<div class="category-bar__inner">
-		<Tabs items={categoryTabs} bind:active={activeCategory} variant="minimal" />
+		<Tabs
+			items={categoryTabs}
+			bind:active={activeCategory}
+			variant="minimal"
+			onchange={handleCategoryChange}
+		/>
 	</div>
 </div>
 
