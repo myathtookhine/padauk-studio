@@ -63,14 +63,26 @@ const dictionary = {
 			create: 'Create'
 		},
 		offline: {
-			title: 'No internet connection',
-			subtitle:
-				'Check your Wi-Fi or mobile data and try again. This page will reconnect automatically once you are back online.',
+			title: 'No Internet Connection',
 			retry: 'Try again',
 			stillOffline: 'Still offline — please check your internet connection.',
 			backOnline: 'Back online',
 			simulatedBadge: 'Simulated offline preview',
-			endSimulation: 'Go back online'
+			endSimulation: 'Go back online',
+			poems: [
+				{
+					text: '“Confused by thoughts,\nwe experience duality in life.\nUnencumbered by ideas,\nthe enlightened see the one Reality.”',
+					author: '– Hui-Neng'
+				},
+				{
+					text: 'Drink your tea slowly and reverently,\nas if it is the axis\non which the world earth revolves\n– slowly, evenly, without\nrushing toward the future;\nLive the actual moment.\nOnly this moment is life.',
+					author: '– Thich Nhat Hanh'
+				},
+				{
+					text: 'Chasing after the world\nBrings chaos.\nAllowing it all to come to me\nBrings peace.',
+					author: '— Zen Gatha'
+				}
+			]
 		}
 	},
 	my: {
@@ -131,14 +143,26 @@ const dictionary = {
 			create: 'အသစ်ဖန်တီးရန်'
 		},
 		offline: {
-			title: 'အင်တာနက် ချိတ်ဆက်မှု မရှိပါ',
-			subtitle:
-				'Wi-Fi သို့မဟုတ် မိုဘိုင်းဒေတာကို စစ်ဆေးပြီး ပြန်လည်ကြိုးစားကြည့်ပါ။ အင်တာနက် ပြန်ရပါက အလိုအလျောက် ပြန်ချိတ်ဆက်ပေးပါမည်။',
+			title: 'အင်တာနက်ကွန်နက်ရှင်မမိပါ',
 			retry: 'ပြန်ကြိုးစားရန်',
 			stillOffline: 'အင်တာနက် မရသေးပါ — ချိတ်ဆက်မှုကို ပြန်စစ်ဆေးပါ။',
 			backOnline: 'အင်တာနက် ပြန်ရပါပြီ',
 			simulatedBadge: 'အော့ဖ်လိုင်း နမူနာကြည့်ရှုမှု',
-			endSimulation: 'အွန်လိုင်း ပြန်ဖွင့်ရန်'
+			endSimulation: 'အွန်လိုင်း ပြန်ဖွင့်ရန်',
+			poems: [
+				{
+					text: '“အတွေးအမြင်တို့ဖြင့် ရှုပ်ထွေးတွေဝေနေသောအခါ\nကျွန်ုပ်တို့သည် ဘဝ၌ ဒွိဟဖြစ်မှု (နှစ်မျိုးနှစ်ခွ ကွဲပြားမှု) ကို ခံစားရ၏။\nစိတ်ကူးအယူအဆတို့မှ ကင်းလွတ်သွားသောအခါ\nဉာဏ်အလင်းပွင့်သူတို့သည် တစ်ခုတည်းသော ပရမတ်အမှန်တရားကို မြင်တွေ့ကြ၏။”',
+					author: '– ဟွေ့နန် (Hui-Neng)'
+				},
+				{
+					text: 'သင်၏ လက်ဖက်ရည်ကို ဖြည်းညင်းစွာနှင့် ရိုသေလေးမြတ်စွာ သောက်သုံးပါ၊\n၎င်းသည် ဤကမ္ဘာမြေကြီး လည်ပတ်နေသည့်\nဗဟိုဝင်ရိုးတစ်ခုဖြစ်သည့်အလား သဘောထား၍ —\nအနာဂတ်ဆီသို့ အလျင်စလို ပြေးလွှားမနေဘဲ\nဖြည်းညင်းစွာ၊ ညီညာစွာ သောက်သုံးပါလေ။\nလက်ရှိအမှန်တကယ် ဖြစ်ပျက်နေသော အခိုက်အတန့်၌သာ နေထိုင်ပါ။\nဤပစ္စုပ္ပန် အခိုက်အတန့်လေးသည်သာလျှင် ဘဝအစစ်အမှန် ဖြစ်၏။',
+					author: '– သစ်နတ်ဟန် (Thich Nhat Hanh)'
+				},
+				{
+					text: 'လောကနောက်သို့ တကောက်ကောက် လိုက်နေခြင်းသည်\nရှုပ်ထွေးပွေလီမှုကို ဖြစ်စေ၏။\nအလုံးစုံသော အရာတို့ကို မိမိထံသို့ သဘာဝအတိုင်း လာခွင့်ပြုလိုက်ခြင်းသည်\nငြိမ်းချမ်းမှုကို ဆောင်ကြဉ်းပေး၏။',
+					author: '— ဇင် ဂါထာ (Zen Gatha)'
+				}
+			]
 		}
 	}
 } as const;
