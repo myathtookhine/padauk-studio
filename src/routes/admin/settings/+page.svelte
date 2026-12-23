@@ -604,11 +604,10 @@
 
 	.social-row {
 		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.75rem;
-		padding: 0.75rem 0.95rem;
+		flex-direction: column;
+		align-items: stretch;
+		gap: 0.7rem;
+		padding: 0.85rem 0.95rem;
 		border-radius: var(--radius-md);
 		background-color: var(--bg-base);
 		border: 1px solid var(--border-subtle);
@@ -639,12 +638,16 @@
 		display: flex;
 		flex-direction: column;
 		min-width: 0;
+		flex: 1;
 	}
 
 	.social-row__meta strong {
 		font-size: var(--text-sm);
 		font-weight: 600;
 		color: var(--text-primary);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	.social-row__meta span {
@@ -658,8 +661,27 @@
 	.social-row__controls {
 		display: flex;
 		align-items: center;
-		gap: 0.55rem;
+		justify-content: flex-end;
+		gap: 0.5rem;
 		flex-shrink: 0;
+		padding-top: 0.65rem;
+		border-top: 1px solid var(--border-subtle);
+	}
+
+	@media (min-width: 640px) {
+		.social-row {
+			flex-direction: row;
+			align-items: center;
+			justify-content: space-between;
+			gap: 0.75rem;
+			padding: 0.75rem 0.95rem;
+		}
+
+		.social-row__controls {
+			padding-top: 0;
+			border-top: none;
+			gap: 0.55rem;
+		}
 	}
 
 	.socials-empty {

@@ -62,14 +62,6 @@
 	let openFocusedFn: (() => void) | null = null;
 	let rebuildLabelsFn: ((locale: Locale) => void) | null = null;
 
-	const focusedTitle = $derived(
-		focusedArtwork
-			? isUntitledArtwork(focusedArtwork)
-				? i18n.t.gallery.untitled
-				: i18n.pick(focusedArtwork.title_en, focusedArtwork.title_my)
-			: ''
-	);
-
 	// Re-draw 3D canvas wall labels whenever user switches EN / MM
 	$effect(() => {
 		const loc = i18n.locale;
@@ -1073,9 +1065,9 @@
 						const vRad = (camera.fov * Math.PI) / 180;
 						const halfTanV = Math.tan(vRad / 2);
 						const halfTanH = halfTanV * aspect;
-						const distForW = slot.pw / 2 / (halfTanH * 0.84);
-						const distForH = slot.ph / 2 / (halfTanV * 0.56);
-						dist = Math.min(5.2, Math.max(2.6, distForW, distForH));
+						const distForW = slot.pw / 2 / (halfTanH * 0.82);
+						const distForH = slot.ph / 2 / (halfTanV * 0.5);
+						dist = Math.min(5.2, Math.max(2.75, distForW, distForH));
 					} else {
 						const widthPad = Math.max(0, (slot.pw - 1.55) * 0.85);
 						dist = Math.min(5.2, 3.95 + widthPad);
@@ -1086,16 +1078,16 @@
 							th: targetTh,
 							r: R - dist,
 							yaw: Math.PI / 2,
-							y: portrait ? PY - 0.24 : PY - 0.34,
-							pitch: portrait ? -0.02 : 0
+							y: portrait ? PY - 0.26 : PY - 0.34,
+							pitch: 0
 						};
 					}
 					return {
 						th: targetTh,
 						r: RIN + dist,
 						yaw: -Math.PI / 2,
-						y: portrait ? PY - 0.24 : PY - 0.34,
-						pitch: portrait ? -0.02 : 0
+						y: portrait ? PY - 0.26 : PY - 0.34,
+						pitch: 0
 					};
 				};
 
@@ -1653,7 +1645,11 @@
 			{/if}
 		</div>
 		<!-- Left / Right Corridor Navigation Arrows -->
-		<div class="hall-arrows" role="group" aria-label="Walk gallery hall">
+		<div
+			class={['hall-arrows', focusedArtwork && 'hall-mobile-hidden']}
+			role="group"
+			aria-label="Walk gallery hall"
+		>
 			<button
 				type="button"
 				class="glass-circle"
@@ -1672,31 +1668,26 @@
 			</button>
 		</div>
 
-		<!-- Focused Artwork Quick Action Bar (especially helpful on mobile & touch) -->
+		<!-- Focused Artwork Quick Action Bar (slim pill at bottom so artwork & wall label stay unobstructed) -->
 		{#if focusedArtwork}
 			<div class="focus-bar">
-				<span class={['focus-bar__title', isUntitledArtwork(focusedArtwork) && 'focus-bar__title--untitled']}>
-					{focusedTitle}
-				</span>
-				<div class="focus-bar__actions">
-					<button
-						type="button"
-						class="focus-btn focus-btn--primary"
-						onclick={() => {
-							if (openFocusedFn) {
-								openFocusedFn();
-							} else if (focusedArtwork) {
-								openArtworkDetail(focusedArtwork);
-							}
-						}}
-					>
-						<span>{i18n.t.gallery.viewArtwork}</span>
-						<ArrowUpRight size={15} weight="bold" />
-					</button>
-					<button type="button" class="focus-btn focus-btn--glass" onclick={() => stepBackFn?.()}>
-						{i18n.t.gallery.stepBack}
-					</button>
-				</div>
+				<button
+					type="button"
+					class="focus-btn focus-btn--primary"
+					onclick={() => {
+						if (openFocusedFn) {
+							openFocusedFn();
+						} else if (focusedArtwork) {
+							openArtworkDetail(focusedArtwork);
+						}
+					}}
+				>
+					<span>{i18n.t.gallery.viewArtwork}</span>
+					<ArrowUpRight size={15} weight="bold" />
+				</button>
+				<button type="button" class="focus-btn focus-btn--glass" onclick={() => stepBackFn?.()}>
+					{i18n.t.gallery.stepBack}
+				</button>
 			</div>
 		{/if}
 
@@ -1710,7 +1701,7 @@
 		</div>
 
 		<!-- Bottom Right View Toggle -->
-		<div class="hall-controls-right">
+		<div class={['hall-controls-right', focusedArtwork && 'hall-mobile-hidden']}>
 			<div class="view-toggle" role="group" aria-label="Gallery view mode">
 				<button
 					type="button"
@@ -2000,37 +1991,53 @@
 		}
 	}
 
-	/* Focused Artwork Glass Action Bar */
+	/* Focused Artwork Glass Action Pill */
 	.focus-bar {
 		position: absolute;
 		left: 50%;
-		bottom: calc(64px + env(safe-area-inset-bottom) + 4.5rem);
+		bottom: calc(64px + env(safe-area-inset-bottom) + 0.85rem);
 		transform: translateX(-50%);
 		pointer-events: auto;
-		display: flex;
-		flex-direction: column;
+		display: inline-flex;
 		align-items: center;
-		gap: 0.55rem;
+		gap: 0.4rem;
 		max-width: calc(100vw - 2rem);
-		padding: 0.7rem 0.9rem;
-		border-radius: var(--radius-lg);
+		padding: 0.35rem;
+		border-radius: var(--radius-pill);
 		background: rgba(24, 24, 24, 0.64);
 		backdrop-filter: blur(22px) saturate(160%);
 		-webkit-backdrop-filter: blur(22px) saturate(160%);
 		border: 1px solid rgba(255, 255, 255, 0.16);
 		box-shadow:
-			0 14px 36px rgba(0, 0, 0, 0.45),
+			0 12px 32px rgba(0, 0, 0, 0.45),
 			inset 0 1px 0 rgba(255, 255, 255, 0.12);
-		animation: focusBarIn 260ms var(--ease-out) both;
+		animation: focusBarIn 240ms var(--ease-out) both;
 	}
 
 	@media (min-width: 768px) {
 		.focus-bar {
-			bottom: 1.75rem;
-			flex-direction: row;
-			gap: 0.85rem;
-			padding: 0.5rem 0.6rem 0.5rem 1.05rem;
-			border-radius: var(--radius-pill);
+			bottom: 1.5rem;
+		}
+	}
+
+	.hall-mobile-hidden {
+		opacity: 0;
+		pointer-events: none;
+		transition: opacity 180ms var(--ease-out);
+	}
+
+	.hall-mobile-hidden .view-toggle {
+		pointer-events: none;
+	}
+
+	@media (min-width: 768px) {
+		.hall-mobile-hidden {
+			opacity: 1;
+		}
+
+		.hall-arrows.hall-mobile-hidden,
+		.hall-mobile-hidden .view-toggle {
+			pointer-events: auto;
 		}
 	}
 
@@ -2043,28 +2050,6 @@
 			opacity: 1;
 			transform: translate(-50%, 0);
 		}
-	}
-
-	.focus-bar__title {
-		font-family: var(--font-display);
-		font-size: var(--text-sm);
-		font-weight: 600;
-		color: var(--text-primary);
-		max-width: 240px;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.focus-bar__title--untitled {
-		font-style: italic;
-		color: var(--text-secondary);
-	}
-
-	.focus-bar__actions {
-		display: flex;
-		align-items: center;
-		gap: 0.45rem;
 	}
 
 	.focus-btn {
