@@ -2092,6 +2092,8 @@
 
 	:global(:lang(my)) .hall-hud-hint {
 		letter-spacing: 0;
+		line-height: 1.95;
+		gap: 0.25rem;
 	}
 
 	.view-toggle {
