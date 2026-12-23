@@ -1,6 +1,7 @@
 <script lang="ts">
 	import '$styles/tokens.css';
 	import '$styles/global.css';
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import StudioHeader from '$components/StudioHeader.svelte';
 	import StudioFooter from '$components/StudioFooter.svelte';
@@ -95,7 +96,29 @@
 			trackPageView(pathname);
 		}
 	});
+
+	function handleWindowKeydown(event: KeyboardEvent) {
+		if (isAdmin || event.repeat) return;
+		if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey) return;
+		if (event.code !== 'KeyA' && event.key.toLowerCase() !== 'a') return;
+
+		const target = event.target as HTMLElement | null;
+		if (
+			target &&
+			(target.tagName === 'INPUT' ||
+				target.tagName === 'TEXTAREA' ||
+				target.tagName === 'SELECT' ||
+				target.isContentEditable)
+		) {
+			return;
+		}
+
+		event.preventDefault();
+		goto('/admin');
+	}
 </script>
+
+<svelte:window onkeydown={handleWindowKeydown} />
 
 <svelte:head>
 	<title>{seo.title}</title>
