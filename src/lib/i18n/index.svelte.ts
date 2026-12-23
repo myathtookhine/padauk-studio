@@ -131,7 +131,7 @@ const dictionary = {
 			nextImage: 'နောက်ပုံ',
 			previous: 'ရှေ့ကား',
 			next: 'နောက်ကား',
-			untitled: 'အမည်မဲ့',
+			untitled: 'Untitled',
 			share: 'မျှဝေရန်',
 			shareArtwork: 'ပန်းချီကား မျှဝေရန်',
 			copyLink: 'လင့်ခ်ကူးယူရန်',

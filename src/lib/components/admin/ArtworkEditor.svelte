@@ -102,7 +102,7 @@
 		[untitled ? 'Untitled' : titleEn, mediumEn, descriptionEn].filter((v) => !v.trim()).length
 	);
 	const myEmptyCount = $derived(
-		[untitled ? 'အမည်မဲ့' : titleMy, mediumMy, descriptionMy].filter((v) => !v.trim()).length
+		[untitled ? 'Untitled' : titleMy, mediumMy, descriptionMy].filter((v) => !v.trim()).length
 	);
 
 	function toggleUntitled() {
@@ -439,7 +439,7 @@
 						id="artwork-title-my"
 						label="ခေါင်းစဉ် (မြန်မာ)"
 						bind:value={titleMy}
-						placeholder={untitled ? 'အမည်မဲ့' : 'ပိတောက်မိုး'}
+						placeholder={untitled ? 'Untitled' : 'ပိတောက်မိုး'}
 						disabled={untitled}
 					>
 						{#snippet trailing()}
@@ -455,7 +455,7 @@
 										<Check size={11} weight="bold" />
 									{/if}
 								</span>
-								<span>အမည်မဲ့</span>
+								<span>Untitled</span>
 							</button>
 						{/snippet}
 					</Input>

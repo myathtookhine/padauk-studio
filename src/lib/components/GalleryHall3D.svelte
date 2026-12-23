@@ -376,11 +376,7 @@
 		};
 
 		const untitled = isUntitledArtwork(artwork);
-		const title = untitled
-			? locale === 'my'
-				? 'အမည်မဲ့'
-				: 'Untitled'
-			: pickText(artwork.title_en, artwork.title_my);
+		const title = untitled ? 'Untitled' : pickText(artwork.title_en, artwork.title_my);
 		const medium = pickText(artwork.medium_en, artwork.medium_my);
 		const metaParts = [medium, artwork.year ? String(artwork.year) : ''].filter(Boolean);
 		const metaLine = metaParts.join(' · ') || studioConfig.name;

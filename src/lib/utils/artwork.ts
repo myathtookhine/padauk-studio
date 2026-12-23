@@ -7,7 +7,10 @@ export function isUntitledArtwork(art: ArtworkTitleFields): boolean {
 	const en = art.title_en?.trim() ?? '';
 	const my = art.title_my?.trim() ?? '';
 	if (!en && !my) return true;
-	return en.toLowerCase() === 'untitled' && (!my || my === 'အမည်မဲ့');
+	return (
+		en.toLowerCase() === 'untitled' &&
+		(!my || my.toLowerCase() === 'untitled' || my === 'အမည်မဲ့')
+	);
 }
 
 export function getArtworkCategoryIds(art: {

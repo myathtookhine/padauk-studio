@@ -647,7 +647,9 @@
 								{/each}
 							</div>
 						{/if}
-						<h1 class={[isUntitled && 'detail-title--untitled']}>{displayTitle}</h1>
+						<h1 class={[isUntitled && 'detail-title--untitled']} lang={isUntitled ? 'en' : undefined}>
+							{displayTitle}
+						</h1>
 					</div>
 
 					{#if hasMeta}
