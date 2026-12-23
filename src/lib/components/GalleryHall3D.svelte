@@ -98,51 +98,201 @@
 		goto(`/artworks/${art.slug}`);
 	}
 
-	function createVerticalGradientTexture(
+	function createPlasterWallTexture(
 		THREE: typeof ThreeTypes,
-		stops: Array<[number, string]>
+		stops: Array<[number, string]>,
+		repeatX: number,
+		anisotropy: number
 	): ThreeTypes.CanvasTexture {
+		const size = 512;
 		const canvas = document.createElement('canvas');
-		canvas.width = 4;
-		canvas.height = 256;
+		canvas.width = size;
+		canvas.height = size;
 		const ctx = canvas.getContext('2d');
 		if (ctx) {
-			const grad = ctx.createLinearGradient(0, 0, 0, 256);
+			const grad = ctx.createLinearGradient(0, 0, 0, size);
 			for (const [pos, col] of stops) grad.addColorStop(pos, col);
 			ctx.fillStyle = grad;
-			ctx.fillRect(0, 0, 4, 256);
+			ctx.fillRect(0, 0, size, size);
+
+			// Subtle Venetian plaster mottling
+			for (let i = 0; i < 110; i++) {
+				const x = ((i * 197 + 31) % size);
+				const y = ((i * 113 + 73) % size);
+				const rad = 28 + ((i * 29) % 68);
+				const light = i % 2 === 0;
+				const g = ctx.createRadialGradient(x, y, 2, x, y, rad);
+				g.addColorStop(0, light ? 'rgba(255, 250, 242, 0.022)' : 'rgba(0, 0, 0, 0.032)');
+				g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+				ctx.fillStyle = g;
+				ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+			}
+
+			// Fine matte mineral plaster micro-grain
+			const img = ctx.getImageData(0, 0, size, size);
+			const data = img.data;
+			let seed = 1337;
+			for (let i = 0; i < data.length; i += 4) {
+				seed = (seed * 1664525 + 1013904223) >>> 0;
+				const grain = ((seed >>> 24) / 255 - 0.5) * 8;
+				data[i] = Math.max(0, Math.min(255, data[i] + grain));
+				data[i + 1] = Math.max(0, Math.min(255, data[i + 1] + grain));
+				data[i + 2] = Math.max(0, Math.min(255, data[i + 2] + grain));
+			}
+			ctx.putImageData(img, 0, 0);
+
+			// Subtle vertical architectural plaster panel seams
+			for (const sx of [0, size / 2]) {
+				ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+				ctx.fillRect(sx, 0, 2, size);
+				ctx.fillStyle = 'rgba(255, 255, 255, 0.025)';
+				ctx.fillRect(sx + 2, 0, 1, size);
+			}
 		}
 		const tex = new THREE.CanvasTexture(canvas);
 		tex.colorSpace = THREE.SRGBColorSpace;
+		tex.wrapS = THREE.RepeatWrapping;
+		tex.wrapT = THREE.ClampToEdgeWrapping;
+		tex.repeat.set(repeatX, 1);
+		tex.anisotropy = anisotropy;
 		tex.needsUpdate = true;
 		return tex;
 	}
 
-	function createFloorTexture(
+	function createPolishedConcreteFloorTexture(
 		THREE: typeof ThreeTypes,
-		innerRadiusRatio: number
+		innerRadiusRatio: number,
+		outerSlotAngles: number[],
+		innerSlotAngles: number[],
+		outerRadius: number,
+		innerRadius: number,
+		anisotropy: number
 	): ThreeTypes.CanvasTexture {
+		const size = 1024;
+		const half = size / 2;
 		const canvas = document.createElement('canvas');
-		canvas.width = 1024;
-		canvas.height = 1024;
+		canvas.width = size;
+		canvas.height = size;
 		const ctx = canvas.getContext('2d');
 		if (ctx) {
-			const grad = ctx.createRadialGradient(
-				512,
-				512,
-				512 * innerRadiusRatio,
-				512,
-				512,
-				512
-			);
-			grad.addColorStop(0, '#121212');
-			grad.addColorStop(0.55, '#1d1c19');
-			grad.addColorStop(1, '#141414');
+			// Base dark polished concrete radial ambient occlusion
+			const grad = ctx.createRadialGradient(half, half, half * innerRadiusRatio, half, half, half);
+			grad.addColorStop(0, '#111113');
+			grad.addColorStop(0.18, '#1a1a1d');
+			grad.addColorStop(0.55, '#202023');
+			grad.addColorStop(0.86, '#19191c');
+			grad.addColorStop(1, '#101012');
 			ctx.fillStyle = grad;
-			ctx.fillRect(0, 0, 1024, 1024);
+			ctx.fillRect(0, 0, size, size);
+
+			// Organic concrete trowel clouding
+			for (let i = 0; i < 220; i++) {
+				const a = (i * 2.39996) % (Math.PI * 2);
+				const rr = innerRadiusRatio + ((i * 73) % 100) / 100 * (1 - innerRadiusRatio);
+				const x = half + Math.cos(a) * half * rr;
+				const y = half + Math.sin(a) * half * rr;
+				const rad = 18 + ((i * 31) % 52);
+				const g = ctx.createRadialGradient(x, y, 2, x, y, rad);
+				g.addColorStop(0, i % 2 === 0 ? 'rgba(255, 252, 246, 0.024)' : 'rgba(0, 0, 0, 0.04)');
+				g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+				ctx.fillStyle = g;
+				ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+			}
+
+			// Fine mineral aggregate micro-grain
+			const img = ctx.getImageData(0, 0, size, size);
+			const data = img.data;
+			let seed = 4242;
+			for (let i = 0; i < data.length; i += 4) {
+				seed = (seed * 1664525 + 1013904223) >>> 0;
+				const g = ((seed >>> 24) / 255 - 0.5) * 7;
+				data[i] = Math.max(0, Math.min(255, data[i] + g));
+				data[i + 1] = Math.max(0, Math.min(255, data[i + 1] + g));
+				data[i + 2] = Math.max(0, Math.min(255, data[i + 2] + g));
+			}
+			ctx.putImageData(img, 0, 0);
+
+			// Architectural radial concrete expansion joints + concentric seam
+			ctx.strokeStyle = 'rgba(0, 0, 0, 0.28)';
+			ctx.lineWidth = 1.5;
+			const joints = 24;
+			for (let j = 0; j < joints; j++) {
+				const ang = (j / joints) * Math.PI * 2;
+				ctx.beginPath();
+				ctx.moveTo(half + Math.cos(ang) * half * innerRadiusRatio, half + Math.sin(ang) * half * innerRadiusRatio);
+				ctx.lineTo(half + Math.cos(ang) * half, half + Math.sin(ang) * half);
+				ctx.stroke();
+			}
+			ctx.strokeStyle = 'rgba(255, 255, 255, 0.025)';
+			ctx.lineWidth = 1;
+			ctx.beginPath();
+			ctx.arc(half, half, half * ((1 + innerRadiusRatio) / 2), 0, Math.PI * 2);
+			ctx.stroke();
+
+			// Baked 3000K warm-white floor light pools beneath every outer & inner artwork
+			const paintLightPool = (angle: number, worldR: number, rx: number, ry: number, alpha: number) => {
+				const ratio = worldR / outerRadius;
+				const cx = half + Math.cos(angle) * half * ratio;
+				const cy = half + Math.sin(angle) * half * ratio;
+				ctx.save();
+				ctx.translate(cx, cy);
+				ctx.rotate(angle);
+				ctx.scale(rx / ry, 1);
+				const pool = ctx.createRadialGradient(0, 0, 2, 0, 0, ry);
+				pool.addColorStop(0, `rgba(255, 241, 214, ${alpha})`);
+				pool.addColorStop(0.45, `rgba(255, 232, 194, ${alpha * 0.42})`);
+				pool.addColorStop(1, 'rgba(255, 224, 180, 0)');
+				ctx.fillStyle = pool;
+				ctx.beginPath();
+				ctx.arc(0, 0, ry, 0, Math.PI * 2);
+				ctx.fill();
+				ctx.restore();
+			};
+
+			for (const a of outerSlotAngles) {
+				paintLightPool(a, outerRadius - 0.95, 26, 46, 0.14);
+			}
+			for (const a of innerSlotAngles) {
+				paintLightPool(a, innerRadius + 0.95, 24, 42, 0.12);
+			}
 		}
 		const tex = new THREE.CanvasTexture(canvas);
 		tex.colorSpace = THREE.SRGBColorSpace;
+		tex.anisotropy = anisotropy;
+		tex.needsUpdate = true;
+		return tex;
+	}
+
+	function createWoodBenchTexture(
+		THREE: typeof ThreeTypes,
+		anisotropy: number
+	): ThreeTypes.CanvasTexture {
+		const canvas = document.createElement('canvas');
+		canvas.width = 256;
+		canvas.height = 128;
+		const ctx = canvas.getContext('2d');
+		if (ctx) {
+			ctx.fillStyle = '#29221c';
+			ctx.fillRect(0, 0, 256, 128);
+			for (let y = 0; y < 128; y += 2) {
+				const shade = Math.sin(y * 0.24) * 6 + Math.cos(y * 0.67) * 3;
+				const r = Math.round(42 + shade);
+				const g = Math.round(35 + shade * 0.85);
+				const b = Math.round(29 + shade * 0.7);
+				ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+				ctx.fillRect(0, y, 256, 2);
+			}
+			// Soft overhead gallery sheen across bench top
+			const sheen = ctx.createLinearGradient(0, 0, 256, 0);
+			sheen.addColorStop(0, 'rgba(255, 244, 224, 0)');
+			sheen.addColorStop(0.5, 'rgba(255, 244, 224, 0.06)');
+			sheen.addColorStop(1, 'rgba(255, 244, 224, 0)');
+			ctx.fillStyle = sheen;
+			ctx.fillRect(0, 0, 256, 128);
+		}
+		const tex = new THREE.CanvasTexture(canvas);
+		tex.colorSpace = THREE.SRGBColorSpace;
+		tex.anisotropy = anisotropy;
 		tex.needsUpdate = true;
 		return tex;
 	}
@@ -153,25 +303,27 @@
 		canvas.height = 512;
 		const ctx = canvas.getContext('2d');
 		if (ctx) {
+			// Realistic 3000K warm-white museum track-light wall wash cone
 			ctx.save();
-			ctx.translate(128, 186);
-			ctx.scale(1, 1.3);
-			const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, 128);
-			grad.addColorStop(0, 'rgba(250, 189, 52, 0.86)');
-			grad.addColorStop(0.32, 'rgba(250, 179, 4, 0.44)');
-			grad.addColorStop(0.66, 'rgba(250, 179, 4, 0.14)');
-			grad.addColorStop(1, 'rgba(250, 179, 4, 0)');
+			ctx.translate(128, 168);
+			ctx.scale(0.95, 1.45);
+			const grad = ctx.createRadialGradient(0, 0, 6, 0, 0, 132);
+			grad.addColorStop(0, 'rgba(255, 245, 226, 0.42)');
+			grad.addColorStop(0.28, 'rgba(255, 236, 204, 0.24)');
+			grad.addColorStop(0.62, 'rgba(255, 224, 178, 0.08)');
+			grad.addColorStop(1, 'rgba(255, 218, 168, 0)');
 			ctx.fillStyle = grad;
-			ctx.fillRect(-128, -186, 256, 512);
+			ctx.fillRect(-132, -168, 264, 512);
 			ctx.restore();
 
-			// Vertical mask so warm gallery light pours downward from top of frame
+			// Vertical beam falloff mask (soft scalloped top above frame, fading cleanly below)
 			ctx.globalCompositeOperation = 'destination-in';
 			const mask = ctx.createLinearGradient(0, 0, 0, 512);
-			mask.addColorStop(0, 'rgba(255,255,255,1)');
-			mask.addColorStop(0.4, 'rgba(255,255,255,1)');
-			mask.addColorStop(0.7, 'rgba(255,255,255,0.16)');
-			mask.addColorStop(0.9, 'rgba(255,255,255,0)');
+			mask.addColorStop(0, 'rgba(255,255,255,0)');
+			mask.addColorStop(0.14, 'rgba(255,255,255,0.85)');
+			mask.addColorStop(0.36, 'rgba(255,255,255,1)');
+			mask.addColorStop(0.76, 'rgba(255,255,255,0.28)');
+			mask.addColorStop(0.96, 'rgba(255,255,255,0)');
 			mask.addColorStop(1, 'rgba(255,255,255,0)');
 			ctx.fillStyle = mask;
 			ctx.fillRect(0, 0, 256, 512);
@@ -188,9 +340,9 @@
 		canvas.height = 256;
 		const ctx = canvas.getContext('2d');
 		if (ctx) {
-			const grad = ctx.createRadialGradient(128, 128, 32, 128, 128, 128);
-			grad.addColorStop(0, 'rgba(0, 0, 0, 0.56)');
-			grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.28)');
+			const grad = ctx.createRadialGradient(128, 128, 36, 128, 128, 128);
+			grad.addColorStop(0, 'rgba(0, 0, 0, 0.68)');
+			grad.addColorStop(0.52, 'rgba(0, 0, 0, 0.34)');
 			grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
 			ctx.fillStyle = grad;
 			ctx.fillRect(0, 0, 256, 256);
@@ -333,15 +485,28 @@
 					return res;
 				};
 
-				// Outer curved wall
+				const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+				const outerAngles: number[] = [];
+				for (let s = 0; s < OUTER_SLOTS; s++) outerAngles.push(s * STEP);
+				const innerAngles: number[] = [];
+				for (let k = 0; k < INNER_SLOTS; k++) {
+					innerAngles.push(((k + 0.5) * Math.PI * 2) / INNER_SLOTS);
+				}
+
+				// 1. Matte plaster / micro-cement curved walls
 				const outerWallTex = track(
-					createVerticalGradientTexture(THREE, [
-						[0, '#131313'],
-						[0.2, '#232323'],
-						[0.62, '#222222'],
-						[0.86, '#1c1c1c'],
-						[1, '#111111']
-					])
+					createPlasterWallTexture(
+						THREE,
+						[
+							[0, '#121214'],
+							[0.14, '#212124'],
+							[0.52, '#252528'],
+							[0.84, '#1e1e21'],
+							[1, '#101012']
+						],
+						18,
+						maxAniso
+					)
 				);
 				const outerWallGeo = track(new THREE.CylinderGeometry(R, R, H, 160, 1, true));
 				const outerWallMat = track(
@@ -351,14 +516,19 @@
 				outerWall.position.y = H / 2;
 				scene.add(outerWall);
 
-				// Inner curved pillar
 				const innerWallTex = track(
-					createVerticalGradientTexture(THREE, [
-						[0, '#151515'],
-						[0.3, '#262626'],
-						[0.8, '#212121'],
-						[1, '#121212']
-					])
+					createPlasterWallTexture(
+						THREE,
+						[
+							[0, '#131315'],
+							[0.16, '#232326'],
+							[0.58, '#27272a'],
+							[0.86, '#1f1f22'],
+							[1, '#111113']
+						],
+						12,
+						maxAniso
+					)
 				);
 				const innerWallGeo = track(new THREE.CylinderGeometry(RIN, RIN, H, 120, 1, true));
 				const innerWallMat = track(
@@ -368,8 +538,18 @@
 				innerWall.position.y = H / 2;
 				scene.add(innerWall);
 
-				// Floor & Ceiling
-				const floorTex = track(createFloorTexture(THREE, RIN / R));
+				// 2. Dark polished concrete floor with baked 3000K artwork light pools
+				const floorTex = track(
+					createPolishedConcreteFloorTexture(
+						THREE,
+						RIN / R,
+						outerAngles,
+						innerAngles,
+						R,
+						RIN,
+						maxAniso
+					)
+				);
 				const floorGeo = track(new THREE.CircleGeometry(R, 160));
 				const floorMat = track(new THREE.MeshBasicMaterial({ map: floorTex }));
 				const floor = new THREE.Mesh(floorGeo, floorMat);
@@ -378,14 +558,182 @@
 
 				const ceilGeo = track(new THREE.CircleGeometry(R, 160));
 				const ceilMat = track(
-					new THREE.MeshBasicMaterial({ color: '#171717', side: THREE.BackSide })
+					new THREE.MeshBasicMaterial({ color: '#141416', side: THREE.BackSide })
 				);
 				const ceiling = new THREE.Mesh(ceilGeo, ceilMat);
 				ceiling.rotation.x = -Math.PI / 2;
 				ceiling.position.y = H;
 				scene.add(ceiling);
 
-				// Shared materials & textures
+				// 3. Architectural Trim — Recessed Shadow-Gap Skirting & Ceiling Cove Reveal
+				const skirtingMat = track(new THREE.MeshBasicMaterial({ color: '#0c0c0e', side: THREE.DoubleSide }));
+				const trimCatchMat = track(new THREE.MeshBasicMaterial({ color: '#2b2b2f', side: THREE.DoubleSide }));
+				const coveGlowMat = track(new THREE.MeshBasicMaterial({ color: '#473f34', side: THREE.DoubleSide }));
+
+				const outerSkirtGeo = track(new THREE.CylinderGeometry(R - 0.014, R - 0.014, 0.16, 160, 1, true));
+				const outerSkirt = new THREE.Mesh(outerSkirtGeo, skirtingMat);
+				outerSkirt.position.y = 0.08;
+				scene.add(outerSkirt);
+
+				const outerTrimGeo = track(new THREE.CylinderGeometry(R - 0.016, R - 0.016, 0.014, 160, 1, true));
+				const outerTrim = new THREE.Mesh(outerTrimGeo, trimCatchMat);
+				outerTrim.position.y = 0.166;
+				scene.add(outerTrim);
+
+				const innerSkirtGeo = track(new THREE.CylinderGeometry(RIN + 0.014, RIN + 0.014, 0.16, 120, 1, true));
+				const innerSkirt = new THREE.Mesh(innerSkirtGeo, skirtingMat);
+				innerSkirt.position.y = 0.08;
+				scene.add(innerSkirt);
+
+				const innerTrimGeo = track(new THREE.CylinderGeometry(RIN + 0.016, RIN + 0.016, 0.014, 120, 1, true));
+				const innerTrim = new THREE.Mesh(innerTrimGeo, trimCatchMat);
+				innerTrim.position.y = 0.166;
+				scene.add(innerTrim);
+
+				// Subtle ceiling perimeter cove indirect light strips
+				const outerCoveGeo = track(new THREE.TorusGeometry(R - 0.09, 0.016, 6, 160));
+				const outerCove = new THREE.Mesh(outerCoveGeo, coveGlowMat);
+				outerCove.rotation.x = Math.PI / 2;
+				outerCove.position.y = H - 0.04;
+				scene.add(outerCove);
+
+				const innerCoveGeo = track(new THREE.TorusGeometry(RIN + 0.09, 0.016, 6, 120));
+				const innerCove = new THREE.Mesh(innerCoveGeo, coveGlowMat);
+				innerCove.rotation.x = Math.PI / 2;
+				innerCove.position.y = H - 0.04;
+				scene.add(innerCove);
+
+				// 4. Overhead Curved Track-Light Rails & Instanced Matte-Black Spotlights
+				const trackRailY = 5.42;
+				const outerTrackR = R - 1.48;
+				const innerTrackR = RIN + 1.48;
+				const trackRailMat = track(new THREE.MeshBasicMaterial({ color: '#111113' }));
+				const rodMat = track(new THREE.MeshBasicMaterial({ color: '#1b1b1e' }));
+				const lampBodyMat = track(new THREE.MeshBasicMaterial({ color: '#141416' }));
+				const lampLensMat = track(new THREE.MeshBasicMaterial({ color: '#fff3dc' }));
+
+				const outerTrackGeo = track(new THREE.TorusGeometry(outerTrackR, 0.024, 8, 160));
+				const outerTrack = new THREE.Mesh(outerTrackGeo, trackRailMat);
+				outerTrack.rotation.x = Math.PI / 2;
+				outerTrack.position.y = trackRailY;
+				scene.add(outerTrack);
+
+				const innerTrackGeo = track(new THREE.TorusGeometry(innerTrackR, 0.024, 8, 120));
+				const innerTrack = new THREE.Mesh(innerTrackGeo, trackRailMat);
+				innerTrack.rotation.x = Math.PI / 2;
+				innerTrack.position.y = trackRailY;
+				scene.add(innerTrack);
+
+				// Suspension rods holding track rails from ceiling
+				const rodHeight = H - trackRailY;
+				const rodGeo = track(new THREE.CylinderGeometry(0.008, 0.008, rodHeight, 6));
+				const rodCount = 20;
+				const rodInst = track(new THREE.InstancedMesh(rodGeo, rodMat, rodCount));
+				const rodDummy = new THREE.Object3D();
+				for (let i = 0; i < 12; i++) {
+					const a = (i / 12) * Math.PI * 2;
+					rodDummy.position.set(outerTrackR * Math.cos(a), trackRailY + rodHeight / 2, outerTrackR * Math.sin(a));
+					rodDummy.rotation.set(0, 0, 0);
+					rodDummy.updateMatrix();
+					rodInst.setMatrixAt(i, rodDummy.matrix);
+				}
+				for (let i = 0; i < 8; i++) {
+					const a = (i / 8) * Math.PI * 2;
+					rodDummy.position.set(innerTrackR * Math.cos(a), trackRailY + rodHeight / 2, innerTrackR * Math.sin(a));
+					rodDummy.rotation.set(0, 0, 0);
+					rodDummy.updateMatrix();
+					rodInst.setMatrixAt(12 + i, rodDummy.matrix);
+				}
+				rodInst.instanceMatrix.needsUpdate = true;
+				scene.add(rodInst);
+
+				// Instanced cylindrical gallery spotlight cans + glowing 3000K lenses aimed at every painting
+				const totalLights = OUTER_SLOTS + INNER_SLOTS;
+				const lampBodyGeo = track(new THREE.CylinderGeometry(0.04, 0.05, 0.19, 10));
+				lampBodyGeo.rotateX(Math.PI / 2); // Align cylinder along +Z so lookAt aims lens at target
+				const lampLensGeo = track(new THREE.CircleGeometry(0.036, 10));
+				lampLensGeo.translate(0, 0, 0.098);
+
+				const lampBodyInst = track(new THREE.InstancedMesh(lampBodyGeo, lampBodyMat, totalLights));
+				const lampLensInst = track(new THREE.InstancedMesh(lampLensGeo, lampLensMat, totalLights));
+				const lampDummy = new THREE.Object3D();
+
+				let lightIdx = 0;
+				for (const a of outerAngles) {
+					lampDummy.position.set(outerTrackR * Math.cos(a), trackRailY - 0.12, outerTrackR * Math.sin(a));
+					lampDummy.lookAt((R - 0.02) * Math.cos(a), PY + 0.1, (R - 0.02) * Math.sin(a));
+					lampDummy.updateMatrix();
+					lampBodyInst.setMatrixAt(lightIdx, lampDummy.matrix);
+					lampLensInst.setMatrixAt(lightIdx, lampDummy.matrix);
+					lightIdx += 1;
+				}
+				for (const a of innerAngles) {
+					lampDummy.position.set(innerTrackR * Math.cos(a), trackRailY - 0.12, innerTrackR * Math.sin(a));
+					lampDummy.lookAt((RIN + 0.02) * Math.cos(a), PY + 0.1, (RIN + 0.02) * Math.sin(a));
+					lampDummy.updateMatrix();
+					lampBodyInst.setMatrixAt(lightIdx, lampDummy.matrix);
+					lampLensInst.setMatrixAt(lightIdx, lampDummy.matrix);
+					lightIdx += 1;
+				}
+				lampBodyInst.instanceMatrix.needsUpdate = true;
+				lampLensInst.instanceMatrix.needsUpdate = true;
+				scene.add(lampBodyInst);
+				scene.add(lampLensInst);
+
+				// 5. Minimalist Low Gallery Benches spaced cleanly along corridor midline
+				const benchCount = 6;
+				const benchRadius = (R + RIN) / 2;
+				const benchTopTex = track(createWoodBenchTexture(THREE, maxAniso));
+				const benchTopMat = track(new THREE.MeshBasicMaterial({ map: benchTopTex }));
+				const benchEdgeMat = track(new THREE.MeshBasicMaterial({ color: '#1e1915' }));
+				const benchLegMat = track(new THREE.MeshBasicMaterial({ color: '#101012' }));
+				const benchShadowTex = track(createShadowTexture(THREE));
+				const benchShadowMat = track(
+					new THREE.MeshBasicMaterial({
+						map: benchShadowTex,
+						transparent: true,
+						depthWrite: false,
+						opacity: 0.85
+					})
+				);
+
+				const benchTopGeo = track(new THREE.BoxGeometry(2.15, 0.068, 0.56));
+				const benchBevelGeo = track(new THREE.BoxGeometry(2.16, 0.014, 0.57));
+				const benchLegGeo = track(new THREE.BoxGeometry(0.11, 0.36, 0.44));
+				const benchShadowGeo = track(new THREE.PlaneGeometry(2.7, 1.15));
+				benchShadowGeo.rotateX(-Math.PI / 2);
+
+				for (let b = 0; b < benchCount; b++) {
+					const a = ((b + 0.5) / benchCount) * Math.PI * 2;
+					const benchGroup = new THREE.Group();
+					benchGroup.position.set(benchRadius * Math.cos(a), 0, benchRadius * Math.sin(a));
+					// Orient bench lengthwise along corridor tangent
+					benchGroup.rotation.y = -a + Math.PI / 2;
+
+					const bShadow = new THREE.Mesh(benchShadowGeo, benchShadowMat);
+					bShadow.position.y = 0.005;
+					benchGroup.add(bShadow);
+
+					const seat = new THREE.Mesh(benchTopGeo, benchTopMat);
+					seat.position.y = 0.394;
+					benchGroup.add(seat);
+
+					const seatRim = new THREE.Mesh(benchBevelGeo, benchEdgeMat);
+					seatRim.position.y = 0.358;
+					benchGroup.add(seatRim);
+
+					const legL = new THREE.Mesh(benchLegGeo, benchLegMat);
+					legL.position.set(-0.74, 0.18, 0);
+					benchGroup.add(legL);
+
+					const legR = new THREE.Mesh(benchLegGeo, benchLegMat);
+					legR.position.set(0.74, 0.18, 0);
+					benchGroup.add(legR);
+
+					scene.add(benchGroup);
+				}
+
+				// Shared artwork materials & textures
 				const glowTex = track(createSpotlightTexture(THREE));
 				const shadowTex = track(createShadowTexture(THREE));
 				const glowMat = track(
@@ -403,8 +751,9 @@
 						depthWrite: false
 					})
 				);
-				const frameMat = track(new THREE.MeshBasicMaterial({ color: '#b98a2f' }));
-				const innerMatteMat = track(new THREE.MeshBasicMaterial({ color: '#191919' }));
+				const frameMat = track(new THREE.MeshBasicMaterial({ color: '#131315' }));
+				const frameTopCatchMat = track(new THREE.MeshBasicMaterial({ color: '#33302c' }));
+				const innerMatteMat = track(new THREE.MeshBasicMaterial({ color: '#09090a' }));
 				const placeholderMat = track(new THREE.MeshBasicMaterial({ color: '#242424' }));
 				const hitPadMat = track(
 					new THREE.MeshBasicMaterial({
@@ -417,7 +766,6 @@
 				// Unique artwork texture cache (loads each painting image only ONCE)
 				const textureLoader = new THREE.TextureLoader();
 				textureLoader.setCrossOrigin('anonymous');
-				const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
 				const artMaterials = new Map<string, ThreeTypes.MeshBasicMaterial>();
 				const labelEntries: Array<{
@@ -602,34 +950,41 @@
 						group.lookAt(px * 2, 0, pz * 2);
 					}
 
-					// 1. Curved warm Padauk gold spotlight glow
+					// 1. Curved 3000K warm-white museum track-light wall wash
 					const glowGeo = createCurvedGlowGeo(pw, ph, radius, wall === 'outer' ? 1 : -1);
 					const glowMesh = new THREE.Mesh(glowGeo, glowMat);
-					glowMesh.position.set(0, PY + 0.276 * ph, 0.005);
+					glowMesh.position.set(0, PY + 0.3 * ph, 0.005);
 					group.add(glowMesh);
 
-					// 2. Soft drop shadow
+					// 2. Soft gallery wall drop shadow
 					const shadowGeo = track(new THREE.PlaneGeometry(pw * 1.24, ph * 1.18));
 					const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
-					shadowMesh.position.set(0.04, PY - 0.05, 0.01);
+					shadowMesh.position.set(0.03, PY - 0.06, 0.01);
 					group.add(shadowMesh);
 
-					// 3. Antique Padauk gold frame + dark inner bevel
-					const frameGeo = track(new THREE.BoxGeometry(pw + 0.075, ph + 0.075, 0.055));
+					// 3. Sleek Matte Black museum frame + top bevel catch-light + shadow-gap recess
+					const frameW = pw + 0.088;
+					const frameH = ph + 0.088;
+					const frameGeo = track(new THREE.BoxGeometry(frameW, frameH, 0.064));
 					const frameMesh = new THREE.Mesh(frameGeo, frameMat);
-					frameMesh.position.set(0, PY, 0.042);
+					frameMesh.position.set(0, PY, 0.044);
 					group.add(frameMesh);
 
-					const matteGeo = track(new THREE.BoxGeometry(pw + 0.024, ph + 0.024, 0.062));
+					const topBevelGeo = track(new THREE.BoxGeometry(frameW, 0.01, 0.066));
+					const topBevelMesh = new THREE.Mesh(topBevelGeo, frameTopCatchMat);
+					topBevelMesh.position.set(0, PY + frameH / 2 - 0.005, 0.045);
+					group.add(topBevelMesh);
+
+					const matteGeo = track(new THREE.BoxGeometry(pw + 0.026, ph + 0.026, 0.07));
 					const matteMesh = new THREE.Mesh(matteGeo, innerMatteMat);
-					matteMesh.position.set(0, PY, 0.044);
+					matteMesh.position.set(0, PY, 0.045);
 					group.add(matteMesh);
 
 					// 4. Artwork plane
 					const printGeo = track(new THREE.PlaneGeometry(pw, ph));
 					const printMat = artMaterials.get(artwork.id) ?? placeholderMat;
 					const printMesh = new THREE.Mesh(printGeo, printMat);
-					printMesh.position.set(0, PY, 0.077);
+					printMesh.position.set(0, PY, 0.082);
 					group.add(printMesh);
 
 					// 5. Wall label aligned with painting's left edge
@@ -647,7 +1002,7 @@
 					// 6. Forgiving invisible tap hitbox extending around frame for easier mobile tapping
 					const hitPadGeo = track(new THREE.PlaneGeometry(pw + 0.34, ph + 0.34));
 					const hitPadMesh = new THREE.Mesh(hitPadGeo, hitPadMat);
-					hitPadMesh.position.set(0, PY, 0.08);
+					hitPadMesh.position.set(0, PY, 0.084);
 					group.add(hitPadMesh);
 
 					scene.add(group);
