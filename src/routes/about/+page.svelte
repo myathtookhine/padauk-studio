@@ -110,7 +110,7 @@
 	}
 
 	.about__title {
-		font-size: var(--text-3xl);
+		font-size: clamp(1.375rem, 5.4vw, var(--text-3xl));
 		font-weight: 700;
 	}
 
