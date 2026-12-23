@@ -24,8 +24,23 @@
 	let categoryMap = $state<Record<string, string>>({});
 	let loading = $state(true);
 	let reordering = $state(false);
+
+	let listEl = $state<HTMLDivElement | null>(null);
 	let draggedId = $state<string | null>(null);
-	let dragOverId = $state<string | null>(null);
+	let dragFromIndex = $state<number | null>(null);
+	let dragOverIndex = $state<number | null>(null);
+	let dragOffsetY = $state(0);
+
+	let holdTimer: ReturnType<typeof setTimeout> | null = null;
+	let pendingDragId: string | null = null;
+	let pressStartX = 0;
+	let pressStartY = 0;
+	let dragStartY = 0;
+	let dragStartScrollY = 0;
+	let lastPointerY = 0;
+	let activePointerId: number | null = null;
+	let suppressClickUntil = 0;
+	let autoScrollFrame: number | null = null;
 
 	let previewOpen = $state(false);
 	let previewArtwork = $state<Artwork | null>(null);
@@ -170,42 +185,213 @@
 		moveArtwork(index, 0, 'Moved to top of homepage');
 	}
 
-	function handleDragStart(e: DragEvent, id: string) {
-		if (reordering) {
+	function clearHoldTimer() {
+		if (holdTimer) {
+			clearTimeout(holdTimer);
+			holdTimer = null;
+		}
+		pendingDragId = null;
+	}
+
+	function stopAutoScroll() {
+		if (autoScrollFrame !== null) {
+			cancelAnimationFrame(autoScrollFrame);
+			autoScrollFrame = null;
+		}
+	}
+
+	function preventTouchScroll(e: TouchEvent) {
+		if (draggedId) {
 			e.preventDefault();
+		}
+	}
+
+	function computeDropIndex(pointerY: number): number {
+		if (!listEl || artworks.length === 0) return 0;
+		const rows = Array.from(listEl.querySelectorAll<HTMLElement>('[data-art-index]'));
+		if (rows.length === 0) return 0;
+
+		let target = rows.length - 1;
+		for (let i = 0; i < rows.length; i++) {
+			const rect = rows[i].getBoundingClientRect();
+			const midY = rect.top + rect.height / 2;
+			if (pointerY < midY) {
+				target = i;
+				break;
+			}
+		}
+		return target;
+	}
+
+	function runAutoScroll() {
+		if (!draggedId) {
+			stopAutoScroll();
 			return;
 		}
+		const topEdge = 90;
+		const bottomEdge = window.innerHeight - 115;
+		let delta = 0;
+		if (lastPointerY < topEdge) {
+			delta = -Math.ceil(((topEdge - lastPointerY) / topEdge) * 14);
+		} else if (lastPointerY > bottomEdge) {
+			delta = Math.ceil(((lastPointerY - bottomEdge) / 115) * 14);
+		}
+		if (delta !== 0) {
+			window.scrollBy(0, delta);
+			dragOffsetY = lastPointerY - dragStartY + (window.scrollY - dragStartScrollY);
+			dragOverIndex = computeDropIndex(lastPointerY);
+		}
+		autoScrollFrame = requestAnimationFrame(runAutoScroll);
+	}
+
+	function activatePointerDrag(id: string, clientY: number) {
+		const idx = artworks.findIndex((a) => a.id === id);
+		if (idx < 0) return;
 		draggedId = id;
-		if (e.dataTransfer) {
-			e.dataTransfer.effectAllowed = 'move';
-			e.dataTransfer.setData('text/plain', id);
+		dragFromIndex = idx;
+		dragOverIndex = idx;
+		dragStartY = clientY;
+		dragStartScrollY = window.scrollY;
+		lastPointerY = clientY;
+		dragOffsetY = 0;
+		if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+			navigator.vibrate(12);
+		}
+		window.addEventListener('touchmove', preventTouchScroll, { passive: false });
+		stopAutoScroll();
+		autoScrollFrame = requestAnimationFrame(runAutoScroll);
+	}
+
+	function detachPointerListeners() {
+		window.removeEventListener('pointermove', handleGlobalPointerMove);
+		window.removeEventListener('pointerup', handleGlobalPointerEnd);
+		window.removeEventListener('pointercancel', handleGlobalPointerCancel);
+		window.removeEventListener('touchmove', preventTouchScroll);
+		stopAutoScroll();
+	}
+
+	function attachPointerListeners() {
+		window.addEventListener('pointermove', handleGlobalPointerMove);
+		window.addEventListener('pointerup', handleGlobalPointerEnd);
+		window.addEventListener('pointercancel', handleGlobalPointerCancel);
+	}
+
+	function handleGlobalPointerMove(e: PointerEvent) {
+		if (activePointerId !== null && e.pointerId !== activePointerId) return;
+
+		if (pendingDragId && !draggedId) {
+			const moved = Math.hypot(e.clientX - pressStartX, e.clientY - pressStartY);
+			if (moved > 8) {
+				clearHoldTimer();
+				detachPointerListeners();
+				activePointerId = null;
+			}
+			return;
+		}
+
+		if (!draggedId) return;
+		lastPointerY = e.clientY;
+		dragOffsetY = e.clientY - dragStartY + (window.scrollY - dragStartScrollY);
+		dragOverIndex = computeDropIndex(e.clientY);
+	}
+
+	function finishPointerDrag(commit: boolean) {
+		clearHoldTimer();
+		detachPointerListeners();
+		activePointerId = null;
+
+		const from = dragFromIndex;
+		const to = dragOverIndex;
+		const wasDragging = draggedId !== null;
+
+		draggedId = null;
+		dragFromIndex = null;
+		dragOverIndex = null;
+		dragOffsetY = 0;
+
+		if (wasDragging) {
+			suppressClickUntil = Date.now() + 300;
+			if (commit && from !== null && to !== null && from !== to) {
+				moveArtwork(from, to);
+			}
 		}
 	}
 
-	function handleDragOver(e: DragEvent, targetId: string) {
-		if (!draggedId || draggedId === targetId) return;
-		e.preventDefault();
-		if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-		dragOverId = targetId;
+	function handleGlobalPointerEnd(e: PointerEvent) {
+		if (activePointerId !== null && e.pointerId !== activePointerId) return;
+		finishPointerDrag(true);
 	}
 
-	function handleDrop(e: DragEvent, targetId: string) {
-		e.preventDefault();
-		const sourceId = draggedId;
-		draggedId = null;
-		dragOverId = null;
-		if (!sourceId || sourceId === targetId) return;
-		const fromIndex = artworks.findIndex((a) => a.id === sourceId);
-		const toIndex = artworks.findIndex((a) => a.id === targetId);
-		if (fromIndex >= 0 && toIndex >= 0) {
-			moveArtwork(fromIndex, toIndex);
+	function handleGlobalPointerCancel(e: PointerEvent) {
+		if (activePointerId !== null && e.pointerId !== activePointerId) return;
+		finishPointerDrag(false);
+	}
+
+	function startHandlePointerDown(e: PointerEvent, id: string) {
+		if (reordering || artworks.length <= 1 || !e.isPrimary) return;
+		if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+		e.stopPropagation();
+		if (e.pointerType === 'mouse') {
+			e.preventDefault();
+		}
+
+		clearHoldTimer();
+		activePointerId = e.pointerId;
+		pressStartX = e.clientX;
+		pressStartY = e.clientY;
+		attachPointerListeners();
+
+		if (e.pointerType === 'mouse') {
+			activatePointerDrag(id, e.clientY);
+		} else {
+			pendingDragId = id;
+			const startY = e.clientY;
+			holdTimer = setTimeout(() => {
+				if (pendingDragId === id) {
+					pendingDragId = null;
+					activatePointerDrag(id, startY);
+				}
+			}, 140);
 		}
 	}
 
-	function handleDragEnd() {
-		draggedId = null;
-		dragOverId = null;
+	function startRowPointerDown(e: PointerEvent, id: string) {
+		if (reordering || artworks.length <= 1 || !e.isPrimary) return;
+		if (e.pointerType === 'mouse') return;
+
+		const target = e.target as HTMLElement | null;
+		if (target?.closest('button')) return;
+
+		clearHoldTimer();
+		activePointerId = e.pointerId;
+		pressStartX = e.clientX;
+		pressStartY = e.clientY;
+		pendingDragId = id;
+		const startY = e.clientY;
+		attachPointerListeners();
+
+		holdTimer = setTimeout(() => {
+			if (pendingDragId === id) {
+				pendingDragId = null;
+				activatePointerDrag(id, startY);
+			}
+		}, 300);
 	}
+
+	function handleRowClickCapture(e: MouseEvent) {
+		if (Date.now() < suppressClickUntil) {
+			e.preventDefault();
+			e.stopPropagation();
+		}
+	}
+
+	$effect(() => {
+		return () => {
+			clearHoldTimer();
+			detachPointerListeners();
+		};
+	});
 </script>
 
 <svelte:window onkeydown={handleWindowKeydown} />
@@ -213,7 +399,7 @@
 <section class="section-head">
 	<div>
 		<h1>Artworks</h1>
-		<p>Reorder artworks to control what appears at the top of your homepage. Click any thumbnail to preview.</p>
+		<p>Hold and drag or use the arrows to set what appears at the top of your homepage.</p>
 	</div>
 	<Button href="/admin/artworks/new" variant="primary" size="sm">
 		<Plus size={16} weight="bold" />
@@ -228,27 +414,39 @@
 		{/each}
 	</div>
 {:else if artworks.length > 0}
-	<div class="art-list" role="list">
+	<div class="art-list" role="list" bind:this={listEl}>
 		{#each artworks as art, idx (art.id)}
 			<div
 				class={[
 					'art-row',
 					draggedId === art.id && 'art-row--dragging',
-					dragOverId === art.id && 'art-row--dragover'
+					draggedId !== null &&
+						draggedId !== art.id &&
+						dragOverIndex === idx &&
+						dragFromIndex !== null &&
+						idx < dragFromIndex &&
+						'art-row--drop-before',
+					draggedId !== null &&
+						draggedId !== art.id &&
+						dragOverIndex === idx &&
+						dragFromIndex !== null &&
+						idx > dragFromIndex &&
+						'art-row--drop-after'
 				]}
 				role="listitem"
-				draggable={artworks.length > 1 && !reordering}
-				ondragstart={(e) => handleDragStart(e, art.id)}
-				ondragover={(e) => handleDragOver(e, art.id)}
-				ondragleave={() => {
-					if (dragOverId === art.id) dragOverId = null;
-				}}
-				ondrop={(e) => handleDrop(e, art.id)}
-				ondragend={handleDragEnd}
+				data-art-index={idx}
+				style:transform={draggedId === art.id ? `translate3d(0, ${dragOffsetY}px, 0) scale(1.015)` : undefined}
+				onpointerdown={(e) => startRowPointerDown(e, art.id)}
+				onclickcapture={handleRowClickCapture}
 			>
 				<div class="art-row__main">
 					{#if artworks.length > 1}
-						<span class="drag-handle" title="Drag to reorder" aria-hidden="true">
+						<span
+							class="drag-handle"
+							title="Hold and drag to reorder"
+							aria-hidden="true"
+							onpointerdown={(e) => startHandlePointerDown(e, art.id)}
+						>
 							<DotsSixVertical size={18} weight="bold" />
 						</span>
 					{/if}
@@ -482,30 +680,47 @@
 	}
 
 	.art-row--dragging {
-		opacity: 0.45;
+		position: relative;
+		z-index: 20;
+		border-color: var(--color-primary);
+		background-color: var(--bg-elevated);
+		box-shadow: var(--shadow-pill);
+		user-select: none;
+		-webkit-user-select: none;
+		transition: none;
 	}
 
-	.art-row--dragover {
-		border-color: var(--color-primary);
+	.art-row--drop-before {
+		border-top-color: var(--color-primary);
 		box-shadow: 0 -2px 0 0 var(--color-primary);
+	}
+
+	.art-row--drop-after {
+		border-bottom-color: var(--color-primary);
+		box-shadow: 0 2px 0 0 var(--color-primary);
 	}
 
 	.art-row__main {
 		display: flex;
 		align-items: center;
-		gap: 0.85rem;
+		gap: 0.75rem;
 		flex: 1;
 		min-width: 0;
 	}
 
 	.drag-handle {
-		display: none;
+		display: inline-flex;
 		align-items: center;
 		justify-content: center;
+		width: 28px;
+		min-height: 44px;
 		color: var(--text-subtle);
 		cursor: grab;
 		flex-shrink: 0;
-		margin-left: -0.25rem;
+		margin-left: -0.35rem;
+		touch-action: none;
+		user-select: none;
+		-webkit-user-select: none;
 		transition: color var(--duration-fast) var(--ease-out);
 
 		&:hover {
@@ -514,12 +729,7 @@
 
 		&:active {
 			cursor: grabbing;
-		}
-	}
-
-	@media (min-width: 640px) {
-		.drag-handle {
-			display: inline-flex;
+			color: var(--color-primary);
 		}
 	}
 
