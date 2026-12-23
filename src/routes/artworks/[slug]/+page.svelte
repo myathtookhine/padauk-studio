@@ -357,29 +357,13 @@
 						{#if prevArtwork}
 							<a href="/artworks/{prevArtwork.slug}" class="neighbour neighbour--prev">
 								<ArrowLeft size={16} weight="bold" />
-								<span class="neighbour__text">
-									<span class="neighbour__label">{i18n.t.gallery.previous}</span>
-									<span class={['neighbour__title', isUntitledArtwork(prevArtwork) && 'neighbour__title--untitled']}>
-										{isUntitledArtwork(prevArtwork)
-											? i18n.t.gallery.untitled
-											: i18n.pick(prevArtwork.title_en, prevArtwork.title_my)}
-									</span>
-								</span>
+								<span class="neighbour__label">{i18n.t.gallery.previous}</span>
 							</a>
 						{/if}
 
 						{#if nextArtwork}
 							<a href="/artworks/{nextArtwork.slug}" class="neighbour neighbour--next">
-								<span class="neighbour__text">
-									<span class="neighbour__label">
-										{i18n.t.gallery.next}:
-									</span>
-									<span class={['neighbour__title', isUntitledArtwork(nextArtwork) && 'neighbour__title--untitled']}>
-										{isUntitledArtwork(nextArtwork)
-											? i18n.t.gallery.untitled
-											: i18n.pick(nextArtwork.title_en, nextArtwork.title_my)}
-									</span>
-								</span>
+								<span class="neighbour__label">{i18n.t.gallery.next}</span>
 								<ArrowRight size={16} weight="bold" />
 							</a>
 						{/if}
@@ -754,23 +738,9 @@
 		margin-left: auto;
 	}
 
-	.neighbour__text {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.35rem;
-	}
-
 	.neighbour__label {
 		font-weight: 500;
 		color: var(--text-primary);
-	}
-
-	.neighbour__title {
-		color: var(--text-muted);
-	}
-
-	.neighbour__title--untitled {
-		font-style: italic;
 	}
 
 	.lightbox {

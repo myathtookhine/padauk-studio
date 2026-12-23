@@ -3,7 +3,6 @@
 	import MasonryGrid from '$components/MasonryGrid.svelte';
 	import Tabs from '$components/ui/Tabs.svelte';
 	import EmptyState from '$components/ui/EmptyState.svelte';
-	import Button from '$components/ui/Button.svelte';
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
 	import { getSupabase, isSupabaseConfigured } from '$lib/supabase';
@@ -99,11 +98,6 @@
 			<EmptyState title={i18n.t.gallery.emptyTitle} subtitle={i18n.t.gallery.emptySubtitle}>
 				{#snippet icon()}
 					<Images size={26} weight="duotone" />
-				{/snippet}
-				{#snippet action()}
-					<Button href="/admin" variant="primary" size="md">
-						{i18n.t.gallery.openAdmin}
-					</Button>
 				{/snippet}
 			</EmptyState>
 		</div>

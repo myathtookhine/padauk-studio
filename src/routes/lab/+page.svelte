@@ -3,7 +3,6 @@
 	import Flask from 'phosphor-svelte/lib/Flask';
 	import ArrowUpRight from 'phosphor-svelte/lib/ArrowUpRight';
 	import EmptyState from '$components/ui/EmptyState.svelte';
-	import Button from '$components/ui/Button.svelte';
 	import Skeleton from '$components/ui/Skeleton.svelte';
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
@@ -129,11 +128,6 @@
 			<EmptyState title={i18n.t.lab.emptyTitle} subtitle={i18n.t.lab.emptySubtitle}>
 				{#snippet icon()}
 					<Flask size={26} weight="duotone" />
-				{/snippet}
-				{#snippet action()}
-					<Button href="/admin/lab" variant="secondary" size="md">
-						{i18n.t.gallery.openAdmin}
-					</Button>
 				{/snippet}
 			</EmptyState>
 		</div>
