@@ -101,6 +101,7 @@
 					<a
 						href={item.href}
 						class={['admin-nav__link', isNavActive(item.href) && 'admin-nav__link--active']}
+						aria-current={isNavActive(item.href) ? 'page' : undefined}
 					>
 						{item.label}
 					</a>
@@ -146,16 +147,16 @@
 	}
 
 	.admin-header__inner {
-		padding: 0.9rem 1.1rem 0.75rem;
+		padding: 0.9rem 1.1rem 0;
 		background-color: rgba(30, 30, 30, 0.92);
 		backdrop-filter: blur(14px);
 		-webkit-backdrop-filter: blur(14px);
 		border: 1px solid var(--border-subtle);
 		border-top: none;
-		border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+		border-radius: 0 0 var(--radius-sm) var(--radius-sm);
 		display: flex;
 		flex-direction: column;
-		gap: 0.85rem;
+		gap: 0.5rem;
 	}
 
 	.admin-shell {
@@ -173,7 +174,7 @@
 		}
 
 		.admin-header__inner {
-			padding: 1.1rem 1.4rem 0.85rem;
+			padding: 1.05rem 1.4rem 0;
 		}
 
 		.admin-shell {
@@ -226,9 +227,11 @@
 	.admin-nav {
 		display: flex;
 		align-items: center;
-		gap: 0.35rem;
+		gap: 0.25rem;
 		overflow-x: auto;
 		scrollbar-width: none;
+		margin-inline: -0.75rem;
+		padding-inline: 0.75rem;
 
 		&::-webkit-scrollbar {
 			display: none;
@@ -236,31 +239,36 @@
 	}
 
 	.admin-nav__link {
-		padding: 0.45rem 0.95rem;
-		border-radius: var(--radius-pill);
+		position: relative;
+		display: inline-flex;
+		align-items: center;
+		height: 42px;
+		padding: 0 0.75rem;
 		font-size: var(--text-sm);
 		font-weight: 500;
 		color: var(--text-muted);
 		white-space: nowrap;
-		transition:
-			background-color var(--duration-fast) var(--ease-out),
-			color var(--duration-fast) var(--ease-out);
+		transition: color var(--duration-fast) var(--ease-out);
 
 		&:hover {
 			color: var(--text-primary);
-			background-color: var(--bg-surface);
 		}
 	}
 
 	.admin-nav__link--active {
-		background-color: var(--color-primary);
-		color: var(--color-primary-ink);
+		color: var(--text-primary);
 		font-weight: 600;
+	}
 
-		&:hover {
-			background-color: var(--color-primary);
-			color: var(--color-primary-ink);
-		}
+	.admin-nav__link--active::after {
+		content: '';
+		position: absolute;
+		left: 0.75rem;
+		right: 0.75rem;
+		bottom: 0;
+		height: 2px;
+		background-color: var(--color-primary);
+		border-radius: 2px 2px 0 0;
 	}
 
 	.inline-code {
