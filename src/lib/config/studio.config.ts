@@ -4,6 +4,9 @@ export interface StudioConfig {
 	name: string;
 	shortName: string;
 	description: string;
+	ogDescription: string;
+	siteUrl: string;
+	ogImagePath: string;
 	defaultLocale: Locale;
 	supportedLocales: Locale[];
 	features: {
@@ -26,6 +29,10 @@ export const studioConfig: StudioConfig = {
 	name: 'Padauk Studio',
 	shortName: 'Padauk',
 	description: 'Independent Art Studio & Creative Lab',
+	ogDescription:
+		'Padauk Studio — Studio of Artist MHK. Independent art gallery and creative coding lab archiving original paintings, visual studies, and web experiments.',
+	siteUrl: 'https://padauk-studio.myathtookhine.workers.dev',
+	ogImagePath: '/og-image.png',
 	defaultLocale: 'en',
 	supportedLocales: ['en', 'my'],
 	features: {
