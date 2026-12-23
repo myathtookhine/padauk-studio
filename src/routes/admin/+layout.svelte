@@ -138,16 +138,19 @@
 		position: sticky;
 		top: 0;
 		z-index: 30;
-		background-color: rgba(30, 30, 30, 0.92);
-		backdrop-filter: blur(14px);
-		-webkit-backdrop-filter: blur(14px);
-		border-bottom: 1px solid var(--border-subtle);
+		max-width: 960px;
+		margin: 0 auto;
+		padding: 0 1rem;
 	}
 
 	.admin-header__inner {
-		max-width: 960px;
-		margin: 0 auto;
-		padding: 0.9rem 1rem 0.65rem;
+		padding: 0.9rem 1.1rem 0.75rem;
+		background-color: rgba(30, 30, 30, 0.92);
+		backdrop-filter: blur(14px);
+		-webkit-backdrop-filter: blur(14px);
+		border: 1px solid var(--border-subtle);
+		border-top: none;
+		border-radius: 0 0 var(--radius-lg) var(--radius-lg);
 		display: flex;
 		flex-direction: column;
 		gap: 0.85rem;
@@ -163,8 +166,12 @@
 	}
 
 	@media (min-width: 768px) {
+		.admin-header {
+			padding: 0 1.75rem;
+		}
+
 		.admin-header__inner {
-			padding: 1.15rem 1.75rem 0.75rem;
+			padding: 1.1rem 1.4rem 0.85rem;
 		}
 
 		.admin-shell {
