@@ -7,7 +7,6 @@
 	import BrandLogo from '$components/BrandLogo.svelte';
 	import Button from '$components/ui/Button.svelte';
 	import Alert from '$components/ui/Alert.svelte';
-	import Badge from '$components/ui/Badge.svelte';
 	import { auth } from '$lib/stores/auth.svelte';
 	import { isSupabaseConfigured } from '$lib/supabase';
 	import { adminNavItems } from '$lib/config/admin-nav';
@@ -79,7 +78,6 @@
 				<div class="admin-header__left">
 					<a href="/admin" class="admin-header__brand" aria-label="{studioConfig.name} Admin">
 						<BrandLogo variant="white" size="lg" hideWordmarkOnMobile />
-						<Badge tone="primary">Admin</Badge>
 					</a>
 				</div>
 
