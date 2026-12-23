@@ -102,7 +102,7 @@ const dictionary = {
 		}
 	},
 	my: {
-		studioName: studioConfig.name,
+		studioName: 'ပိတောက်စတူဒီယို',
 		nav: {
 			artworks: 'ပန်းချီများ',
 			lab: 'Lab',
@@ -162,7 +162,7 @@ const dictionary = {
 			}
 		},
 		about: {
-			title: `${studioConfig.name} အကြောင်း`,
+			title: 'ပိတောက်စတူဒီယို အကြောင်း',
 			subtitle: 'တစ်ကိုယ်တော် ပန်းချီစတူဒီယိုနှင့် ဖန်တီးမှုစမ်းသပ်ခန်း။',
 			contact: 'ဆက်သွယ်ရန်',
 			socials: 'လူမှုကွန်ရက်'

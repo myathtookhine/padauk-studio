@@ -60,7 +60,7 @@
 			<Button href="/" variant="icon" size="sm" ariaLabel="Back to Studio">
 				<ArrowLeft size={16} weight="bold" />
 			</Button>
-			<BrandLogo variant="white" size="md" />
+			<BrandLogo variant="white" size="md" localized={false} />
 		</div>
 
 		<div class="login-card__head">

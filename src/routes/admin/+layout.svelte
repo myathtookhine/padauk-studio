@@ -77,7 +77,7 @@
 			<div class="admin-header__row">
 				<div class="admin-header__left">
 					<a href="/admin" class="admin-header__brand" aria-label="{studioConfig.name} Admin">
-						<BrandLogo variant="white" size="lg" hideWordmarkOnMobile />
+						<BrandLogo variant="white" size="lg" hideWordmarkOnMobile localized={false} />
 					</a>
 				</div>
 

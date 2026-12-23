@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { studioConfig } from '$lib/config/studio.config';
+	import { i18n } from '$lib/i18n/index.svelte';
 
 	interface Props {
 		variant?: 'white' | 'gold';
 		showWordmark?: boolean;
 		hideWordmarkOnMobile?: boolean;
+		localized?: boolean;
 		size?: 'sm' | 'md' | 'lg';
 	}
 
@@ -12,10 +14,13 @@
 		variant = 'white',
 		showWordmark = true,
 		hideWordmarkOnMobile = false,
+		localized = true,
 		size = 'md'
 	}: Props = $props();
 
 	const fill = $derived(variant === 'gold' ? '#FAB304' : '#FFFFFF');
+	const isMyanmar = $derived(localized && i18n.locale === 'my');
+	const wordmark = $derived(isMyanmar ? i18n.t.studioName : studioConfig.name);
 </script>
 
 <span class="brand brand--{size}">
@@ -30,8 +35,14 @@
 		<path d="M593 0H714V380H259V170H593V0Z" {fill} />
 	</svg>
 	{#if showWordmark}
-		<span class={['brand__title', hideWordmarkOnMobile && 'brand__title--hide-mobile']}>
-			{studioConfig.name}
+		<span
+			class={[
+				'brand__title',
+				hideWordmarkOnMobile && 'brand__title--hide-mobile',
+				isMyanmar && 'brand__title--my'
+			]}
+		>
+			{wordmark}
 		</span>
 	{/if}
 </span>
@@ -56,6 +67,13 @@
 		color: var(--text-primary);
 		line-height: 1;
 		white-space: nowrap;
+	}
+
+	.brand__title--my {
+		font-family: var(--font-logo-my);
+		font-weight: 400;
+		letter-spacing: 0;
+		line-height: 1.35;
 	}
 
 	.brand__title--hide-mobile {

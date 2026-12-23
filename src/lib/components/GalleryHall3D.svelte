@@ -70,6 +70,11 @@
 	// Re-draw 3D canvas wall labels whenever user switches EN / MM
 	$effect(() => {
 		const loc = i18n.locale;
+		if (loc === 'my' && browser && document.fonts?.load) {
+			document.fonts.load('400 32px "Myanmar Sagar"').then(() => {
+				rebuildLabelsFn?.(loc);
+			});
+		}
 		rebuildLabelsFn?.(loc);
 	});
 
@@ -390,17 +395,17 @@
 		ctx.textBaseline = 'alphabetic';
 		ctx.fillStyle = untitled ? 'rgba(245, 245, 245, 0.62)' : '#F5F5F5';
 		ctx.font = untitled
-			? 'italic 500 52px "Space Grotesk", "Noto Sans Myanmar", sans-serif'
-			: '600 54px "Space Grotesk", "Noto Sans Myanmar", sans-serif';
+			? 'italic 500 50px "Space Grotesk", "Myanmar Sagar", "Noto Sans Myanmar", sans-serif'
+			: '600 52px "Space Grotesk", "Myanmar Sagar", "Noto Sans Myanmar", sans-serif';
 		ctx.fillText(clipText(title, 580), 24, 92);
 
 		ctx.fillStyle = 'rgba(250, 179, 4, 0.88)';
-		ctx.font = '500 32px "Inter", "Noto Sans Myanmar", sans-serif';
+		ctx.font = '500 30px "Inter", "Myanmar Sagar", "Noto Sans Myanmar", sans-serif';
 		ctx.fillText(clipText(metaLine, 580), 24, 154);
 
 		if (artwork.dimensions) {
 			ctx.fillStyle = 'rgba(245, 245, 245, 0.45)';
-			ctx.font = '400 26px "Inter", system-ui, sans-serif';
+			ctx.font = '400 26px "Inter", "Myanmar Sagar", system-ui, sans-serif';
 			ctx.fillText(clipText(artwork.dimensions, 580), 24, 204);
 		}
 	}
@@ -1666,7 +1671,7 @@
 		<div class="hall-caption">
 			<span class="hall-caption__kicker">{i18n.t.gallery.hallKicker}</span>
 			<div class="hall-caption__row">
-				<h1>{studioConfig.name}</h1>
+				<h1 class={[i18n.locale === 'my' && 'hall-caption__title--my']}>{i18n.t.studioName}</h1>
 				<span class="hall-caption__count">{artworks.length} {i18n.t.gallery.artworksCount}</span>
 			</div>
 		</div>
@@ -2007,6 +2012,13 @@
 		line-height: 1.05;
 		color: var(--text-primary);
 		text-shadow: 0 4px 20px rgba(0, 0, 0, 0.55);
+	}
+
+	.hall-caption h1.hall-caption__title--my {
+		font-family: var(--font-logo-my);
+		font-weight: 400;
+		letter-spacing: 0;
+		line-height: 1.35;
 	}
 
 	.hall-caption__count {
