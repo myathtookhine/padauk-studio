@@ -46,14 +46,4 @@
 	.app-shell__content {
 		flex: 1;
 	}
-
-	.app-shell--public {
-		padding-bottom: calc(64px + env(safe-area-inset-bottom) + 12px);
-	}
-
-	@media (min-width: 768px) {
-		.app-shell--public {
-			padding-bottom: 0;
-		}
-	}
 </style>

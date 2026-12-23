@@ -6,7 +6,7 @@
 	let { narrow = false }: Props = $props();
 </script>
 
-<footer class={['studio-footer', narrow && 'studio-footer--narrow']}>
+<footer class={['studio-footer', narrow && 'studio-footer--narrow', !narrow && 'studio-footer--public']}>
 	<div class="studio-footer__inner">
 		<p>Studio of Artist MHK</p>
 	</div>
@@ -25,9 +25,15 @@
 	}
 
 	.studio-footer__inner {
-		padding: 1.35rem 0 1.5rem;
-		border-top: 1px solid var(--border-subtle);
+		padding: 1.15rem 1.1rem 1.25rem;
+		border: 1px solid var(--border-subtle);
+		border-bottom: none;
+		border-radius: var(--radius-sm) var(--radius-sm) 0 0;
 		text-align: center;
+	}
+
+	.studio-footer--public .studio-footer__inner {
+		padding-bottom: calc(64px + env(safe-area-inset-bottom) + 1.5rem);
 	}
 
 	.studio-footer p {
@@ -39,6 +45,11 @@
 	@media (min-width: 768px) {
 		.studio-footer {
 			padding: 0 1.75rem;
+		}
+
+		.studio-footer__inner,
+		.studio-footer--public .studio-footer__inner {
+			padding: 1.2rem 1.4rem 1.3rem;
 		}
 	}
 </style>
