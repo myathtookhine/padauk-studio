@@ -47,6 +47,7 @@
 	let status = $state<'published' | 'draft'>('published');
 	let images = $state<ArtworkImage[]>([]);
 	let formMedia: string[] = [];
+	let initialMedia = new Set<string>();
 
 	let titleError = $state('');
 	let yearWarning = $state('');
@@ -89,9 +90,11 @@
 			status = artwork.status;
 			images = [...(artwork.images ?? [])];
 			formMedia = images.map((img) => img.url);
+			initialMedia = new Set(formMedia);
 		} else {
 			categoryIds = [];
 			formMedia = [];
+			initialMedia = new Set();
 		}
 	});
 
@@ -307,8 +310,17 @@
 		}
 
 		toast.success('Artwork deleted');
-		if (!(await removeStudioMedia((artwork.images ?? []).map((img) => img.url)))) {
+		const allToRemove = Array.from(new Set([...formMedia, ...initialMedia]));
+		if (!(await removeStudioMedia(allToRemove))) {
 			toast.warning('Artwork deleted, but its images could not be deleted from storage.');
+		}
+		goto('/admin/artworks');
+	}
+
+	async function handleCancel() {
+		const unsaved = formMedia.filter((url) => !initialMedia.has(url));
+		if (unsaved.length > 0) {
+			await removeStudioMedia(unsaved);
 		}
 		goto('/admin/artworks');
 	}
@@ -491,7 +503,7 @@
 				<Button type="submit" variant="primary" loading={saving}>
 					{artwork ? 'Save Changes' : 'Publish Artwork'}
 				</Button>
-				<Button href="/admin/artworks" variant="ghost">Cancel</Button>
+				<Button variant="ghost" onclick={handleCancel}>Cancel</Button>
 			</div>
 
 			{#if artwork}

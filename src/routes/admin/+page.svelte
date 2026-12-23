@@ -5,13 +5,21 @@
 	import DownloadSimple from 'phosphor-svelte/lib/DownloadSimple';
 	import Plus from 'phosphor-svelte/lib/Plus';
 	import ArrowRight from 'phosphor-svelte/lib/ArrowRight';
+	import Trash from 'phosphor-svelte/lib/Trash';
+	import ArrowsClockwise from 'phosphor-svelte/lib/ArrowsClockwise';
 	import Button from '$components/ui/Button.svelte';
 	import Alert from '$components/ui/Alert.svelte';
 	import Badge from '$components/ui/Badge.svelte';
 	import Skeleton from '$components/ui/Skeleton.svelte';
 	import { getSupabase, isSupabaseConfigured } from '$lib/supabase';
 	import { toast } from '$lib/stores/toast.svelte';
+	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import { isUntitledArtwork } from '$lib/utils/artwork';
+	import {
+		listUnusedStudioMedia,
+		deleteStudioMediaPaths,
+		type UnusedMediaFile
+	} from '$lib/utils/image';
 	import type { Artwork } from '$types/studio';
 
 	type ArtworkSummary = Pick<Artwork, 'id' | 'title_en' | 'title_my' | 'status'>;
@@ -20,6 +28,12 @@
 	let artworkSummaries = $state<ArtworkSummary[]>([]);
 	let loaded = $state(!isSupabaseConfigured());
 	let exporting = $state(false);
+	let scanningStorage = $state(false);
+	let cleaningStorage = $state(false);
+	let storageScanned = $state(false);
+	let unusedFiles = $state<UnusedMediaFile[]>([]);
+
+	const unusedTotalBytes = $derived(unusedFiles.reduce((sum, f) => sum + f.size, 0));
 
 	const draftArtworks = $derived(artworkSummaries.filter((a) => a.status === 'draft'));
 	const untranslatedArtworks = $derived(
@@ -100,6 +114,56 @@
 			toast.error(err instanceof Error ? err.message : 'Backup export failed');
 		} finally {
 			exporting = false;
+		}
+	}
+
+	function formatBytes(bytes: number) {
+		if (bytes <= 0) return '0 KB';
+		if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+		return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+	}
+
+	async function scanUnusedStorage() {
+		scanningStorage = true;
+		try {
+			unusedFiles = await listUnusedStudioMedia();
+			storageScanned = true;
+			if (unusedFiles.length === 0) {
+				toast.success('Storage is clean — no unused files found.');
+			} else {
+				toast.info(`Found ${unusedFiles.length} unused storage file${unusedFiles.length === 1 ? '' : 's'}.`);
+			}
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : 'Could not scan storage');
+		} finally {
+			scanningStorage = false;
+		}
+	}
+
+	async function cleanUnusedStorage() {
+		if (unusedFiles.length === 0) return;
+		const confirmed = await confirmDialog.ask({
+			title: `Delete ${unusedFiles.length} unused file${unusedFiles.length === 1 ? '' : 's'}?`,
+			message: `This permanently deletes ${unusedFiles.length} orphan file${unusedFiles.length === 1 ? '' : 's'} (${formatBytes(unusedTotalBytes)}) not linked to any artwork or lab project.`,
+			confirmText: 'Delete unused files',
+			tone: 'danger'
+		});
+		if (!confirmed) return;
+
+		cleaningStorage = true;
+		try {
+			const paths = unusedFiles.map((f) => f.path);
+			const deletedCount = await deleteStudioMediaPaths(paths);
+			if (deletedCount === 0) {
+				toast.error('No files were deleted. Check your Supabase storage owner policies.');
+				return;
+			}
+			toast.success(`Deleted ${deletedCount} unused file${deletedCount === 1 ? '' : 's'} from storage.`);
+			unusedFiles = await listUnusedStudioMedia();
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : 'Storage cleanup failed');
+		} finally {
+			cleaningStorage = false;
 		}
 	}
 </script>
@@ -208,6 +272,48 @@
 		{/if}
 	</section>
 {/if}
+
+<section class="storage-card">
+	<div class="storage-card__head">
+		<div>
+			<h2>Storage Cleanup</h2>
+			<p>Find and remove old or duplicate files in Supabase Storage that are no longer linked to any artwork or lab item.</p>
+		</div>
+		<div class="storage-card__actions">
+			<Button variant="secondary" size="sm" loading={scanningStorage} onclick={scanUnusedStorage}>
+				<ArrowsClockwise size={15} weight="bold" />
+				<span>{storageScanned ? 'Rescan' : 'Scan Unused Files'}</span>
+			</Button>
+			{#if unusedFiles.length > 0}
+				<Button variant="danger" size="sm" loading={cleaningStorage} onclick={cleanUnusedStorage}>
+					<Trash size={15} />
+					<span>Clean ({unusedFiles.length})</span>
+				</Button>
+			{/if}
+		</div>
+	</div>
+
+	{#if storageScanned}
+		{#if unusedFiles.length === 0}
+			<Alert tone="success">All files in Storage are actively used. No orphan files found.</Alert>
+		{:else}
+			<div class="storage-summary">
+				<Badge tone="warning">{unusedFiles.length} unused · {formatBytes(unusedTotalBytes)}</Badge>
+				<ul class="orphan-list">
+					{#each unusedFiles.slice(0, 12) as file (file.path)}
+						<li>
+							<code>{file.path}</code>
+							<span>{formatBytes(file.size)}</span>
+						</li>
+					{/each}
+					{#if unusedFiles.length > 12}
+						<li class="orphan-more">+ {unusedFiles.length - 12} more files</li>
+					{/if}
+				</ul>
+			</div>
+		{/if}
+	{/if}
+</section>
 
 <style>
 	.dash-head {
@@ -339,5 +445,83 @@
 	.title--untitled {
 		font-style: italic;
 		color: var(--text-muted);
+	}
+
+	.storage-card {
+		padding: 1.25rem;
+		border-radius: var(--radius-lg);
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-subtle);
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
+	}
+
+	.storage-card__head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 0.9rem;
+	}
+
+	.storage-card__head h2 {
+		font-size: var(--text-base);
+		font-weight: 600;
+		margin-bottom: 0.2rem;
+	}
+
+	.storage-card__head p {
+		font-size: var(--text-xs);
+		color: var(--text-muted);
+		max-width: 58ch;
+	}
+
+	.storage-card__actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem;
+	}
+
+	.storage-summary {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 0.65rem;
+	}
+
+	.orphan-list {
+		width: 100%;
+		list-style: none;
+		display: flex;
+		flex-direction: column;
+		gap: 0.35rem;
+	}
+
+	.orphan-list li {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+		padding: 0.45rem 0.7rem;
+		border-radius: var(--radius-xs);
+		background-color: var(--bg-input);
+		border: 1px solid var(--border-subtle);
+		font-size: var(--text-xs);
+		color: var(--text-muted);
+	}
+
+	.orphan-list code {
+		font-family: ui-monospace, monospace;
+		color: var(--text-secondary);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.orphan-more {
+		justify-content: center;
+		font-style: italic;
 	}
 </style>

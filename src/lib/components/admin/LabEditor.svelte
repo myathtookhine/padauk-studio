@@ -30,6 +30,7 @@
 	let summaryMy = $state('');
 	let coverUrl = $state('');
 	let formMedia: string[] = [];
+	let initialMedia = new Set<string>();
 	let liveUrl = $state('');
 	let repoUrl = $state('');
 	let tagsText = $state('');
@@ -58,12 +59,14 @@
 			summaryMy = item.summary_my;
 			coverUrl = item.cover_url;
 			formMedia = item.cover_url ? [item.cover_url] : [];
+			initialMedia = new Set(formMedia);
 			liveUrl = item.live_url;
 			repoUrl = item.repo_url ?? '';
 			tagsText = (item.tags ?? []).join(', ');
 			status = item.status;
 		} else {
 			formMedia = [];
+			initialMedia = new Set();
 		}
 	});
 
@@ -237,8 +240,17 @@
 		}
 
 		toast.success('Lab item deleted');
-		if (!(await removeStudioMedia([item.cover_url]))) {
+		const allToRemove = Array.from(new Set([...formMedia, ...initialMedia]));
+		if (!(await removeStudioMedia(allToRemove))) {
 			toast.warning('Lab item deleted, but its cover could not be deleted from storage.');
+		}
+		goto('/admin/lab');
+	}
+
+	async function handleCancel() {
+		const unsaved = formMedia.filter((url) => !initialMedia.has(url));
+		if (unsaved.length > 0) {
+			await removeStudioMedia(unsaved);
 		}
 		goto('/admin/lab');
 	}
@@ -354,7 +366,7 @@
 				<Button type="submit" variant="primary" loading={saving}>
 					{item ? 'Save Changes' : 'Add to Lab'}
 				</Button>
-				<Button href="/admin/lab" variant="ghost">Cancel</Button>
+				<Button variant="ghost" onclick={handleCancel}>Cancel</Button>
 			</div>
 
 			{#if item}
