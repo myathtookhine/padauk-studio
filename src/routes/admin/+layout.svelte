@@ -73,8 +73,8 @@
 		<p>Redirecting to sign in...</p>
 	</div>
 {:else}
-	<div class="admin-shell">
-		<header class="admin-header">
+	<header class="admin-header">
+		<div class="admin-header__inner">
 			<div class="admin-header__row">
 				<div class="admin-header__left">
 					<Button href="/" variant="icon" size="sm" ariaLabel="Back to Studio">
@@ -104,8 +104,10 @@
 					</a>
 				{/each}
 			</nav>
-		</header>
+		</div>
+	</header>
 
+	<div class="admin-shell">
 		{#if !configured}
 			<Alert tone="warning" title="Supabase not connected yet.">
 				Add <code class="inline-code">PUBLIC_SUPABASE_URL</code> and
@@ -132,27 +134,42 @@
 		font-size: var(--text-sm);
 	}
 
+	.admin-header {
+		position: sticky;
+		top: 0;
+		z-index: 30;
+		background-color: rgba(30, 30, 30, 0.92);
+		backdrop-filter: blur(14px);
+		-webkit-backdrop-filter: blur(14px);
+		border-bottom: 1px solid var(--border-subtle);
+	}
+
+	.admin-header__inner {
+		max-width: 960px;
+		margin: 0 auto;
+		padding: 0.9rem 1rem 0.65rem;
+		display: flex;
+		flex-direction: column;
+		gap: 0.85rem;
+	}
+
 	.admin-shell {
 		max-width: 960px;
 		margin: 0 auto;
-		padding: 1rem 1rem 4rem;
+		padding: 1.5rem 1rem 4rem;
 		display: flex;
 		flex-direction: column;
 		gap: 1.5rem;
 	}
 
 	@media (min-width: 768px) {
-		.admin-shell {
-			padding: 1.5rem 1.75rem 4rem;
+		.admin-header__inner {
+			padding: 1.15rem 1.75rem 0.75rem;
 		}
-	}
 
-	.admin-header {
-		display: flex;
-		flex-direction: column;
-		gap: 1rem;
-		padding-bottom: 0.25rem;
-		border-bottom: 1px solid var(--border-subtle);
+		.admin-shell {
+			padding: 1.75rem 1.75rem 4rem;
+		}
 	}
 
 	.admin-header__row {
@@ -192,7 +209,6 @@
 		gap: 0.35rem;
 		overflow-x: auto;
 		scrollbar-width: none;
-		padding-bottom: 0.65rem;
 
 		&::-webkit-scrollbar {
 			display: none;
