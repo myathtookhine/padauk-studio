@@ -1,8 +1,13 @@
 <script lang="ts">
+	import { flip } from 'svelte/animate';
 	import Plus from 'phosphor-svelte/lib/Plus';
 	import Trash from 'phosphor-svelte/lib/Trash';
 	import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
 	import Tag from 'phosphor-svelte/lib/Tag';
+	import ArrowUp from 'phosphor-svelte/lib/ArrowUp';
+	import ArrowDown from 'phosphor-svelte/lib/ArrowDown';
+	import ArrowLineUp from 'phosphor-svelte/lib/ArrowLineUp';
+	import DotsSixVertical from 'phosphor-svelte/lib/DotsSixVertical';
 	import Button from '$components/ui/Button.svelte';
 	import Input from '$components/ui/Input.svelte';
 	import Modal from '$components/ui/Modal.svelte';
@@ -29,6 +34,27 @@
 	let touchedName = $state(false);
 	let submitted = $state(false);
 	let saving = $state(false);
+	let reordering = $state(false);
+
+	let listEl = $state<HTMLUListElement | null>(null);
+	let draggedId = $state<string | null>(null);
+	let draggedItem = $state<Category | null>(null);
+	let floatingLeft = $state(0);
+	let floatingTop = $state(0);
+	let floatingWidth = $state(0);
+	let floatingHeight = $state(0);
+
+	let dragStartList: Category[] = [];
+	let pointerOffsetInRow = 0;
+	let holdTimer: ReturnType<typeof setTimeout> | null = null;
+	let pendingDragId: string | null = null;
+	let pressStartX = 0;
+	let pressStartY = 0;
+	let lastPointerY = 0;
+	let activePointerId: number | null = null;
+	let suppressClickUntil = 0;
+	let autoScrollFrame: number | null = null;
+	let lastSwapTime = 0;
 
 	const nameError = $derived(
 		(touchedName || submitted) && !nameEn.trim() ? 'English category name is required.' : ''
@@ -190,12 +216,303 @@
 		if (editingCategory?.id === cat.id) closeModal();
 		await loadCategories();
 	}
+
+	async function persistOrder(
+		nextList: Category[],
+		successMessage: string,
+		previousList: Category[] = items
+	) {
+		const supabase = getSupabase();
+		if (!supabase || reordering) return;
+
+		const previous = previousList;
+		const normalized = nextList.map((item, idx) => ({ ...item, sort_order: idx }));
+		const changed = normalized.filter((item) => {
+			const old = previous.find((p) => p.id === item.id);
+			return !old || old.sort_order !== item.sort_order;
+		});
+
+		items = normalized;
+		if (changed.length === 0) return;
+
+		reordering = true;
+		try {
+			const results = await Promise.all(
+				changed.map((item) =>
+					supabase
+						.from('categories')
+						.update({ sort_order: item.sort_order })
+						.eq('id', item.id)
+						.select('id')
+				)
+			);
+
+			const failed = results.find((res) => res.error || !res.data?.length);
+			if (failed) {
+				items = previous;
+				toast.error(failed.error?.message ?? 'Could not save category order.');
+				return;
+			}
+
+			toast.success(successMessage);
+		} catch (err) {
+			items = previous;
+			toast.error(err instanceof Error ? err.message : 'Could not save category order.');
+		} finally {
+			reordering = false;
+		}
+	}
+
+	function moveCategory(fromIndex: number, toIndex: number, message = 'Category order updated') {
+		if (reordering) return;
+		if (fromIndex === toIndex || toIndex < 0 || toIndex >= items.length) return;
+		const previous = items;
+		const next = [...items];
+		const [moved] = next.splice(fromIndex, 1);
+		next.splice(toIndex, 0, moved);
+		persistOrder(next, message, previous);
+	}
+
+	function clearHoldTimer() {
+		if (holdTimer) {
+			clearTimeout(holdTimer);
+			holdTimer = null;
+		}
+		pendingDragId = null;
+	}
+
+	function stopAutoScroll() {
+		if (autoScrollFrame !== null) {
+			cancelAnimationFrame(autoScrollFrame);
+			autoScrollFrame = null;
+		}
+	}
+
+	function preventTouchScroll(e: TouchEvent) {
+		if (draggedId) e.preventDefault();
+	}
+
+	function updateLiveOrder(pointerY: number) {
+		if (!listEl || !draggedId) return;
+		const now = performance.now();
+		if (now - lastSwapTime < 90) return;
+
+		const currentIdx = items.findIndex((c) => c.id === draggedId);
+		if (currentIdx < 0) return;
+
+		const rows = Array.from(listEl.querySelectorAll<HTMLElement>('[data-cat-id]'));
+		const centerY = pointerY - pointerOffsetInRow + floatingHeight / 2;
+
+		let targetIdx = currentIdx;
+		for (let i = 0; i < rows.length; i++) {
+			if (i === currentIdx) continue;
+			const rect = rows[i].getBoundingClientRect();
+			const midY = rect.top + rect.height / 2;
+			if (i < currentIdx && centerY < midY) {
+				targetIdx = i;
+				break;
+			}
+			if (i > currentIdx && centerY > midY) {
+				targetIdx = i;
+			}
+		}
+
+		if (targetIdx !== currentIdx) {
+			const next = [...items];
+			const [moved] = next.splice(currentIdx, 1);
+			next.splice(targetIdx, 0, moved);
+			items = next;
+			lastSwapTime = now;
+			if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+				navigator.vibrate(6);
+			}
+		}
+	}
+
+	function runAutoScroll() {
+		if (!draggedId) {
+			stopAutoScroll();
+			return;
+		}
+		const topEdge = 90;
+		const bottomEdge = window.innerHeight - 115;
+		let delta = 0;
+		if (lastPointerY < topEdge) {
+			delta = -Math.ceil(((topEdge - lastPointerY) / topEdge) * 14);
+		} else if (lastPointerY > bottomEdge) {
+			delta = Math.ceil(((lastPointerY - bottomEdge) / 115) * 14);
+		}
+		if (delta !== 0) {
+			window.scrollBy(0, delta);
+			updateLiveOrder(lastPointerY);
+		}
+		autoScrollFrame = requestAnimationFrame(runAutoScroll);
+	}
+
+	function activatePointerDrag(id: string, clientY: number) {
+		const idx = items.findIndex((c) => c.id === id);
+		if (idx < 0 || !listEl) return;
+
+		const rowEl = listEl.querySelector<HTMLElement>(`[data-cat-id="${id}"]`);
+		if (!rowEl) return;
+
+		const rect = rowEl.getBoundingClientRect();
+		dragStartList = [...items];
+		draggedItem = items[idx];
+		draggedId = id;
+		floatingLeft = rect.left;
+		floatingTop = rect.top;
+		floatingWidth = rect.width;
+		floatingHeight = rect.height;
+		pointerOffsetInRow = clientY - rect.top;
+		lastPointerY = clientY;
+		lastSwapTime = 0;
+
+		if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+			navigator.vibrate(14);
+		}
+		window.addEventListener('touchmove', preventTouchScroll, { passive: false });
+		stopAutoScroll();
+		autoScrollFrame = requestAnimationFrame(runAutoScroll);
+	}
+
+	function detachPointerListeners() {
+		window.removeEventListener('pointermove', handleGlobalPointerMove);
+		window.removeEventListener('pointerup', handleGlobalPointerEnd);
+		window.removeEventListener('pointercancel', handleGlobalPointerCancel);
+		window.removeEventListener('touchmove', preventTouchScroll);
+		stopAutoScroll();
+	}
+
+	function attachPointerListeners() {
+		window.addEventListener('pointermove', handleGlobalPointerMove);
+		window.addEventListener('pointerup', handleGlobalPointerEnd);
+		window.addEventListener('pointercancel', handleGlobalPointerCancel);
+	}
+
+	function handleGlobalPointerMove(e: PointerEvent) {
+		if (activePointerId !== null && e.pointerId !== activePointerId) return;
+
+		if (pendingDragId && !draggedId) {
+			const moved = Math.hypot(e.clientX - pressStartX, e.clientY - pressStartY);
+			if (moved > 8) {
+				clearHoldTimer();
+				detachPointerListeners();
+				activePointerId = null;
+			}
+			return;
+		}
+
+		if (!draggedId) return;
+		lastPointerY = e.clientY;
+		floatingTop = e.clientY - pointerOffsetInRow;
+		updateLiveOrder(e.clientY);
+	}
+
+	function finishPointerDrag(commit: boolean) {
+		clearHoldTimer();
+		detachPointerListeners();
+		activePointerId = null;
+
+		const wasDragging = draggedId !== null;
+		const previous = dragStartList;
+
+		draggedId = null;
+		draggedItem = null;
+		dragStartList = [];
+
+		if (wasDragging) {
+			suppressClickUntil = Date.now() + 300;
+			if (!commit) {
+				items = previous;
+				return;
+			}
+			const orderChanged = items.some((item, idx) => previous[idx]?.id !== item.id);
+			if (orderChanged) {
+				persistOrder(items, 'Category order updated', previous);
+			}
+		}
+	}
+
+	function handleGlobalPointerEnd(e: PointerEvent) {
+		if (activePointerId !== null && e.pointerId !== activePointerId) return;
+		finishPointerDrag(true);
+	}
+
+	function handleGlobalPointerCancel(e: PointerEvent) {
+		if (activePointerId !== null && e.pointerId !== activePointerId) return;
+		finishPointerDrag(false);
+	}
+
+	function startHandlePointerDown(e: PointerEvent, id: string) {
+		if (reordering || items.length <= 1 || !e.isPrimary) return;
+		if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+		e.stopPropagation();
+		if (e.pointerType === 'mouse') e.preventDefault();
+
+		clearHoldTimer();
+		activePointerId = e.pointerId;
+		pressStartX = e.clientX;
+		pressStartY = e.clientY;
+		attachPointerListeners();
+
+		if (e.pointerType === 'mouse') {
+			activatePointerDrag(id, e.clientY);
+		} else {
+			pendingDragId = id;
+			const startY = e.clientY;
+			holdTimer = setTimeout(() => {
+				if (pendingDragId === id) {
+					pendingDragId = null;
+					activatePointerDrag(id, startY);
+				}
+			}, 140);
+		}
+	}
+
+	function startRowPointerDown(e: PointerEvent, id: string) {
+		if (reordering || items.length <= 1 || !e.isPrimary) return;
+		if (e.pointerType === 'mouse') return;
+
+		const target = e.target as HTMLElement | null;
+		if (target?.closest('button')) return;
+
+		clearHoldTimer();
+		activePointerId = e.pointerId;
+		pressStartX = e.clientX;
+		pressStartY = e.clientY;
+		pendingDragId = id;
+		const startY = e.clientY;
+		attachPointerListeners();
+
+		holdTimer = setTimeout(() => {
+			if (pendingDragId === id) {
+				pendingDragId = null;
+				activatePointerDrag(id, startY);
+			}
+		}, 300);
+	}
+
+	function handleRowClickCapture(e: MouseEvent) {
+		if (Date.now() < suppressClickUntil) {
+			e.preventDefault();
+			e.stopPropagation();
+		}
+	}
+
+	$effect(() => {
+		return () => {
+			clearHoldTimer();
+			detachPointerListeners();
+		};
+	});
 </script>
 
 <section class="section-head">
 	<div>
 		<h1>Categories</h1>
-		<p>Organize artworks into filter tabs on the Home gallery. Categories linked to artworks cannot be deleted.</p>
+		<p>Hold and drag or use the arrows to order gallery filter tabs. Categories linked to artworks cannot be deleted.</p>
 	</div>
 	<Button variant="primary" size="sm" onclick={openCreateModal}>
 		<Plus size={16} weight="bold" />
@@ -210,43 +527,132 @@
 		<Skeleton height="4.25rem" radius="var(--radius-md)" />
 	</div>
 {:else if items.length > 0}
-	<ul class="item-list">
-		{#each items as cat (cat.id)}
-			<li class="item-row">
-				<div class="item-row__meta">
-					<div class="item-row__title">
-						<strong>{cat.name_en}</strong>
-						<Badge tone={(usageMap[cat.id] ?? 0) > 0 ? 'primary' : 'neutral'}>
-							{usageMap[cat.id] ?? 0} {(usageMap[cat.id] ?? 0) === 1 ? 'artwork' : 'artworks'}
-						</Badge>
-						{#if !cat.name_my?.trim()}
-							<Badge tone="warning">No MM</Badge>
-						{/if}
+	<ul class="item-list" bind:this={listEl}>
+		{#each items as cat, idx (cat.id)}
+			<li
+				animate:flip={{ duration: 180 }}
+				class={['item-row', draggedId === cat.id && 'item-row--ghost']}
+				data-cat-id={cat.id}
+				style:min-height={draggedId === cat.id ? `${floatingHeight}px` : undefined}
+				onpointerdown={(e) => startRowPointerDown(e, cat.id)}
+				onclickcapture={handleRowClickCapture}
+			>
+				{#if draggedId === cat.id}
+					<div class="ghost-slot" aria-hidden="true">
+						<span class="ghost-slot__badge">#{idx + 1}</span>
+						<span>Drop here</span>
 					</div>
-					{#if cat.name_my}
-						<span>{cat.name_my}</span>
-					{/if}
-					<small>/{cat.slug} · order {cat.sort_order}</small>
-				</div>
-				<div class="item-row__actions">
-					<Button variant="icon" size="sm" ariaLabel="Edit category" onclick={() => openEditModal(cat)}>
-						<PencilSimple size={15} />
-					</Button>
-					<Button
-						variant="icon"
-						size="sm"
-						disabled={(usageMap[cat.id] ?? 0) > 0}
-						ariaLabel={(usageMap[cat.id] ?? 0) > 0
-							? `Cannot delete ${cat.name_en} while linked to artworks`
-							: 'Delete category'}
-						onclick={() => removeCategory(cat)}
-					>
-						<Trash size={15} />
-					</Button>
-				</div>
+				{:else}
+					<div class="item-row__main">
+						{#if items.length > 1}
+							<span
+								class="drag-handle"
+								title="Hold and drag to reorder"
+								aria-hidden="true"
+								onpointerdown={(e) => startHandlePointerDown(e, cat.id)}
+							>
+								<DotsSixVertical size={18} weight="bold" />
+							</span>
+						{/if}
+
+						<div class="item-row__meta">
+							<div class="item-row__title">
+								<span class="order-num">#{idx + 1}</span>
+								<strong>{cat.name_en}</strong>
+								<Badge tone={(usageMap[cat.id] ?? 0) > 0 ? 'primary' : 'neutral'}>
+									{usageMap[cat.id] ?? 0} {(usageMap[cat.id] ?? 0) === 1 ? 'artwork' : 'artworks'}
+								</Badge>
+								{#if !cat.name_my?.trim()}
+									<Badge tone="warning">No MM</Badge>
+								{/if}
+							</div>
+							{#if cat.name_my}
+								<span>{cat.name_my}</span>
+							{/if}
+							<small>/{cat.slug}</small>
+						</div>
+					</div>
+
+					<div class="item-row__actions">
+						{#if items.length > 1}
+							<div class="order-group" role="group" aria-label="Reorder {cat.name_en}">
+								<Button
+									variant="icon"
+									size="sm"
+									disabled={idx === 0 || reordering}
+									ariaLabel="Move category first"
+									onclick={() => moveCategory(idx, 0, 'Moved category to first')}
+								>
+									<ArrowLineUp size={15} weight="bold" />
+								</Button>
+								<Button
+									variant="icon"
+									size="sm"
+									disabled={idx === 0 || reordering}
+									ariaLabel="Move up"
+									onclick={() => moveCategory(idx, idx - 1)}
+								>
+									<ArrowUp size={15} weight="bold" />
+								</Button>
+								<Button
+									variant="icon"
+									size="sm"
+									disabled={idx === items.length - 1 || reordering}
+									ariaLabel="Move down"
+									onclick={() => moveCategory(idx, idx + 1)}
+								>
+									<ArrowDown size={15} weight="bold" />
+								</Button>
+							</div>
+						{/if}
+						<div class="edit-group">
+							<Button variant="icon" size="sm" ariaLabel="Edit category" onclick={() => openEditModal(cat)}>
+								<PencilSimple size={15} />
+							</Button>
+							<Button
+								variant="icon"
+								size="sm"
+								disabled={(usageMap[cat.id] ?? 0) > 0}
+								ariaLabel={(usageMap[cat.id] ?? 0) > 0
+									? `Cannot delete ${cat.name_en} while linked to artworks`
+									: 'Delete category'}
+								onclick={() => removeCategory(cat)}
+							>
+								<Trash size={15} />
+							</Button>
+						</div>
+					</div>
+				{/if}
 			</li>
 		{/each}
 	</ul>
+
+	{#if draggedItem}
+		<div
+			class="item-row item-row--floating"
+			aria-hidden="true"
+			style:left="{floatingLeft}px"
+			style:top="{floatingTop}px"
+			style:width="{floatingWidth}px"
+		>
+			<div class="item-row__main">
+				<span class="drag-handle drag-handle--active">
+					<DotsSixVertical size={18} weight="bold" />
+				</span>
+				<div class="item-row__meta">
+					<div class="item-row__title">
+						<span class="order-num order-num--active">
+							#{items.findIndex((c) => c.id === draggedItem?.id) + 1}
+						</span>
+						<strong>{draggedItem.name_en}</strong>
+					</div>
+					{#if draggedItem.name_my}
+						<span>{draggedItem.name_my}</span>
+					{/if}
+				</div>
+			</div>
+		</div>
+	{/if}
 {:else}
 	<EmptyState title="No categories yet" subtitle="Create your first artwork category to add gallery filter tabs.">
 		{#snippet icon()}
@@ -358,13 +764,122 @@
 
 	.item-row {
 		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 1rem;
-		padding: 0.9rem 1.1rem;
+		flex-direction: column;
+		gap: 0.75rem;
+		padding: 0.9rem 1rem;
 		border-radius: var(--radius-md);
 		background-color: var(--bg-surface);
 		border: 1px solid var(--border-subtle);
+		transition: border-color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			border-color: var(--border-default);
+		}
+	}
+
+	@media (min-width: 640px) {
+		.item-row {
+			flex-direction: row;
+			align-items: center;
+			justify-content: space-between;
+			gap: 1rem;
+			padding: 0.9rem 1.1rem;
+		}
+	}
+
+	.item-row--ghost {
+		background-color: rgba(250, 179, 4, 0.05);
+		border: 1.5px dashed rgba(250, 179, 4, 0.5);
+		justify-content: center;
+		align-items: center;
+		pointer-events: none;
+	}
+
+	.ghost-slot {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.5rem;
+		font-size: var(--text-xs);
+		font-weight: 600;
+		color: var(--color-primary);
+		opacity: 0.9;
+	}
+
+	.ghost-slot__badge {
+		padding: 0.1rem 0.45rem;
+		border-radius: var(--radius-pill);
+		background-color: var(--color-primary-soft);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.item-row--floating {
+		position: fixed;
+		z-index: 60;
+		margin: 0;
+		pointer-events: none;
+		border-color: var(--color-primary);
+		background-color: var(--bg-elevated);
+		box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+		transform: scale(1.015);
+		user-select: none;
+		-webkit-user-select: none;
+		transition: none;
+	}
+
+	.item-row__main {
+		display: flex;
+		align-items: center;
+		gap: 0.7rem;
+		flex: 1;
+		min-width: 0;
+	}
+
+	.drag-handle {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 28px;
+		min-height: 44px;
+		color: var(--text-subtle);
+		cursor: grab;
+		flex-shrink: 0;
+		margin-left: -0.35rem;
+		touch-action: none;
+		user-select: none;
+		-webkit-user-select: none;
+		transition: color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			color: var(--text-secondary);
+		}
+
+		&:active {
+			cursor: grabbing;
+			color: var(--color-primary);
+		}
+	}
+
+	.drag-handle--active {
+		color: var(--color-primary);
+	}
+
+	.order-num {
+		font-size: 11px;
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+		color: var(--text-muted);
+		padding: 0.08rem 0.4rem;
+		border-radius: var(--radius-pill);
+		background-color: var(--bg-input);
+		border: 1px solid var(--border-subtle);
+		flex-shrink: 0;
+	}
+
+	.order-num--active {
+		background-color: var(--color-primary-soft);
+		border-color: rgba(250, 179, 4, 0.35);
+		color: var(--color-primary);
 	}
 
 	.item-row__meta {
@@ -393,8 +908,27 @@
 
 	.item-row__actions {
 		display: flex;
-		gap: 0.65rem;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
 		flex-shrink: 0;
+		padding-top: 0.65rem;
+		border-top: 1px solid var(--border-subtle);
+	}
+
+	.order-group,
+	.edit-group {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+	}
+
+	@media (min-width: 640px) {
+		.item-row__actions {
+			justify-content: flex-end;
+			padding-top: 0;
+			border-top: none;
+		}
 	}
 
 	.modal-form {
