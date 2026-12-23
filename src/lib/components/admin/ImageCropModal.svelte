@@ -506,6 +506,14 @@
 		}
 	}
 
+	function formatShortFilename(name: string): string {
+		if (name.length <= 28) return name;
+		const dot = name.lastIndexOf('.');
+		const ext = dot > 0 && name.length - dot <= 6 ? name.slice(dot) : '';
+		const base = ext ? name.slice(0, dot) : name;
+		return `${base.slice(0, 14)}…${base.slice(-6)}${ext}`;
+	}
+
 	function handleModalClose() {
 		if (!exporting && !busy) {
 			oncancel();
@@ -517,7 +525,9 @@
 	bind:open
 	size="xl"
 	title={queueLabel ? `Crop & Adjust (${queueLabel})` : 'Crop & Adjust Image'}
-	subtitle={file ? `${file.name} · Output ${outputDimensions.w} × ${outputDimensions.h}px` : ''}
+	subtitle={file
+		? `${formatShortFilename(file.name)} · Output ${outputDimensions.w} × ${outputDimensions.h}px`
+		: ''}
 	onclose={handleModalClose}
 >
 	<div class="cropper">
@@ -745,17 +755,20 @@
 
 <style>
 	.cropper {
+		width: 100%;
+		min-width: 0;
 		display: flex;
 		flex-direction: column;
-		gap: 1.1rem;
+		gap: 1rem;
 	}
 
 	.crop-stage {
 		position: relative;
 		width: 100%;
-		min-height: 240px;
-		max-height: 48dvh;
-		padding: 0.75rem;
+		min-width: 0;
+		min-height: 200px;
+		max-height: 44dvh;
+		padding: 0.65rem;
 		border-radius: var(--radius-md);
 		background-color: #121212;
 		border: 1px solid var(--border-subtle);
@@ -774,8 +787,9 @@
 	.crop-frame {
 		position: relative;
 		display: inline-flex;
+		min-width: 0;
 		max-width: 100%;
-		max-height: calc(48dvh - 1.5rem);
+		max-height: calc(44dvh - 1.3rem);
 		overflow: hidden;
 		line-height: 0;
 		border-radius: 4px;
@@ -784,7 +798,7 @@
 	.crop-canvas {
 		display: block;
 		max-width: 100%;
-		max-height: calc(48dvh - 1.5rem);
+		max-height: calc(44dvh - 1.3rem);
 		width: auto;
 		height: auto;
 	}

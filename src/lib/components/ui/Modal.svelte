@@ -91,8 +91,9 @@
 	.modal {
 		margin: auto;
 		padding: 0;
-		width: calc(100vw - 2rem);
-		max-height: calc(100dvh - 2rem);
+		width: calc(100vw - 1.5rem);
+		max-width: calc(100vw - 1.5rem);
+		max-height: calc(100dvh - 1.5rem);
 		border: 1px solid var(--border-default);
 		border-radius: var(--radius-lg);
 		background-color: var(--bg-surface);
@@ -102,19 +103,19 @@
 	}
 
 	.modal--sm {
-		max-width: 440px;
+		max-width: min(440px, calc(100vw - 1.5rem));
 	}
 
 	.modal--md {
-		max-width: 560px;
+		max-width: min(560px, calc(100vw - 1.5rem));
 	}
 
 	.modal--lg {
-		max-width: 720px;
+		max-width: min(720px, calc(100vw - 1.5rem));
 	}
 
 	.modal--xl {
-		max-width: 840px;
+		max-width: min(840px, calc(100vw - 1.5rem));
 	}
 
 	.modal::backdrop {
@@ -123,29 +124,39 @@
 	}
 
 	.modal__panel {
+		width: 100%;
+		min-width: 0;
 		display: flex;
 		flex-direction: column;
-		max-height: calc(100dvh - 2rem);
+		max-height: calc(100dvh - 1.5rem);
 	}
 
 	.modal__header {
 		display: flex;
 		align-items: flex-start;
 		justify-content: space-between;
-		gap: 1rem;
-		padding: 1.25rem 1.35rem 1rem;
+		gap: 0.75rem;
+		padding: 1rem 1rem 0.85rem;
 		border-bottom: 1px solid var(--border-subtle);
+	}
+
+	.modal__heading {
+		flex: 1;
+		min-width: 0;
 	}
 
 	.modal__heading h2 {
 		font-size: var(--text-lg);
 		font-weight: 700;
+		overflow-wrap: anywhere;
 	}
 
 	.modal__heading p {
 		font-size: var(--text-xs);
 		color: var(--text-muted);
 		margin-top: 0.2rem;
+		overflow-wrap: anywhere;
+		word-break: break-word;
 	}
 
 	.modal__close {
@@ -169,8 +180,10 @@
 	}
 
 	.modal__body {
-		padding: 1.25rem 1.35rem;
+		min-width: 0;
+		padding: 1rem;
 		overflow-y: auto;
+		overflow-x: hidden;
 		display: flex;
 		flex-direction: column;
 		gap: 1rem;
@@ -181,8 +194,33 @@
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
-		gap: 0.75rem;
-		padding: 1rem 1.35rem 1.2rem;
+		gap: 0.65rem;
+		padding: 0.85rem 1rem 1rem;
 		border-top: 1px solid var(--border-subtle);
+	}
+
+	@media (min-width: 640px) {
+		.modal {
+			width: calc(100vw - 2rem);
+			max-height: calc(100dvh - 2rem);
+		}
+
+		.modal__panel {
+			max-height: calc(100dvh - 2rem);
+		}
+
+		.modal__header {
+			gap: 1rem;
+			padding: 1.25rem 1.35rem 1rem;
+		}
+
+		.modal__body {
+			padding: 1.25rem 1.35rem;
+		}
+
+		.modal__footer {
+			gap: 0.75rem;
+			padding: 1rem 1.35rem 1.2rem;
+		}
 	}
 </style>
