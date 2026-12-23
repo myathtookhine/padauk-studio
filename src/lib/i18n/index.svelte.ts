@@ -67,8 +67,6 @@ const dictionary = {
 			retry: 'Try again',
 			stillOffline: 'Still offline — please check your internet connection.',
 			backOnline: 'Back online',
-			simulatedBadge: 'Simulated offline preview',
-			endSimulation: 'Go back online',
 			poems: [
 				{
 					text: '“Confused by thoughts,\nwe experience duality in life.\nUnencumbered by ideas,\nthe enlightened see the one Reality.”',
@@ -147,8 +145,6 @@ const dictionary = {
 			retry: 'ပြန်ကြိုးစားရန်',
 			stillOffline: 'အင်တာနက် မရသေးပါ — ချိတ်ဆက်မှုကို ပြန်စစ်ဆေးပါ။',
 			backOnline: 'အင်တာနက် ပြန်ရပါပြီ',
-			simulatedBadge: 'အော့ဖ်လိုင်း နမူနာကြည့်ရှုမှု',
-			endSimulation: 'အွန်လိုင်း ပြန်ဖွင့်ရန်',
 			poems: [
 				{
 					text: '“အတွေးအမြင်တို့ဖြင့် ရှုပ်ထွေးတွေဝေနေသောအခါ\nကျွန်ုပ်တို့သည် ဘဝ၌ ဒွိဟဖြစ်မှု (နှစ်မျိုးနှစ်ခွ ကွဲပြားမှု) ကို ခံစားရ၏။\nစိတ်ကူးအယူအဆတို့မှ ကင်းလွတ်သွားသောအခါ\nဉာဏ်အလင်းပွင့်သူတို့သည် တစ်ခုတည်းသော ပရမတ်အမှန်တရားကို မြင်တွေ့ကြ၏။”',

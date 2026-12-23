@@ -1,7 +1,5 @@
 <script lang="ts">
-	import { dev } from '$app/environment';
 	import WifiSlash from 'phosphor-svelte/lib/WifiSlash';
-	import WifiHigh from 'phosphor-svelte/lib/WifiHigh';
 	import ArrowsClockwise from 'phosphor-svelte/lib/ArrowsClockwise';
 	import Translate from 'phosphor-svelte/lib/Translate';
 	import BrandLogo from '$components/BrandLogo.svelte';
@@ -71,10 +69,6 @@
 				</span>
 
 				<h1>{i18n.t.offline.title}</h1>
-
-				{#if network.simulatedOffline}
-					<span class="offline-sim-note">{i18n.t.offline.simulatedBadge}</span>
-				{/if}
 			</div>
 
 			{#if currentPoem}
@@ -111,34 +105,9 @@
 					<ArrowsClockwise size={17} weight="bold" />
 					<span>{i18n.t.offline.retry}</span>
 				</Button>
-
-				{#if network.simulatedOffline}
-					<Button variant="ghost" size="md" onclick={() => network.endSimulation()}>
-						<WifiHigh size={17} weight="bold" />
-						<span>{i18n.t.offline.endSimulation}</span>
-					</Button>
-				{/if}
 			</div>
 		</div>
 	</div>
-{/if}
-
-{#if dev}
-	<button
-		type="button"
-		class={['sim-toggle', network.simulatedOffline && 'sim-toggle--active']}
-		aria-pressed={network.simulatedOffline}
-		onclick={() => network.toggleSimulation()}
-		title="Dev only: simulate offline state"
-	>
-		{#if network.simulatedOffline}
-			<WifiHigh size={15} weight="bold" />
-			<span>Back Online</span>
-		{:else}
-			<WifiSlash size={15} weight="bold" />
-			<span>Simulate Offline</span>
-		{/if}
-	</button>
 {/if}
 
 <style>
@@ -223,19 +192,6 @@
 		font-weight: 600;
 		letter-spacing: -0.015em;
 		color: var(--text-primary);
-	}
-
-	.offline-sim-note {
-		font-size: 11px;
-		letter-spacing: 0.06em;
-		text-transform: uppercase;
-		color: var(--color-warning);
-		opacity: 0.85;
-	}
-
-	:global(:lang(my)) .offline-sim-note {
-		letter-spacing: 0;
-		text-transform: none;
 	}
 
 	.zen-wrap {
@@ -323,53 +279,5 @@
 		justify-content: center;
 		gap: 0.75rem;
 		margin-top: 0.5rem;
-	}
-
-	.sim-toggle {
-		position: fixed;
-		left: 0.85rem;
-		bottom: calc(74px + env(safe-area-inset-bottom));
-		z-index: 58;
-		display: inline-flex;
-		align-items: center;
-		gap: 0.45rem;
-		height: 36px;
-		padding: 0 0.85rem;
-		border-radius: var(--radius-pill);
-		background-color: rgba(38, 38, 38, 0.92);
-		backdrop-filter: blur(10px);
-		border: 1px solid var(--border-default);
-		color: var(--text-secondary);
-		font-size: var(--text-xs);
-		font-weight: 600;
-		box-shadow: var(--shadow-pill);
-		transition:
-			border-color var(--duration-fast) var(--ease-out),
-			color var(--duration-fast) var(--ease-out),
-			background-color var(--duration-fast) var(--ease-out);
-
-		&:hover {
-			border-color: var(--border-strong);
-			color: var(--text-primary);
-		}
-	}
-
-	.sim-toggle--active {
-		background-color: var(--color-primary);
-		border-color: var(--color-primary);
-		color: var(--color-primary-ink);
-
-		&:hover {
-			background-color: var(--color-primary-hover);
-			border-color: var(--color-primary-hover);
-			color: var(--color-primary-ink);
-		}
-	}
-
-	@media (min-width: 768px) {
-		.sim-toggle {
-			bottom: 1rem;
-			left: 1rem;
-		}
 	}
 </style>
