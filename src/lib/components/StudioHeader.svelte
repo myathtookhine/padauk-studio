@@ -15,7 +15,7 @@
 <header class="site-header">
 	<div class="site-header__inner">
 		<a href="/" class="site-header__brand" aria-label="{studioConfig.name} Home">
-			<BrandLogo variant="white" size="md" />
+			<BrandLogo variant="white" size="lg" />
 		</a>
 
 		<div class="site-header__right">

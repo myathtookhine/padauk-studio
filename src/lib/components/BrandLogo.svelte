@@ -67,10 +67,19 @@
 	}
 
 	.brand--lg .brand__mark {
-		height: 28px;
+		height: 22px;
 		width: auto;
 	}
 	.brand--lg .brand__title {
-		font-size: 1.5rem;
+		font-size: 1.18rem;
+	}
+
+	@media (min-width: 640px) {
+		.brand--lg .brand__mark {
+			height: 27px;
+		}
+		.brand--lg .brand__title {
+			font-size: 1.425rem;
+		}
 	}
 </style>

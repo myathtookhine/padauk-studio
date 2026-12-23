@@ -2,7 +2,7 @@
 	import { tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import ArrowLeft from 'phosphor-svelte/lib/ArrowLeft';
+	import House from 'phosphor-svelte/lib/House';
 	import SignOut from 'phosphor-svelte/lib/SignOut';
 	import BrandLogo from '$components/BrandLogo.svelte';
 	import Button from '$components/ui/Button.svelte';
@@ -77,21 +77,25 @@
 		<div class="admin-header__inner">
 			<div class="admin-header__row">
 				<div class="admin-header__left">
-					<Button href="/" variant="icon" size="sm" ariaLabel="Back to Studio">
-						<ArrowLeft size={16} weight="bold" />
-					</Button>
 					<a href="/admin" class="admin-header__brand">
-						<BrandLogo variant="white" size="sm" />
+						<BrandLogo variant="white" size="lg" />
 						<Badge tone="primary">Admin</Badge>
 					</a>
 				</div>
 
-				{#if auth.user}
-					<Button variant="ghost" size="sm" ariaLabel="Sign out" onclick={handleSignOut}>
-						<SignOut size={16} />
-						<span class="signout-label">Sign out</span>
+				<div class="admin-header__right">
+					<Button href="/" variant="ghost" size="sm">
+						<span class="home-icon" aria-hidden="true"><House size={16} /></span>
+						<span>Homepage</span>
 					</Button>
-				{/if}
+
+					{#if auth.user}
+						<Button variant="ghost" size="sm" ariaLabel="Sign out" onclick={handleSignOut}>
+							<SignOut size={16} />
+							<span class="signout-label">Sign out</span>
+						</Button>
+					{/if}
+				</div>
 			</div>
 
 			<nav class="admin-nav" bind:this={navEl} aria-label="Admin sections">
@@ -200,11 +204,27 @@
 		white-space: nowrap;
 	}
 
+	.admin-header__right {
+		display: flex;
+		align-items: center;
+		gap: 0.25rem;
+		flex-shrink: 0;
+	}
+
+	.home-icon,
 	.signout-label {
 		display: none;
 	}
 
 	@media (min-width: 480px) {
+		.admin-header__right {
+			gap: 0.45rem;
+		}
+
+		.home-icon {
+			display: inline-flex;
+		}
+
 		.signout-label {
 			display: inline;
 		}
