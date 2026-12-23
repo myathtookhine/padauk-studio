@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { browser } from '$app/environment';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -69,8 +70,11 @@
 	let loadRequestId = 0;
 
 	$effect(() => {
+		const currentSlug = slug;
 		void network.reconnectCount;
-		loadArtwork(slug);
+		untrack(() => {
+			loadArtwork(currentSlug);
+		});
 	});
 
 	async function loadArtwork(currentSlug: string | undefined) {
@@ -94,49 +98,53 @@
 			loading = true;
 		}
 
-		const [artRes, listRes, catRes] = await Promise.all([
-			supabase
-				.from('artworks')
-				.select('*, category:categories(id, slug, name_en, name_my)')
-				.eq('slug', currentSlug)
-				.maybeSingle(),
-			supabase
-				.from('artworks')
-				.select('slug, title_en, title_my')
-				.eq('status', 'published')
-				.order('sort_order', { ascending: true })
-				.order('created_at', { ascending: false }),
-			supabase.from('categories').select('id, slug, name_en, name_my').order('sort_order', { ascending: true })
-		]);
+		try {
+			const [artRes, listRes, catRes] = await Promise.all([
+				supabase
+					.from('artworks')
+					.select('*, category:categories(id, slug, name_en, name_my)')
+					.eq('slug', currentSlug)
+					.maybeSingle(),
+				supabase
+					.from('artworks')
+					.select('slug, title_en, title_my')
+					.eq('status', 'published')
+					.order('sort_order', { ascending: true })
+					.order('created_at', { ascending: false }),
+				supabase.from('categories').select('id, slug, name_en, name_my').order('sort_order', { ascending: true })
+			]);
 
-		if (reqId !== loadRequestId) return;
+			if (reqId !== loadRequestId) return;
 
-		artworkDirection = pendingArtworkDirection;
-		pendingArtworkDirection = 'none';
-		imageDirection = 'none';
-		activeIndex = 0;
-		prevArtwork = null;
-		nextArtwork = null;
-		resetZoom();
+			artworkDirection = pendingArtworkDirection;
+			pendingArtworkDirection = 'none';
+			imageDirection = 'none';
+			activeIndex = 0;
+			prevArtwork = null;
+			nextArtwork = null;
+			resetZoom();
 
-		artwork = (artRes.data as ArtworkWithCategory) ?? null;
-		allCategories = (catRes.data as CategorySummary[]) ?? [];
+			artwork = (artRes.data as ArtworkWithCategory) ?? null;
+			allCategories = (catRes.data as CategorySummary[]) ?? [];
 
-		if (artwork && artwork.status === 'published') {
-			trackArtworkView(artwork.id);
-		}
+			if (artwork && artwork.status === 'published') {
+				trackArtworkView(artwork.id);
+			}
 
-		if (!listRes.error && listRes.data) {
-			const list = listRes.data as NeighbourArtwork[];
-			const idx = list.findIndex((item) => item.slug === currentSlug);
-			if (idx >= 0) {
-				prevArtwork = idx > 0 ? list[idx - 1] : null;
-				nextArtwork = idx < list.length - 1 ? list[idx + 1] : null;
+			if (!listRes.error && listRes.data) {
+				const list = listRes.data as NeighbourArtwork[];
+				const idx = list.findIndex((item) => item.slug === currentSlug);
+				if (idx >= 0) {
+					prevArtwork = idx > 0 ? list[idx - 1] : null;
+					nextArtwork = idx < list.length - 1 ? list[idx + 1] : null;
+				}
+			}
+		} finally {
+			if (reqId === loadRequestId) {
+				loading = false;
+				switchingArtwork = false;
 			}
 		}
-
-		loading = false;
-		switchingArtwork = false;
 	}
 
 	function handleWindowKeydown(e: KeyboardEvent) {
@@ -707,8 +715,7 @@
 	}
 
 	.detail-layout--switching {
-		opacity: 0.55;
-		pointer-events: none;
+		opacity: 0.65;
 	}
 
 	.slide-from-right {
