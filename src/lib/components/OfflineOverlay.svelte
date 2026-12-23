@@ -6,7 +6,6 @@
 	import Translate from 'phosphor-svelte/lib/Translate';
 	import BrandLogo from '$components/BrandLogo.svelte';
 	import Button from '$components/ui/Button.svelte';
-	import Badge from '$components/ui/Badge.svelte';
 	import { network } from '$lib/stores/network.svelte';
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
@@ -47,7 +46,11 @@
 
 {#if network.isOffline}
 	<div class="offline-screen" role="alert" aria-live="polite">
-		<div class="offline-card">
+		<header class="offline-topbar">
+			<div class="offline-topbar__brand">
+				<BrandLogo variant="white" size="md" hideWordmarkOnMobile />
+			</div>
+
 			{#if studioConfig.features.bilingual}
 				<button
 					type="button"
@@ -55,48 +58,50 @@
 					aria-label="Switch language to {nextLocaleLabel}"
 					onclick={() => i18n.toggle()}
 				>
-					<Translate size={14} />
+					<Translate size={15} />
 					<span>{nextLocaleLabel}</span>
 				</button>
 			{/if}
+		</header>
 
-			<div class="offline-card__brand">
-				<BrandLogo variant="white" size="sm" />
+		<div class="offline-body">
+			<div class="offline-head">
+				<span class="offline-icon" aria-hidden="true">
+					<WifiSlash size={30} weight="light" />
+				</span>
+
+				<h1>{i18n.t.offline.title}</h1>
+
+				{#if network.simulatedOffline}
+					<span class="offline-sim-note">{i18n.t.offline.simulatedBadge}</span>
+				{/if}
 			</div>
-
-			<div class="offline-card__icon" aria-hidden="true">
-				<WifiSlash size={30} weight="duotone" />
-			</div>
-
-			{#if network.simulatedOffline}
-				<Badge tone="warning">{i18n.t.offline.simulatedBadge}</Badge>
-			{/if}
-
-			<h1>{i18n.t.offline.title}</h1>
 
 			{#if currentPoem}
-				{#key poemIndex}
-					<figure class="zen-poem">
-						<blockquote class="zen-poem__text">{currentPoem.text}</blockquote>
-						<figcaption class="zen-poem__author">{currentPoem.author}</figcaption>
-					</figure>
-				{/key}
+				<div class="zen-wrap">
+					{#key poemIndex}
+						<figure class="zen-poem">
+							<blockquote class="zen-poem__text">{currentPoem.text}</blockquote>
+							<figcaption class="zen-poem__author">{currentPoem.author}</figcaption>
+						</figure>
+					{/key}
 
-				<div class="poem-dots" role="tablist" aria-label="Zen poems">
-					{#each poems as _, idx (idx)}
-						<button
-							type="button"
-							role="tab"
-							aria-selected={idx === poemIndex}
-							aria-label="Poem {idx + 1}"
-							class={['poem-dot', idx === poemIndex && 'poem-dot--active']}
-							onclick={() => (poemIndex = idx)}
-						></button>
-					{/each}
+					<div class="poem-dots" role="tablist" aria-label="Zen poems">
+						{#each poems as _, idx (idx)}
+							<button
+								type="button"
+								role="tab"
+								aria-selected={idx === poemIndex}
+								aria-label="Poem {idx + 1}"
+								class={['poem-dot', idx === poemIndex && 'poem-dot--active']}
+								onclick={() => (poemIndex = idx)}
+							></button>
+						{/each}
+					</div>
 				</div>
 			{/if}
 
-			<div class="offline-card__actions">
+			<div class="offline-actions">
 				<Button
 					variant="primary"
 					size="md"
@@ -108,7 +113,7 @@
 				</Button>
 
 				{#if network.simulatedOffline}
-					<Button variant="secondary" size="md" onclick={() => network.endSimulation()}>
+					<Button variant="ghost" size="md" onclick={() => network.endSimulation()}>
 						<WifiHigh size={17} weight="bold" />
 						<span>{i18n.t.offline.endSimulation}</span>
 					</Button>
@@ -142,112 +147,136 @@
 		inset: 0;
 		z-index: 55;
 		display: flex;
-		align-items: center;
-		justify-content: center;
-		padding: 1.5rem 1rem;
-		background-color: rgba(24, 24, 24, 0.94);
-		backdrop-filter: blur(14px);
-		-webkit-backdrop-filter: blur(14px);
+		flex-direction: column;
+		min-height: 100dvh;
+		background-color: var(--bg-base);
 		overflow-y: auto;
 	}
 
-	.offline-card {
-		position: relative;
+	.offline-topbar {
 		width: 100%;
-		max-width: 480px;
-		padding: 2rem 1.5rem 1.75rem;
-		border-radius: var(--radius-lg);
-		background-color: var(--bg-surface);
-		border: 1px solid var(--border-default);
-		box-shadow: var(--shadow-pill);
+		max-width: var(--container-max);
+		margin: 0 auto;
+		padding: 1.25rem 1.25rem 0;
 		display: flex;
-		flex-direction: column;
 		align-items: center;
-		text-align: center;
-		gap: 0.9rem;
+		justify-content: space-between;
+		gap: 1rem;
+	}
+
+	@media (min-width: 768px) {
+		.offline-topbar {
+			padding: 1.5rem 2rem 0;
+		}
+	}
+
+	.offline-topbar__brand {
+		opacity: 0.72;
 	}
 
 	.offline-lang {
-		position: absolute;
-		top: 0.9rem;
-		right: 0.9rem;
 		display: inline-flex;
 		align-items: center;
-		gap: 0.3rem;
-		height: 30px;
-		padding: 0 0.65rem;
+		gap: 0.35rem;
+		min-height: 36px;
+		padding: 0 0.75rem;
 		border-radius: var(--radius-pill);
-		background-color: var(--bg-input);
-		border: 1px solid var(--border-default);
 		color: var(--text-muted);
-		font-size: 11px;
+		font-size: var(--text-xs);
 		font-weight: 500;
-		transition:
-			border-color var(--duration-fast) var(--ease-out),
-			color var(--duration-fast) var(--ease-out);
+		transition: color var(--duration-fast) var(--ease-out);
 
 		&:hover {
-			border-color: var(--border-strong);
 			color: var(--text-primary);
 		}
 	}
 
-	.offline-card__brand {
-		opacity: 0.85;
-		margin-bottom: 0.15rem;
-	}
-
-	.offline-card__icon {
-		width: 64px;
-		height: 64px;
-		border-radius: var(--radius-pill);
-		background-color: var(--color-warning-soft);
-		border: 1px solid rgba(245, 166, 35, 0.3);
-		color: var(--color-warning);
-		display: inline-flex;
+	.offline-body {
+		flex: 1;
+		width: 100%;
+		max-width: 560px;
+		margin: 0 auto;
+		padding: 3rem 1.75rem 5rem;
+		display: flex;
+		flex-direction: column;
 		align-items: center;
 		justify-content: center;
+		text-align: center;
+		gap: 2.5rem;
 	}
 
-	.offline-card h1 {
-		font-size: clamp(1.2rem, 4.5vw, var(--text-xl));
-		font-weight: 700;
+	.offline-head {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.85rem;
+	}
+
+	.offline-icon {
+		color: var(--text-muted);
+		opacity: 0.75;
+		display: inline-flex;
+	}
+
+	.offline-head h1 {
+		font-size: clamp(1.3rem, 4.4vw, 1.85rem);
+		font-weight: 600;
+		letter-spacing: -0.015em;
 		color: var(--text-primary);
 	}
 
-	.zen-poem {
+	.offline-sim-note {
+		font-size: 11px;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--color-warning);
+		opacity: 0.85;
+	}
+
+	:global(:lang(my)) .offline-sim-note {
+		letter-spacing: 0;
+		text-transform: none;
+	}
+
+	.zen-wrap {
 		width: 100%;
-		padding: 1.1rem 1.15rem;
-		border-radius: var(--radius-md);
-		background-color: var(--bg-input);
-		border: 1px solid var(--border-subtle);
-		animation: poem-fade 0.55s var(--ease-out);
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 1.75rem;
+		padding: 0.5rem 0;
+	}
+
+	.zen-poem {
+		max-width: 44ch;
+		animation: poem-fade 0.8s var(--ease-out);
 	}
 
 	.zen-poem__text {
-		font-size: 0.78rem;
-		line-height: 1.85;
+		font-size: 0.8125rem;
+		line-height: 2;
 		color: var(--text-secondary);
+		opacity: 0.86;
 		font-style: italic;
 		white-space: pre-line;
 	}
 
 	:global(:lang(my)) .zen-poem__text {
 		font-style: normal;
-		line-height: 2;
+		line-height: 2.2;
 	}
 
 	.zen-poem__author {
-		margin-top: 0.65rem;
-		font-size: 0.7rem;
+		margin-top: 1.1rem;
+		font-size: 0.72rem;
 		color: var(--text-muted);
-		letter-spacing: 0.02em;
+		letter-spacing: 0.04em;
 	}
 
 	@keyframes poem-fade {
 		from {
 			opacity: 0;
-			transform: translateY(4px);
+			transform: translateY(6px);
 		}
 		to {
 			opacity: 1;
@@ -264,12 +293,12 @@
 	.poem-dots {
 		display: inline-flex;
 		align-items: center;
-		gap: 0.45rem;
+		gap: 0.65rem;
 	}
 
 	.poem-dot {
-		width: 7px;
-		height: 7px;
+		width: 6px;
+		height: 6px;
 		border-radius: 50%;
 		background-color: var(--border-strong);
 		padding: 0;
@@ -284,17 +313,16 @@
 
 	.poem-dot--active {
 		background-color: var(--color-primary);
-		transform: scale(1.2);
+		transform: scale(1.25);
 	}
 
-	.offline-card__actions {
+	.offline-actions {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: center;
-		gap: 0.65rem;
-		margin-top: 0.35rem;
-		width: 100%;
+		gap: 0.75rem;
+		margin-top: 0.5rem;
 	}
 
 	.sim-toggle {
