@@ -77,15 +77,15 @@
 		<div class="admin-header__inner">
 			<div class="admin-header__row">
 				<div class="admin-header__left">
-					<a href="/admin" class="admin-header__brand">
-						<BrandLogo variant="white" size="lg" />
+					<a href="/admin" class="admin-header__brand" aria-label="{studioConfig.name} Admin">
+						<BrandLogo variant="white" size="lg" hideWordmarkOnMobile />
 						<Badge tone="primary">Admin</Badge>
 					</a>
 				</div>
 
 				<div class="admin-header__right">
 					<Button href="/" variant="ghost" size="sm">
-						<span class="home-icon" aria-hidden="true"><House size={16} /></span>
+						<House size={16} />
 						<span>Homepage</span>
 					</Button>
 
@@ -211,18 +211,13 @@
 		flex-shrink: 0;
 	}
 
-	.home-icon,
 	.signout-label {
 		display: none;
 	}
 
-	@media (min-width: 480px) {
+	@media (min-width: 640px) {
 		.admin-header__right {
 			gap: 0.45rem;
-		}
-
-		.home-icon {
-			display: inline-flex;
 		}
 
 		.signout-label {
