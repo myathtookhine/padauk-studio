@@ -8,9 +8,10 @@
 
 	interface Props {
 		hideOnMobile?: boolean;
+		glass?: boolean;
 	}
 
-	let { hideOnMobile = false }: Props = $props();
+	let { hideOnMobile = false, glass = false }: Props = $props();
 
 	const pathname = $derived(page.url.pathname);
 	const navItems = $derived(getPublicNavItems());
@@ -18,7 +19,13 @@
 	const nextLocaleLabel = $derived(i18n.locale === 'en' ? 'မြန်မာ' : 'English');
 </script>
 
-<header class={['site-header', hideOnMobile && 'site-header--hide-mobile']}>
+<header
+	class={[
+		'site-header',
+		hideOnMobile && 'site-header--hide-mobile',
+		glass && 'site-header--glass'
+	]}
+>
 	<div class="site-header__inner">
 		<a href="/" class="site-header__brand" aria-label="{studioConfig.name} Home">
 			<BrandLogo variant="white" size="lg" />
@@ -57,10 +64,33 @@
 		position: sticky;
 		top: 0;
 		z-index: 30;
-		background-color: rgba(30, 30, 30, 0.9);
+		background-color: rgba(30, 30, 30, 0.84);
+		backdrop-filter: blur(18px) saturate(150%);
+		-webkit-backdrop-filter: blur(18px) saturate(150%);
+		border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+		box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+	}
+
+	.site-header--glass {
+		position: fixed;
+		left: 0;
+		right: 0;
+		background: rgba(20, 20, 20, 0.48);
+		backdrop-filter: blur(22px) saturate(170%);
+		-webkit-backdrop-filter: blur(22px) saturate(170%);
+		border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+		box-shadow:
+			0 8px 30px rgba(0, 0, 0, 0.3),
+			inset 0 1px 0 rgba(255, 255, 255, 0.08);
+	}
+
+	.site-header--glass .lang-btn {
+		background: rgba(255, 255, 255, 0.09);
 		backdrop-filter: blur(14px);
 		-webkit-backdrop-filter: blur(14px);
-		border-bottom: 1px solid var(--border-subtle);
+		border-color: rgba(255, 255, 255, 0.18);
+		color: var(--text-primary);
+		box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 	}
 
 	.site-header--hide-mobile {

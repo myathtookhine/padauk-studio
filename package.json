@@ -15,6 +15,7 @@
     "@sveltejs/adapter-cloudflare": "^7.0.0",
     "@sveltejs/kit": "^2.20.0",
     "@sveltejs/vite-plugin-svelte": "^5.0.0",
+    "@types/three": "^0.188.0",
     "svelte": "^5.25.0",
     "svelte-check": "^4.1.0",
     "typescript": "^5.8.0",
@@ -22,6 +23,7 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.0",
-    "phosphor-svelte": "^3.1.1"
+    "phosphor-svelte": "^3.1.1",
+    "three": "^0.188.0"
   }
 }

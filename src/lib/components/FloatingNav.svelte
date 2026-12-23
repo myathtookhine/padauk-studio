@@ -2,11 +2,17 @@
 	import { page } from '$app/state';
 	import { getPublicNavItems } from '$lib/config/public-nav';
 
+	interface Props {
+		glass?: boolean;
+	}
+
+	let { glass = false }: Props = $props();
+
 	const pathname = $derived(page.url.pathname);
 	const navItems = $derived(getPublicNavItems());
 </script>
 
-<nav class="bottom-nav" aria-label="Primary navigation">
+<nav class={['bottom-nav', glass && 'bottom-nav--glass']} aria-label="Primary navigation">
 	{#each navItems as item (item.href)}
 		<a
 			href={item.href}
@@ -32,8 +38,23 @@
 		align-items: stretch;
 		height: calc(64px + env(safe-area-inset-bottom));
 		padding-bottom: env(safe-area-inset-bottom);
-		background-color: var(--bg-surface);
-		border-top: 1px solid var(--border-subtle);
+		background: rgba(30, 30, 30, 0.8);
+		backdrop-filter: blur(20px) saturate(160%);
+		-webkit-backdrop-filter: blur(20px) saturate(160%);
+		border-top: 1px solid rgba(255, 255, 255, 0.12);
+		box-shadow:
+			0 -8px 24px rgba(0, 0, 0, 0.28),
+			inset 0 1px 0 rgba(255, 255, 255, 0.08);
+	}
+
+	.bottom-nav--glass {
+		background: rgba(20, 20, 20, 0.56);
+		backdrop-filter: blur(24px) saturate(175%);
+		-webkit-backdrop-filter: blur(24px) saturate(175%);
+		border-top: 1px solid rgba(255, 255, 255, 0.16);
+		box-shadow:
+			0 -10px 30px rgba(0, 0, 0, 0.36),
+			inset 0 1px 0 rgba(255, 255, 255, 0.12);
 	}
 
 	@media (min-width: 768px) {

@@ -153,8 +153,11 @@
 		border-radius: var(--radius-pill);
 		font-size: 0.8125rem;
 		line-height: 1.25;
-		background-color: var(--bg-surface);
-		border: 1px solid var(--border-subtle);
+		background: rgba(38, 38, 38, 0.7);
+		backdrop-filter: blur(14px) saturate(150%);
+		-webkit-backdrop-filter: blur(14px) saturate(150%);
+		border: 1px solid rgba(255, 255, 255, 0.12);
+		box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 		color: var(--text-secondary);
 		transition:
 			background-color var(--duration-fast) var(--ease-out),
@@ -162,20 +165,21 @@
 			color var(--duration-fast) var(--ease-out);
 
 		&:hover {
-			background-color: var(--bg-elevated);
-			border-color: var(--border-strong);
+			background: rgba(54, 54, 54, 0.85);
+			border-color: rgba(255, 255, 255, 0.22);
 			color: var(--text-primary);
 		}
 	}
 
 	.tabs--pill .tab--active {
-		background-color: var(--color-primary);
+		background: var(--color-primary);
 		border-color: var(--color-primary);
+		box-shadow: 0 4px 16px rgba(250, 179, 4, 0.28);
 		color: var(--color-primary-ink);
 		font-weight: 600;
 
 		&:hover {
-			background-color: var(--color-primary-hover);
+			background: var(--color-primary-hover);
 			border-color: var(--color-primary-hover);
 			color: var(--color-primary-ink);
 		}

@@ -9,12 +9,14 @@
 	import Toast from '$components/ui/Toast.svelte';
 	import ConfirmDialog from '$components/ui/ConfirmDialog.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
+	import { galleryView } from '$lib/stores/galleryView.svelte';
 	import { trackPageView } from '$lib/utils/analytics';
 
 	let { children } = $props();
 
 	const isAdmin = $derived(page.url.pathname.startsWith('/admin'));
 	const isArtworkDetail = $derived(page.url.pathname.startsWith('/artworks/'));
+	const isHallMode = $derived(page.url.pathname === '/' && galleryView.mode === 'hall');
 	const hasBottomNav = $derived(page.url.pathname !== '/admin/login');
 
 	const siteOrigin = $derived(
@@ -127,16 +129,18 @@
 
 <div class={['app-shell', !isAdmin && 'app-shell--public']}>
 	{#if !isAdmin}
-		<StudioHeader hideOnMobile={isArtworkDetail} />
+		<StudioHeader hideOnMobile={isArtworkDetail} glass={isHallMode} />
 	{/if}
 	<div class="app-shell__content">
 		{@render children()}
 	</div>
-	<StudioFooter narrow={isAdmin} {hasBottomNav} />
+	{#if !isHallMode}
+		<StudioFooter narrow={isAdmin} {hasBottomNav} />
+	{/if}
 </div>
 
 {#if !isAdmin}
-	<FloatingNav />
+	<FloatingNav glass={isHallMode} />
 {/if}
 
 <OfflineOverlay />

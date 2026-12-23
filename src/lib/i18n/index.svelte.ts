@@ -40,7 +40,17 @@ const dictionary = {
 			copied: 'Copied',
 			linkCopied: 'Artwork link copied to clipboard',
 			copyFailed: 'Could not copy link',
-			moreShareOptions: 'More share options'
+			moreShareOptions: 'More share options',
+			viewHall: '3D Hall',
+			viewGrid: 'Grid',
+			hallKicker: 'GALLERY HALL',
+			hallHintWalk1: 'Scroll or drag to walk round',
+			hallHintWalk2: 'Click a painting to look closer',
+			hallHintFocus1: 'Click again to open artwork',
+			hallHintFocus2: 'Esc or tap away to step back',
+			viewArtwork: 'View Artwork',
+			stepBack: 'Step back',
+			artworksCount: 'artworks'
 		},
 		lab: {
 			title: 'Lab',
@@ -125,7 +135,17 @@ const dictionary = {
 			copied: 'ကူးယူပြီး',
 			linkCopied: 'ပန်းချီကားလင့်ခ်ကို ကူးယူပြီးပါပြီ',
 			copyFailed: 'လင့်ခ်ကူးယူ၍ မရပါ',
-			moreShareOptions: 'အခြားနည်းလမ်းဖြင့် မျှဝေရန်'
+			moreShareOptions: 'အခြားနည်းလမ်းဖြင့် မျှဝေရန်',
+			viewHall: '3D ပြခန်း',
+			viewGrid: 'စာရင်း',
+			hallKicker: 'ပန်းချီပြခန်း',
+			hallHintWalk1: 'Scroll (သို့) ဆွဲ၍ လျှောက်ကြည့်ပါ',
+			hallHintWalk2: 'ပန်းချီကားကို နှိပ်၍ အနီးကပ်ကြည့်ပါ',
+			hallHintFocus1: 'အသေးစိတ်ကြည့်ရန် ထပ်နှိပ်ပါ',
+			hallHintFocus2: 'ပြန်ဆုတ်ရန် Esc (သို့) အလွတ်နေရာနှိပ်ပါ',
+			viewArtwork: 'အသေးစိတ်ကြည့်ရန်',
+			stepBack: 'ပြန်ဆုတ်ရန်',
+			artworksCount: 'ကား'
 		},
 		lab: {
 			title: 'Lab',
