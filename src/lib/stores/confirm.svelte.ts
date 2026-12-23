@@ -6,6 +6,7 @@ export interface ConfirmOptions {
 	confirmText?: string;
 	cancelText?: string;
 	tone?: ConfirmTone;
+	requireText?: string;
 }
 
 interface PendingConfirm extends ConfirmOptions {

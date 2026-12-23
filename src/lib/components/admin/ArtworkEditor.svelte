@@ -53,6 +53,7 @@
 	let cropIndex = $state(0);
 	let cropOpen = $state(false);
 	let uploadedInBatch = $state(0);
+	let dragActive = $state(false);
 
 	const activeCropFile = $derived(cropQueue[cropIndex] ?? null);
 	const cropQueueLabel = $derived(cropQueue.length > 1 ? `${cropIndex + 1} of ${cropQueue.length}` : '');
@@ -106,16 +107,27 @@
 		}
 	}
 
-	function handleFileSelect(e: Event) {
-		const input = e.currentTarget as HTMLInputElement;
-		const files = input.files;
-		if (!files || files.length === 0) return;
-
-		cropQueue = Array.from(files);
+	function queueFiles(files: FileList | File[]) {
+		const imageFiles = Array.from(files).filter((f) => f.type.startsWith('image/'));
+		if (imageFiles.length === 0) return;
+		cropQueue = imageFiles;
 		cropIndex = 0;
 		uploadedInBatch = 0;
 		cropOpen = true;
+	}
+
+	function handleFileSelect(e: Event) {
+		const input = e.currentTarget as HTMLInputElement;
+		if (!input.files || input.files.length === 0) return;
+		queueFiles(input.files);
 		input.value = '';
+	}
+
+	function handleDrop(e: DragEvent) {
+		e.preventDefault();
+		dragActive = false;
+		if (uploading || !e.dataTransfer?.files?.length) return;
+		queueFiles(e.dataTransfer.files);
 	}
 
 	async function uploadCroppedArtworkFile(fileToUpload: File) {
@@ -238,7 +250,8 @@
 			title: `Delete "${artwork.title_en}"?`,
 			message: 'This removes the artwork and all of its uploaded images permanently.',
 			confirmText: 'Delete artwork',
-			tone: 'danger'
+			tone: 'danger',
+			requireText: artwork.title_en
 		});
 		if (!confirmed) return;
 
@@ -277,9 +290,24 @@
 
 	<form class="editor-form" bind:this={formEl} onsubmit={handleSubmit} novalidate>
 		<div class="upload-box">
-			<label class="upload-trigger">
-				<UploadSimple size={20} />
-				<span>{uploading ? 'Uploading images...' : 'Upload images'}</span>
+			<label
+				class={['upload-trigger', dragActive && 'upload-trigger--active']}
+				ondragover={(e) => {
+					e.preventDefault();
+					dragActive = true;
+				}}
+				ondragleave={() => (dragActive = false)}
+				ondrop={handleDrop}
+			>
+				<span class="upload-trigger__icon" aria-hidden="true">
+					<UploadSimple size={22} />
+				</span>
+				<span class="upload-trigger__title">
+					{uploading ? 'Uploading images...' : 'Click or drop artwork images here'}
+				</span>
+				<span class="upload-trigger__hint">
+					JPG, PNG, WebP · Crop, rotate &amp; auto-compress before upload
+				</span>
 				<input
 					class="sr-only-input"
 					type="file"
@@ -392,9 +420,14 @@
 			</div>
 
 			{#if artwork}
-				<Button variant="danger" size="sm" onclick={handleDelete}>
-					<Trash size={15} />
-					<span>Delete</span>
+				<Button
+					variant="danger"
+					size="md"
+					iconOnly
+					ariaLabel="Delete artwork"
+					onclick={handleDelete}
+				>
+					<Trash size={18} />
 				</Button>
 			{/if}
 		</div>
@@ -456,20 +489,33 @@
 
 	.upload-trigger {
 		position: relative;
+		min-height: 156px;
 		display: flex;
+		flex-direction: column;
 		align-items: center;
 		justify-content: center;
-		gap: 0.6rem;
-		padding: 1.15rem;
+		gap: 0.5rem;
+		padding: 1.75rem 1.25rem;
+		text-align: center;
 		border-radius: var(--radius-md);
-		border: 1px dashed var(--border-strong);
+		border: 1.5px dashed var(--border-strong);
 		background-color: var(--bg-base);
 		color: var(--text-secondary);
-		font-size: var(--text-sm);
-		font-weight: 500;
 		cursor: pointer;
+		transition:
+			border-color var(--duration-fast) var(--ease-out),
+			background-color var(--duration-fast) var(--ease-out),
+			color var(--duration-fast) var(--ease-out);
 
-		&:hover {
+		&:hover,
+		&.upload-trigger--active {
+			border-color: var(--color-primary);
+			background-color: var(--color-primary-soft);
+			color: var(--text-primary);
+		}
+
+		&:hover .upload-trigger__icon,
+		&.upload-trigger--active .upload-trigger__icon {
 			border-color: var(--color-primary);
 			color: var(--color-primary);
 		}
@@ -478,6 +524,33 @@
 			border-color: var(--color-primary);
 			box-shadow: var(--focus-ring);
 		}
+	}
+
+	.upload-trigger__icon {
+		width: 48px;
+		height: 48px;
+		border-radius: var(--radius-pill);
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-default);
+		color: var(--text-secondary);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		margin-bottom: 0.15rem;
+		transition:
+			border-color var(--duration-fast) var(--ease-out),
+			color var(--duration-fast) var(--ease-out);
+	}
+
+	.upload-trigger__title {
+		font-size: var(--text-sm);
+		font-weight: 600;
+		color: var(--text-primary);
+	}
+
+	.upload-trigger__hint {
+		font-size: var(--text-xs);
+		color: var(--text-muted);
 	}
 
 	.sr-only-input {
@@ -572,7 +645,7 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.75rem;
-		padding-top: 0.5rem;
+		padding-top: 1.4rem;
 		border-top: 1px solid var(--border-subtle);
 	}
 

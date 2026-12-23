@@ -3,16 +3,31 @@
 	import WarningCircle from 'phosphor-svelte/lib/WarningCircle';
 	import Info from 'phosphor-svelte/lib/Info';
 	import Button from '$components/ui/Button.svelte';
+	import Input from '$components/ui/Input.svelte';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 
 	let dialogEl = $state<HTMLDialogElement | null>(null);
+	let typedText = $state('');
+
+	const requiredText = $derived(confirmDialog.current?.requireText?.trim() ?? '');
+	const textMatches = $derived(!requiredText || typedText.trim() === requiredText);
+	const inputState = $derived.by(() => {
+		if (!requiredText || !typedText) return 'default';
+		return textMatches ? 'success' : 'danger';
+	});
+	const inputMessage = $derived.by(() => {
+		if (!requiredText || !typedText) return '';
+		return textMatches ? 'Name matched' : 'Entered name does not match';
+	});
 
 	$effect(() => {
+		const current = confirmDialog.current;
+		typedText = '';
 		const el = dialogEl;
 		if (!el) return;
-		if (confirmDialog.current && !el.open) {
+		if (current && !el.open) {
 			el.showModal();
-		} else if (!confirmDialog.current && el.open) {
+		} else if (!current && el.open) {
 			el.close();
 		}
 	});
@@ -27,6 +42,12 @@
 			confirmDialog.cancel();
 		}
 	}
+
+	function handleSubmit(e: SubmitEvent) {
+		e.preventDefault();
+		if (!textMatches) return;
+		confirmDialog.accept();
+	}
 </script>
 
 <dialog
@@ -38,7 +59,7 @@
 	aria-describedby="confirm-message"
 >
 	{#if confirmDialog.current}
-		<div class="confirm__panel">
+		<form class="confirm__panel" novalidate onsubmit={handleSubmit}>
 			<div class={['confirm__icon', `confirm__icon--${confirmDialog.current.tone}`]} aria-hidden="true">
 				{#if confirmDialog.current.tone === 'danger'}
 					<WarningCircle size={24} weight="fill" />
@@ -54,19 +75,35 @@
 				<p id="confirm-message">{confirmDialog.current.message}</p>
 			</div>
 
+			{#if requiredText}
+				<div class="confirm__verify">
+					<p class="confirm__prompt">
+						Type <code class="confirm__token">{requiredText}</code> to confirm deletion:
+					</p>
+					<Input
+						id="confirm-delete-input"
+						bind:value={typedText}
+						placeholder={requiredText}
+						state={inputState}
+						message={inputMessage}
+					/>
+				</div>
+			{/if}
+
 			<div class="confirm__actions">
 				<Button variant="secondary" size="sm" onclick={() => confirmDialog.cancel()}>
 					{confirmDialog.current.cancelText}
 				</Button>
 				<Button
+					type="submit"
 					variant={confirmDialog.current.tone === 'danger' ? 'danger' : 'primary'}
 					size="sm"
-					onclick={() => confirmDialog.accept()}
+					disabled={!textMatches}
 				>
 					{confirmDialog.current.confirmText}
 				</Button>
 			</div>
-		</div>
+		</form>
 	{/if}
 </dialog>
 
@@ -75,7 +112,7 @@
 		margin: auto;
 		padding: 0;
 		width: calc(100vw - 2rem);
-		max-width: 420px;
+		max-width: 440px;
 		border: 1px solid var(--border-default);
 		border-radius: var(--radius-lg);
 		background-color: var(--bg-surface);
@@ -130,6 +167,29 @@
 		font-size: var(--text-sm);
 		color: var(--text-secondary);
 		line-height: 1.55;
+	}
+
+	.confirm__verify {
+		display: flex;
+		flex-direction: column;
+		gap: 0.55rem;
+	}
+
+	.confirm__prompt {
+		font-size: var(--text-xs);
+		color: var(--text-muted);
+		line-height: 1.5;
+	}
+
+	.confirm__token {
+		font-family: ui-monospace, monospace;
+		font-size: var(--text-xs);
+		color: var(--text-primary);
+		padding: 0.12rem 0.42rem;
+		border-radius: var(--radius-xs);
+		background-color: var(--bg-input);
+		border: 1px solid var(--border-default);
+		user-select: all;
 	}
 
 	.confirm__actions {

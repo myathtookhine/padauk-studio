@@ -559,7 +559,7 @@
 	.form-actions {
 		display: flex;
 		align-items: center;
-		padding-top: 0.5rem;
+		padding-top: 1.4rem;
 		border-top: 1px solid var(--border-subtle);
 	}
 

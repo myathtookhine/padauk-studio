@@ -44,6 +44,7 @@
 
 	let cropFile = $state<File | null>(null);
 	let cropOpen = $state(false);
+	let dragActive = $state(false);
 
 	$effect(() => {
 		const key = item?.id ?? null;
@@ -89,12 +90,7 @@
 		}
 	}
 
-	async function handleCoverUpload(e: Event) {
-		const input = e.currentTarget as HTMLInputElement;
-		const file = input.files?.[0];
-		if (!file) return;
-		input.value = '';
-
+	async function processSelectedCover(file: File) {
 		const isGifOrVideo =
 			file.type === 'image/gif' || file.type === 'video/mp4' || file.type === 'video/webm';
 
@@ -105,6 +101,25 @@
 
 		cropFile = file;
 		cropOpen = true;
+	}
+
+	async function handleCoverUpload(e: Event) {
+		const input = e.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		if (!file) return;
+		input.value = '';
+		await processSelectedCover(file);
+	}
+
+	async function handleDrop(e: DragEvent) {
+		e.preventDefault();
+		dragActive = false;
+		const file = e.dataTransfer?.files?.[0];
+		if (uploading || !file) return;
+		if (!file.type.startsWith('image/') && file.type !== 'video/mp4' && file.type !== 'video/webm') {
+			return;
+		}
+		await processSelectedCover(file);
 	}
 
 	function handleCropCancel() {
@@ -202,7 +217,8 @@
 			title: `Delete "${item.title_en}"?`,
 			message: 'This removes the Lab project and its cover media permanently.',
 			confirmText: 'Delete project',
-			tone: 'danger'
+			tone: 'danger',
+			requireText: item.title_en
 		});
 		if (!confirmed) return;
 
@@ -240,14 +256,27 @@
 	</div>
 
 	<form class="editor-form" bind:this={formEl} onsubmit={handleSubmit} novalidate>
-		<label class="upload-trigger">
-			<UploadSimple size={18} />
-			<span>
+		<label
+			class={['upload-trigger', dragActive && 'upload-trigger--active']}
+			ondragover={(e) => {
+				e.preventDefault();
+				dragActive = true;
+			}}
+			ondragleave={() => (dragActive = false)}
+			ondrop={handleDrop}
+		>
+			<span class="upload-trigger__icon" aria-hidden="true">
+				<UploadSimple size={22} />
+			</span>
+			<span class="upload-trigger__title">
 				{uploading
-					? 'Uploading images...'
+					? 'Uploading media...'
 					: coverUrl
-						? 'Replace cover image or video'
-						: 'Upload cover image or video'}
+						? 'Click or drop to replace cover media'
+						: 'Click or drop cover image or video here'}
+			</span>
+			<span class="upload-trigger__hint">
+				JPG, PNG, WebP (with crop &amp; rotate), animated GIF, or MP4/WebM
 			</span>
 			<input
 				class="sr-only-input"
@@ -329,9 +358,14 @@
 			</div>
 
 			{#if item}
-				<Button variant="danger" size="sm" onclick={handleDelete}>
-					<Trash size={15} />
-					<span>Delete</span>
+				<Button
+					variant="danger"
+					size="md"
+					iconOnly
+					ariaLabel="Delete project"
+					onclick={handleDelete}
+				>
+					<Trash size={18} />
 				</Button>
 			{/if}
 		</div>
@@ -386,19 +420,33 @@
 
 	.upload-trigger {
 		position: relative;
+		min-height: 156px;
 		display: flex;
+		flex-direction: column;
 		align-items: center;
 		justify-content: center;
-		gap: 0.55rem;
-		padding: 1rem;
+		gap: 0.5rem;
+		padding: 1.75rem 1.25rem;
+		text-align: center;
 		border-radius: var(--radius-md);
-		border: 1px dashed var(--border-strong);
+		border: 1.5px dashed var(--border-strong);
 		background-color: var(--bg-base);
 		color: var(--text-secondary);
-		font-size: var(--text-sm);
 		cursor: pointer;
+		transition:
+			border-color var(--duration-fast) var(--ease-out),
+			background-color var(--duration-fast) var(--ease-out),
+			color var(--duration-fast) var(--ease-out);
 
-		&:hover {
+		&:hover,
+		&.upload-trigger--active {
+			border-color: var(--color-primary);
+			background-color: var(--color-primary-soft);
+			color: var(--text-primary);
+		}
+
+		&:hover .upload-trigger__icon,
+		&.upload-trigger--active .upload-trigger__icon {
 			border-color: var(--color-primary);
 			color: var(--color-primary);
 		}
@@ -407,6 +455,33 @@
 			border-color: var(--color-primary);
 			box-shadow: var(--focus-ring);
 		}
+	}
+
+	.upload-trigger__icon {
+		width: 48px;
+		height: 48px;
+		border-radius: var(--radius-pill);
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-default);
+		color: var(--text-secondary);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		margin-bottom: 0.15rem;
+		transition:
+			border-color var(--duration-fast) var(--ease-out),
+			color var(--duration-fast) var(--ease-out);
+	}
+
+	.upload-trigger__title {
+		font-size: var(--text-sm);
+		font-weight: 600;
+		color: var(--text-primary);
+	}
+
+	.upload-trigger__hint {
+		font-size: var(--text-xs);
+		color: var(--text-muted);
 	}
 
 	.sr-only-input {
@@ -463,7 +538,7 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.75rem;
-		padding-top: 0.5rem;
+		padding-top: 1.4rem;
 		border-top: 1px solid var(--border-subtle);
 	}
 

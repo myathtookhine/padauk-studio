@@ -5,6 +5,7 @@
 	interface Props {
 		variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'icon';
 		size?: 'sm' | 'md' | 'lg';
+		iconOnly?: boolean;
 		fullWidth?: boolean;
 		href?: string;
 		type?: HTMLButtonAttributes['type'];
@@ -20,6 +21,7 @@
 	let {
 		variant = 'primary',
 		size = 'md',
+		iconOnly = false,
 		fullWidth = false,
 		href,
 		type = 'button',
@@ -39,7 +41,13 @@
 		{target}
 		rel={target === '_blank' ? (rel ?? 'noopener noreferrer') : rel}
 		aria-label={ariaLabel}
-		class={['btn', `btn--${variant}`, `btn--${size}`, fullWidth && 'btn--full']}
+		class={[
+			'btn',
+			`btn--${variant}`,
+			`btn--${size}`,
+			(iconOnly || variant === 'icon') && 'btn--square',
+			fullWidth && 'btn--full'
+		]}
 		{onclick}
 	>
 		{@render children()}
@@ -49,7 +57,13 @@
 		{type}
 		disabled={disabled || loading}
 		aria-label={ariaLabel}
-		class={['btn', `btn--${variant}`, `btn--${size}`, fullWidth && 'btn--full']}
+		class={[
+			'btn',
+			`btn--${variant}`,
+			`btn--${size}`,
+			(iconOnly || variant === 'icon') && 'btn--square',
+			fullWidth && 'btn--full'
+		]}
 		{onclick}
 	>
 		{#if loading}
@@ -158,9 +172,6 @@
 	}
 
 	.btn--icon {
-		width: 40px;
-		height: 40px;
-		padding: 0;
 		background-color: var(--bg-surface);
 		color: var(--text-primary);
 		border: 1px solid var(--border-subtle);
@@ -171,21 +182,27 @@
 		}
 	}
 
-	.btn--icon.btn--sm {
-		position: relative;
-		width: 34px;
-		height: 34px;
+	.btn--square {
+		padding: 0;
+		width: 44px;
+		height: 44px;
 	}
 
-	.btn--icon.btn--sm::before {
+	.btn--square.btn--sm {
+		position: relative;
+		width: 36px;
+		height: 36px;
+	}
+
+	.btn--square.btn--sm::before {
 		content: '';
 		position: absolute;
-		inset: -5px;
+		inset: -4px;
 	}
 
-	.btn--icon.btn--lg {
-		width: 46px;
-		height: 46px;
+	.btn--square.btn--lg {
+		width: 50px;
+		height: 50px;
 	}
 
 	.btn__spinner {
