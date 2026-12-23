@@ -3,6 +3,7 @@
 	import '$styles/global.css';
 	import { page } from '$app/state';
 	import StudioHeader from '$components/StudioHeader.svelte';
+	import StudioFooter from '$components/StudioFooter.svelte';
 	import FloatingNav from '$components/FloatingNav.svelte';
 	import Toast from '$components/ui/Toast.svelte';
 	import ConfirmDialog from '$components/ui/ConfirmDialog.svelte';
@@ -22,7 +23,10 @@
 	{#if !isAdmin}
 		<StudioHeader />
 	{/if}
-	{@render children()}
+	<div class="app-shell__content">
+		{@render children()}
+	</div>
+	<StudioFooter narrow={isAdmin} />
 </div>
 
 {#if !isAdmin}
@@ -35,16 +39,11 @@
 <style>
 	.app-shell {
 		min-height: 100dvh;
-		padding-bottom: 2.5rem;
+		display: flex;
+		flex-direction: column;
 	}
 
-	.app-shell--public {
-		padding-bottom: calc(64px + env(safe-area-inset-bottom) + 24px);
-	}
-
-	@media (min-width: 768px) {
-		.app-shell--public {
-			padding-bottom: 2.5rem;
-		}
+	.app-shell__content {
+		flex: 1;
 	}
 </style>

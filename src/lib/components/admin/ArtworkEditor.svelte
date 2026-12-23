@@ -2,6 +2,7 @@
 	import { tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import ArrowLeft from 'phosphor-svelte/lib/ArrowLeft';
+	import Check from 'phosphor-svelte/lib/Check';
 	import Trash from 'phosphor-svelte/lib/Trash';
 	import UploadSimple from 'phosphor-svelte/lib/UploadSimple';
 	import X from 'phosphor-svelte/lib/X';
@@ -9,12 +10,15 @@
 	import Input from '$components/ui/Input.svelte';
 	import Textarea from '$components/ui/Textarea.svelte';
 	import Select from '$components/ui/Select.svelte';
+	import MultiSelect from '$components/ui/MultiSelect.svelte';
 	import Switch from '$components/ui/Switch.svelte';
 	import Tabs from '$components/ui/Tabs.svelte';
 	import Alert from '$components/ui/Alert.svelte';
+	import ImageCropModal from '$components/admin/ImageCropModal.svelte';
 	import { getSupabase } from '$lib/supabase';
 	import { removeStudioMedia, uploadStudioImage } from '$lib/utils/image';
 	import { createUniqueSlug } from '$lib/utils/slug';
+	import { isUntitledArtwork, getArtworkCategoryIds } from '$lib/utils/artwork';
 	import { toast } from '$lib/stores/toast.svelte';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import type { Artwork, ArtworkImage, Category } from '$types/studio';
@@ -27,13 +31,16 @@
 	let { artwork = null, categories }: Props = $props();
 
 	let langTab = $state<'en' | 'my'>('en');
+	let untitled = $state(false);
 	let titleEn = $state('');
 	let titleMy = $state('');
+	let savedTitleEn = '';
+	let savedTitleMy = '';
 	let mediumEn = $state('');
 	let mediumMy = $state('');
 	let dimensions = $state('');
 	let year = $state(String(new Date().getFullYear()));
-	let categoryId = $state('');
+	let categoryIds = $state<string[]>([]);
 	let descriptionEn = $state('');
 	let descriptionMy = $state('');
 	let featured = $state(false);
@@ -48,19 +55,34 @@
 	let formEl = $state<HTMLFormElement | null>(null);
 	let initializedFor = $state<string | null | undefined>(undefined);
 
+	let cropQueue = $state<File[]>([]);
+	let cropIndex = $state(0);
+	let cropOpen = $state(false);
+	let uploadedInBatch = $state(0);
+	let dragActive = $state(false);
+
+	const activeCropFile = $derived(cropQueue[cropIndex] ?? null);
+	const cropQueueLabel = $derived(cropQueue.length > 1 ? `${cropIndex + 1} of ${cropQueue.length}` : '');
+	const cropConfirmLabel = $derived(
+		cropIndex < cropQueue.length - 1 ? 'Crop & Next' : 'Crop & Upload'
+	);
+
 	$effect(() => {
 		const key = artwork?.id ?? null;
 		if (initializedFor === key) return;
 		initializedFor = key;
 
 		if (artwork) {
-			titleEn = artwork.title_en;
-			titleMy = artwork.title_my;
+			untitled = isUntitledArtwork(artwork);
+			titleEn = untitled ? '' : artwork.title_en;
+			titleMy = untitled ? '' : artwork.title_my;
+			savedTitleEn = titleEn;
+			savedTitleMy = titleMy;
 			mediumEn = artwork.medium_en;
 			mediumMy = artwork.medium_my;
 			dimensions = artwork.dimensions;
 			year = artwork.year ? String(artwork.year) : '';
-			categoryId = artwork.category_id ?? '';
+			categoryIds = getArtworkCategoryIds(artwork);
 			descriptionEn = artwork.description_en;
 			descriptionMy = artwork.description_my;
 			featured = artwork.featured;
@@ -68,13 +90,32 @@
 			images = [...(artwork.images ?? [])];
 			formMedia = images.map((img) => img.url);
 		} else {
-			categoryId = categories[0]?.id ?? '';
+			categoryIds = [];
 			formMedia = [];
 		}
 	});
 
-	const enEmptyCount = $derived([titleEn, mediumEn, descriptionEn].filter((v) => !v.trim()).length);
-	const myEmptyCount = $derived([titleMy, mediumMy, descriptionMy].filter((v) => !v.trim()).length);
+	const enEmptyCount = $derived(
+		[untitled ? 'Untitled' : titleEn, mediumEn, descriptionEn].filter((v) => !v.trim()).length
+	);
+	const myEmptyCount = $derived(
+		[untitled ? 'အမည်မဲ့' : titleMy, mediumMy, descriptionMy].filter((v) => !v.trim()).length
+	);
+
+	function toggleUntitled() {
+		if (!untitled) {
+			savedTitleEn = titleEn;
+			savedTitleMy = titleMy;
+			titleEn = '';
+			titleMy = '';
+			titleError = '';
+			untitled = true;
+		} else {
+			untitled = false;
+			titleEn = savedTitleEn;
+			titleMy = savedTitleMy;
+		}
+	}
 
 	const langTabs = $derived([
 		{ id: 'en', label: enEmptyCount > 0 ? `English (${enEmptyCount} empty)` : 'English' },
@@ -94,25 +135,70 @@
 		}
 	}
 
-	async function handleFileSelect(e: Event) {
-		const input = e.currentTarget as HTMLInputElement;
-		const files = input.files;
-		if (!files || files.length === 0) return;
+	function queueFiles(files: FileList | File[]) {
+		const imageFiles = Array.from(files).filter((f) => f.type.startsWith('image/'));
+		if (imageFiles.length === 0) return;
+		cropQueue = imageFiles;
+		cropIndex = 0;
+		uploadedInBatch = 0;
+		cropOpen = true;
+	}
 
+	function handleFileSelect(e: Event) {
+		const input = e.currentTarget as HTMLInputElement;
+		if (!input.files || input.files.length === 0) return;
+		queueFiles(input.files);
+		input.value = '';
+	}
+
+	function handleDrop(e: DragEvent) {
+		e.preventDefault();
+		dragActive = false;
+		if (uploading || !e.dataTransfer?.files?.length) return;
+		queueFiles(e.dataTransfer.files);
+	}
+
+	async function uploadCroppedArtworkFile(fileToUpload: File) {
 		uploading = true;
 		try {
-			for (const file of Array.from(files)) {
-				const uploaded = await uploadStudioImage(file, 'artworks');
-				images = [...images, uploaded];
-				formMedia.push(uploaded.url);
+			const uploaded = await uploadStudioImage(fileToUpload, 'artworks');
+			images = [...images, uploaded];
+			formMedia.push(uploaded.url);
+			uploadedInBatch += 1;
+
+			if (cropIndex < cropQueue.length - 1) {
+				cropIndex += 1;
+			} else {
+				const count = uploadedInBatch;
+				cropOpen = false;
+				cropQueue = [];
+				cropIndex = 0;
+				uploadedInBatch = 0;
+				toast.success(
+					count > 1
+						? `${count} images compressed (WebP) & uploaded`
+						: 'Image compressed (WebP) & uploaded'
+				);
 			}
-			toast.success('Images compressed (WebP) & uploaded');
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : 'Upload failed');
 		} finally {
 			uploading = false;
-			input.value = '';
 		}
+	}
+
+	function handleCropCancel() {
+		if (uploadedInBatch > 0) {
+			toast.info(
+				uploadedInBatch === 1
+					? '1 image uploaded; remaining crop cancelled.'
+					: `${uploadedInBatch} images uploaded; remaining crops cancelled.`
+			);
+		}
+		cropOpen = false;
+		cropQueue = [];
+		cropIndex = 0;
+		uploadedInBatch = 0;
 	}
 
 	function removeImage(index: number) {
@@ -123,12 +209,12 @@
 		e.preventDefault();
 		titleError = '';
 
-		if (!titleEn.trim()) {
-			titleError = 'English title is required.';
+		if (!untitled && !titleEn.trim()) {
+			titleError = 'English title is required, or tick Untitled.';
 			langTab = 'en';
 			await tick();
 			formEl?.querySelector<HTMLInputElement>('#artwork-title-en')?.focus();
-			toast.error('Please enter an English title.');
+			toast.error('Please enter an English title or tick Untitled.');
 			return;
 		}
 
@@ -141,10 +227,14 @@
 		saving = true;
 		const targetId = artwork?.id ?? null;
 		const ownedMedia = [...formMedia];
+		const finalTitleEn = untitled ? 'Untitled' : titleEn.trim();
+		const finalTitleMy = untitled ? '' : titleMy.trim();
+		const cleanCategoryIds = Array.from(new Set(categoryIds.filter(Boolean)));
 		const payload = {
-			category_id: categoryId || null,
-			title_en: titleEn.trim(),
-			title_my: titleMy.trim(),
+			category_id: cleanCategoryIds[0] ?? null,
+			category_ids: cleanCategoryIds,
+			title_en: finalTitleEn,
+			title_my: finalTitleMy,
 			medium_en: mediumEn.trim(),
 			medium_my: mediumMy.trim(),
 			dimensions: dimensions.trim(),
@@ -160,7 +250,7 @@
 		let slug = '';
 		if (!targetId) {
 			try {
-				slug = await createUniqueSlug('artworks', titleEn);
+				slug = await createUniqueSlug('artworks', finalTitleEn);
 			} catch (err) {
 				saving = false;
 				toast.error(err instanceof Error ? err.message : 'Could not create slug');
@@ -174,7 +264,11 @@
 
 		saving = false;
 		if (error) {
-			toast.error(error.message);
+			if (error.message.includes('category_ids')) {
+				toast.error('Run the multi-category SQL migration in Supabase SQL Editor first.');
+			} else {
+				toast.error(error.message);
+			}
 			return;
 		}
 
@@ -188,11 +282,13 @@
 
 	async function handleDelete() {
 		if (!artwork) return;
+		const confirmName = isUntitledArtwork(artwork) ? 'Untitled' : artwork.title_en;
 		const confirmed = await confirmDialog.ask({
-			title: `Delete "${artwork.title_en}"?`,
+			title: `Delete "${confirmName}"?`,
 			message: 'This removes the artwork and all of its uploaded images permanently.',
 			confirmText: 'Delete artwork',
-			tone: 'danger'
+			tone: 'danger',
+			requireText: confirmName
 		});
 		if (!confirmed) return;
 
@@ -231,9 +327,24 @@
 
 	<form class="editor-form" bind:this={formEl} onsubmit={handleSubmit} novalidate>
 		<div class="upload-box">
-			<label class="upload-trigger">
-				<UploadSimple size={20} />
-				<span>{uploading ? 'Uploading images...' : 'Upload images'}</span>
+			<label
+				class={['upload-trigger', dragActive && 'upload-trigger--active']}
+				ondragover={(e) => {
+					e.preventDefault();
+					dragActive = true;
+				}}
+				ondragleave={() => (dragActive = false)}
+				ondrop={handleDrop}
+			>
+				<span class="upload-trigger__icon" aria-hidden="true">
+					<UploadSimple size={22} />
+				</span>
+				<span class="upload-trigger__title">
+					{uploading ? 'Uploading images...' : 'Click or drop artwork images here'}
+				</span>
+				<span class="upload-trigger__hint">
+					JPG, PNG, WebP · Crop, rotate &amp; auto-compress before upload
+				</span>
 				<input
 					class="sr-only-input"
 					type="file"
@@ -279,14 +390,32 @@
 						id="artwork-title-en"
 						label="Title"
 						bind:value={titleEn}
-						placeholder="Golden Rain"
-						required
+						placeholder={untitled ? 'Untitled' : 'Golden Rain'}
+						required={!untitled}
+						disabled={untitled}
 						error={titleError}
-						state={!titleError && titleEn.trim() ? 'success' : 'default'}
+						state={!titleError && !untitled && titleEn.trim() ? 'success' : 'default'}
 						oninput={() => {
 							if (titleError && titleEn.trim()) titleError = '';
 						}}
-					/>
+					>
+						{#snippet trailing()}
+							<button
+								type="button"
+								role="checkbox"
+								aria-checked={untitled}
+								class={['untitled-tick', untitled && 'untitled-tick--active']}
+								onclick={toggleUntitled}
+							>
+								<span class="untitled-tick__box" aria-hidden="true">
+									{#if untitled}
+										<Check size={11} weight="bold" />
+									{/if}
+								</span>
+								<span>Untitled</span>
+							</button>
+						{/snippet}
+					</Input>
 					<Input label="Medium" bind:value={mediumEn} placeholder="Acrylic on canvas" />
 				</div>
 				<Textarea label="Story / Notes" bind:value={descriptionEn} rows={4} maxlength={600} showCount />
@@ -294,7 +423,30 @@
 		{:else}
 			<div class="lang-fields" lang="my">
 				<div class="grid-2">
-					<Input id="artwork-title-my" label="ခေါင်းစဉ် (မြန်မာ)" bind:value={titleMy} placeholder="ပိတောက်မိုး" />
+					<Input
+						id="artwork-title-my"
+						label="ခေါင်းစဉ် (မြန်မာ)"
+						bind:value={titleMy}
+						placeholder={untitled ? 'အမည်မဲ့' : 'ပိတောက်မိုး'}
+						disabled={untitled}
+					>
+						{#snippet trailing()}
+							<button
+								type="button"
+								role="checkbox"
+								aria-checked={untitled}
+								class={['untitled-tick', untitled && 'untitled-tick--active']}
+								onclick={toggleUntitled}
+							>
+								<span class="untitled-tick__box" aria-hidden="true">
+									{#if untitled}
+										<Check size={11} weight="bold" />
+									{/if}
+								</span>
+								<span>အမည်မဲ့</span>
+							</button>
+						{/snippet}
+					</Input>
 					<Input label="အသုံးပြုပစ္စည်း (မြန်မာ)" bind:value={mediumMy} placeholder="ကင်းဗတ်ပေါ် အခရိုင်းလစ်" />
 				</div>
 				<Textarea label="မှတ်စု (မြန်မာ)" bind:value={descriptionMy} rows={4} maxlength={600} showCount />
@@ -312,14 +464,11 @@
 				message={yearWarning}
 				oninput={validateYear}
 			/>
-			<Select
-				label="Category"
-				bind:value={categoryId}
-				placeholder="Select category"
-				options={[
-					{ value: '', label: 'Uncategorized' },
-					...categories.map((c) => ({ value: c.id, label: c.name_en }))
-				]}
+			<MultiSelect
+				label="Categories"
+				bind:value={categoryIds}
+				placeholder="Uncategorized (select one or more)"
+				options={categories.map((c) => ({ value: c.id, label: c.name_en }))}
 			/>
 			<Select
 				label="Status"
@@ -346,20 +495,35 @@
 			</div>
 
 			{#if artwork}
-				<Button variant="danger" size="sm" onclick={handleDelete}>
-					<Trash size={15} />
-					<span>Delete</span>
+				<Button
+					variant="danger"
+					size="md"
+					iconOnly
+					ariaLabel="Delete artwork"
+					onclick={handleDelete}
+				>
+					<Trash size={18} />
 				</Button>
 			{/if}
 		</div>
 	</form>
 </div>
 
+<ImageCropModal
+	bind:open={cropOpen}
+	file={activeCropFile}
+	defaultAspect="free"
+	queueLabel={cropQueueLabel}
+	confirmLabel={cropConfirmLabel}
+	busy={uploading}
+	onconfirm={uploadCroppedArtworkFile}
+	onuseoriginal={uploadCroppedArtworkFile}
+	oncancel={handleCropCancel}
+/>
+
 <style>
 	.editor-page {
-		max-width: 720px;
 		width: 100%;
-		margin: 0 auto;
 		display: flex;
 		flex-direction: column;
 		gap: 1.5rem;
@@ -400,20 +564,33 @@
 
 	.upload-trigger {
 		position: relative;
+		min-height: 156px;
 		display: flex;
+		flex-direction: column;
 		align-items: center;
 		justify-content: center;
-		gap: 0.6rem;
-		padding: 1.15rem;
+		gap: 0.5rem;
+		padding: 1.75rem 1.25rem;
+		text-align: center;
 		border-radius: var(--radius-md);
-		border: 1px dashed var(--border-strong);
+		border: 1.5px dashed var(--border-strong);
 		background-color: var(--bg-base);
 		color: var(--text-secondary);
-		font-size: var(--text-sm);
-		font-weight: 500;
 		cursor: pointer;
+		transition:
+			border-color var(--duration-fast) var(--ease-out),
+			background-color var(--duration-fast) var(--ease-out),
+			color var(--duration-fast) var(--ease-out);
 
-		&:hover {
+		&:hover,
+		&.upload-trigger--active {
+			border-color: var(--color-primary);
+			background-color: var(--color-primary-soft);
+			color: var(--text-primary);
+		}
+
+		&:hover .upload-trigger__icon,
+		&.upload-trigger--active .upload-trigger__icon {
 			border-color: var(--color-primary);
 			color: var(--color-primary);
 		}
@@ -422,6 +599,33 @@
 			border-color: var(--color-primary);
 			box-shadow: var(--focus-ring);
 		}
+	}
+
+	.upload-trigger__icon {
+		width: 48px;
+		height: 48px;
+		border-radius: var(--radius-pill);
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-default);
+		color: var(--text-secondary);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		margin-bottom: 0.15rem;
+		transition:
+			border-color var(--duration-fast) var(--ease-out),
+			color var(--duration-fast) var(--ease-out);
+	}
+
+	.upload-trigger__title {
+		font-size: var(--text-sm);
+		font-weight: 600;
+		color: var(--text-primary);
+	}
+
+	.upload-trigger__hint {
+		font-size: var(--text-xs);
+		color: var(--text-muted);
 	}
 
 	.sr-only-input {
@@ -498,10 +702,64 @@
 		gap: 1rem;
 	}
 
+	.untitled-tick {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+		height: 30px;
+		padding: 0 0.65rem 0 0.45rem;
+		border-radius: var(--radius-pill);
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-default);
+		font-size: var(--text-xs);
+		font-weight: 500;
+		color: var(--text-secondary);
+		white-space: nowrap;
+		cursor: pointer;
+		transition:
+			border-color var(--duration-fast) var(--ease-out),
+			background-color var(--duration-fast) var(--ease-out),
+			color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			border-color: var(--border-strong);
+			color: var(--text-primary);
+		}
+	}
+
+	.untitled-tick--active {
+		background-color: var(--color-primary-soft);
+		border-color: var(--color-primary);
+		color: var(--color-primary);
+	}
+
+	.untitled-tick__box {
+		width: 15px;
+		height: 15px;
+		border-radius: 4px;
+		border: 1.5px solid currentColor;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+	}
+
+	.untitled-tick--active .untitled-tick__box {
+		background-color: var(--color-primary);
+		border-color: var(--color-primary);
+		color: var(--color-primary-ink);
+	}
+
 	.grid-2 {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+		grid-template-columns: 1fr;
 		gap: 0.9rem;
+	}
+
+	@media (min-width: 640px) {
+		.grid-2 {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
 	}
 
 	.form-actions {
@@ -510,7 +768,7 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 0.75rem;
-		padding-top: 0.5rem;
+		padding-top: 1.4rem;
 		border-top: 1px solid var(--border-subtle);
 	}
 

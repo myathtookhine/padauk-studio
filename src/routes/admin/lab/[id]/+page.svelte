@@ -61,9 +61,7 @@
 
 <style>
 	.loading-wrap {
-		max-width: 720px;
 		width: 100%;
-		margin: 0 auto;
 		display: flex;
 		flex-direction: column;
 		gap: 1.25rem;

@@ -20,6 +20,7 @@ export interface Artwork {
 	id: string;
 	slug: string;
 	category_id: string | null;
+	category_ids?: string[];
 	title_en: string;
 	title_my: string;
 	description_en: string;

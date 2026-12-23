@@ -2,12 +2,11 @@
 	import { tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import ArrowLeft from 'phosphor-svelte/lib/ArrowLeft';
+	import House from 'phosphor-svelte/lib/House';
 	import SignOut from 'phosphor-svelte/lib/SignOut';
 	import BrandLogo from '$components/BrandLogo.svelte';
 	import Button from '$components/ui/Button.svelte';
 	import Alert from '$components/ui/Alert.svelte';
-	import Badge from '$components/ui/Badge.svelte';
 	import { auth } from '$lib/stores/auth.svelte';
 	import { isSupabaseConfigured } from '$lib/supabase';
 	import { adminNavItems } from '$lib/config/admin-nav';
@@ -73,25 +72,28 @@
 		<p>Redirecting to sign in...</p>
 	</div>
 {:else}
-	<div class="admin-shell">
-		<header class="admin-header">
+	<header class="admin-header">
+		<div class="admin-header__inner">
 			<div class="admin-header__row">
 				<div class="admin-header__left">
-					<Button href="/" variant="icon" size="sm" ariaLabel="Back to Studio">
-						<ArrowLeft size={16} weight="bold" />
-					</Button>
-					<a href="/admin" class="admin-header__brand">
-						<BrandLogo variant="white" size="sm" />
-						<Badge tone="primary">Admin</Badge>
+					<a href="/admin" class="admin-header__brand" aria-label="{studioConfig.name} Admin">
+						<BrandLogo variant="white" size="lg" hideWordmarkOnMobile />
 					</a>
 				</div>
 
-				{#if auth.user}
-					<Button variant="ghost" size="sm" ariaLabel="Sign out" onclick={handleSignOut}>
-						<SignOut size={16} />
-						<span class="signout-label">Sign out</span>
+				<div class="admin-header__right">
+					<Button href="/" variant="ghost" size="sm">
+						<House size={16} />
+						<span>Homepage</span>
 					</Button>
-				{/if}
+
+					{#if auth.user}
+						<Button variant="ghost" size="sm" ariaLabel="Sign out" onclick={handleSignOut}>
+							<SignOut size={16} />
+							<span class="signout-label">Sign out</span>
+						</Button>
+					{/if}
+				</div>
 			</div>
 
 			<nav class="admin-nav" bind:this={navEl} aria-label="Admin sections">
@@ -99,13 +101,16 @@
 					<a
 						href={item.href}
 						class={['admin-nav__link', isNavActive(item.href) && 'admin-nav__link--active']}
+						aria-current={isNavActive(item.href) ? 'page' : undefined}
 					>
 						{item.label}
 					</a>
 				{/each}
 			</nav>
-		</header>
+		</div>
+	</header>
 
+	<div class="admin-shell">
 		{#if !configured}
 			<Alert tone="warning" title="Supabase not connected yet.">
 				Add <code class="inline-code">PUBLIC_SUPABASE_URL</code> and
@@ -132,27 +137,49 @@
 		font-size: var(--text-sm);
 	}
 
+	.admin-header {
+		position: sticky;
+		top: 0;
+		z-index: 30;
+		max-width: 960px;
+		margin: 0 auto;
+		padding: 0 1rem;
+	}
+
+	.admin-header__inner {
+		padding: 0.9rem 1.1rem 0;
+		background-color: rgba(30, 30, 30, 0.92);
+		backdrop-filter: blur(14px);
+		-webkit-backdrop-filter: blur(14px);
+		border: 1px solid var(--border-subtle);
+		border-top: none;
+		border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+	}
+
 	.admin-shell {
 		max-width: 960px;
 		margin: 0 auto;
-		padding: 1rem 1rem 4rem;
+		padding: 1.5rem 1rem 2.5rem;
 		display: flex;
 		flex-direction: column;
 		gap: 1.5rem;
 	}
 
 	@media (min-width: 768px) {
-		.admin-shell {
-			padding: 1.5rem 1.75rem 4rem;
+		.admin-header {
+			padding: 0 1.75rem;
 		}
-	}
 
-	.admin-header {
-		display: flex;
-		flex-direction: column;
-		gap: 1rem;
-		padding-bottom: 0.25rem;
-		border-bottom: 1px solid var(--border-subtle);
+		.admin-header__inner {
+			padding: 1.05rem 1.4rem 0;
+		}
+
+		.admin-shell {
+			padding: 1.75rem 1.75rem 2.5rem;
+		}
 	}
 
 	.admin-header__row {
@@ -176,11 +203,22 @@
 		white-space: nowrap;
 	}
 
+	.admin-header__right {
+		display: flex;
+		align-items: center;
+		gap: 0.25rem;
+		flex-shrink: 0;
+	}
+
 	.signout-label {
 		display: none;
 	}
 
-	@media (min-width: 480px) {
+	@media (min-width: 640px) {
+		.admin-header__right {
+			gap: 0.45rem;
+		}
+
 		.signout-label {
 			display: inline;
 		}
@@ -189,10 +227,11 @@
 	.admin-nav {
 		display: flex;
 		align-items: center;
-		gap: 0.35rem;
+		gap: 0.25rem;
 		overflow-x: auto;
 		scrollbar-width: none;
-		padding-bottom: 0.65rem;
+		margin-inline: -0.75rem;
+		padding-inline: 0.75rem;
 
 		&::-webkit-scrollbar {
 			display: none;
@@ -200,31 +239,36 @@
 	}
 
 	.admin-nav__link {
-		padding: 0.45rem 0.95rem;
-		border-radius: var(--radius-pill);
+		position: relative;
+		display: inline-flex;
+		align-items: center;
+		height: 42px;
+		padding: 0 0.75rem;
 		font-size: var(--text-sm);
 		font-weight: 500;
 		color: var(--text-muted);
 		white-space: nowrap;
-		transition:
-			background-color var(--duration-fast) var(--ease-out),
-			color var(--duration-fast) var(--ease-out);
+		transition: color var(--duration-fast) var(--ease-out);
 
 		&:hover {
 			color: var(--text-primary);
-			background-color: var(--bg-surface);
 		}
 	}
 
 	.admin-nav__link--active {
-		background-color: var(--color-primary);
-		color: var(--color-primary-ink);
+		color: var(--text-primary);
 		font-weight: 600;
+	}
 
-		&:hover {
-			background-color: var(--color-primary);
-			color: var(--color-primary-ink);
-		}
+	.admin-nav__link--active::after {
+		content: '';
+		position: absolute;
+		left: 0.75rem;
+		right: 0.75rem;
+		bottom: 0;
+		height: 2px;
+		background-color: var(--color-primary);
+		border-radius: 2px 2px 0 0;
 	}
 
 	.inline-code {

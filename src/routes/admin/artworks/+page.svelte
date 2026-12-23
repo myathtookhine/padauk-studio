@@ -2,15 +2,39 @@
 	import Plus from 'phosphor-svelte/lib/Plus';
 	import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
 	import Images from 'phosphor-svelte/lib/Images';
+	import ImagesSquare from 'phosphor-svelte/lib/ImagesSquare';
+	import CaretLeft from 'phosphor-svelte/lib/CaretLeft';
+	import CaretRight from 'phosphor-svelte/lib/CaretRight';
+	import MagnifyingGlassPlus from 'phosphor-svelte/lib/MagnifyingGlassPlus';
 	import Button from '$components/ui/Button.svelte';
 	import Badge from '$components/ui/Badge.svelte';
+	import Modal from '$components/ui/Modal.svelte';
 	import EmptyState from '$components/ui/EmptyState.svelte';
 	import Skeleton from '$components/ui/Skeleton.svelte';
 	import { getSupabase } from '$lib/supabase';
-	import type { Artwork } from '$types/studio';
+	import { isUntitledArtwork, getArtworkCategoryIds } from '$lib/utils/artwork';
+	import type { Artwork, Category } from '$types/studio';
 
 	let artworks = $state<Artwork[]>([]);
+	let categoryMap = $state<Record<string, string>>({});
 	let loading = $state(true);
+
+	let previewOpen = $state(false);
+	let previewArtwork = $state<Artwork | null>(null);
+	let previewIndex = $state(0);
+
+	const previewImages = $derived(previewArtwork?.images ?? []);
+	const activePreviewImage = $derived(previewImages[previewIndex] ?? null);
+	const previewSubtitle = $derived.by(() => {
+		if (!previewArtwork) return '';
+		const parts: string[] = [];
+		if (previewArtwork.medium_en) parts.push(previewArtwork.medium_en);
+		if (previewArtwork.year) parts.push(String(previewArtwork.year));
+		if (previewImages.length > 1) {
+			parts.push(`Image ${previewIndex + 1} of ${previewImages.length}`);
+		}
+		return parts.join(' · ');
+	});
 
 	$effect(() => {
 		loadData();
@@ -23,20 +47,73 @@
 			return;
 		}
 		loading = true;
-		const { data } = await supabase
-			.from('artworks')
-			.select('*')
-			.order('sort_order')
-			.order('created_at', { ascending: false });
-		artworks = (data as Artwork[]) ?? [];
+		const [artRes, catRes] = await Promise.all([
+			supabase
+				.from('artworks')
+				.select('*')
+				.order('sort_order')
+				.order('created_at', { ascending: false }),
+			supabase.from('categories').select('id, name_en').order('sort_order')
+		]);
+		artworks = (artRes.data as Artwork[]) ?? [];
+		const map: Record<string, string> = {};
+		for (const cat of (catRes.data as Pick<Category, 'id' | 'name_en'>[]) ?? []) {
+			map[cat.id] = cat.name_en;
+		}
+		categoryMap = map;
 		loading = false;
 	}
+
+	function getCategoryLabels(art: Artwork): string[] {
+		return getArtworkCategoryIds(art)
+			.map((id) => categoryMap[id])
+			.filter(Boolean);
+	}
+
+	function openPreview(art: Artwork, startIndex = 0) {
+		if (!art.images.length) return;
+		previewArtwork = art;
+		previewIndex = startIndex;
+		previewOpen = true;
+	}
+
+	function closePreview() {
+		previewOpen = false;
+	}
+
+	function handlePreviewClosed() {
+		previewArtwork = null;
+		previewIndex = 0;
+	}
+
+	function prevPreviewImage() {
+		if (previewImages.length <= 1) return;
+		previewIndex = (previewIndex - 1 + previewImages.length) % previewImages.length;
+	}
+
+	function nextPreviewImage() {
+		if (previewImages.length <= 1) return;
+		previewIndex = (previewIndex + 1) % previewImages.length;
+	}
+
+	function handleWindowKeydown(e: KeyboardEvent) {
+		if (!previewOpen || previewImages.length <= 1) return;
+		if (e.key === 'ArrowLeft') {
+			e.preventDefault();
+			prevPreviewImage();
+		} else if (e.key === 'ArrowRight') {
+			e.preventDefault();
+			nextPreviewImage();
+		}
+	}
 </script>
+
+<svelte:window onkeydown={handleWindowKeydown} />
 
 <section class="section-head">
 	<div>
 		<h1>Artworks</h1>
-		<p>Add your artworks. Images are resized for the web automatically.</p>
+		<p>Add your artworks. Click any thumbnail to preview its full image set.</p>
 	</div>
 	<Button href="/admin/artworks/new" variant="primary" size="sm">
 		<Plus size={16} weight="bold" />
@@ -47,33 +124,61 @@
 {#if loading}
 	<div class="art-list">
 		{#each Array(3) as _, i (i)}
-			<Skeleton height="78px" radius="var(--radius-md)" />
+			<Skeleton height="122px" radius="var(--radius-md)" />
 		{/each}
 	</div>
 {:else if artworks.length > 0}
 	<div class="art-list">
 		{#each artworks as art (art.id)}
 			<div class="art-row">
-				<a href="/admin/artworks/{art.id}" class="art-row__main">
-					<div class="art-row__thumb">
-						{#if art.images[0]}
-							<img src={art.images[0].url} alt={art.title_en} />
+				{#if art.images[0]}
+					<button
+						type="button"
+						class="art-row__thumb art-row__thumb--interactive"
+						aria-label="Preview {art.title_en} ({art.images.length} {art.images.length === 1 ? 'image' : 'images'})"
+						onclick={() => openPreview(art, 0)}
+					>
+						<img src={art.images[0].url} alt={art.title_en} />
+						<span class="thumb-zoom" aria-hidden="true">
+							<MagnifyingGlassPlus size={16} weight="bold" />
+						</span>
+						{#if art.images.length > 1}
+							<span class="thumb-multi" aria-hidden="true">
+								<ImagesSquare size={13} weight="bold" />
+								<span>{art.images.length}</span>
+							</span>
 						{/if}
+					</button>
+				{:else}
+					<div class="art-row__thumb art-row__thumb--empty" aria-hidden="true">
+						<Images size={24} weight="duotone" />
 					</div>
-					<div class="art-row__info">
-						<strong>{art.title_en}</strong>
-						<span>{art.medium_en || 'Untitled medium'}{art.year ? ` · ${art.year}` : ''}</span>
-						<div class="badges">
-							<Badge tone={art.status === 'published' ? 'success' : 'draft'}>
-								{art.status === 'published' ? 'Published' : 'Draft'}
-							</Badge>
-							{#if art.featured}
-								<Badge tone="primary">Featured</Badge>
+				{/if}
+
+				<a href="/admin/artworks/{art.id}" class="art-row__info">
+					<strong class={[isUntitledArtwork(art) && 'title--untitled']}>
+						{isUntitledArtwork(art) ? 'Untitled' : art.title_en}
+					</strong>
+					<span>{art.medium_en || 'Untitled medium'}{art.year ? ` · ${art.year}` : ''}</span>
+					<div class="badges">
+						<Badge tone={art.status === 'published' ? 'success' : 'draft'}>
+							{art.status === 'published' ? 'Published' : 'Draft'}
+						</Badge>
+						{#if art.featured}
+							<Badge tone="primary">Featured</Badge>
+						{/if}
+						{#each getCategoryLabels(art) as catName (catName)}
+							<Badge tone="neutral">{catName}</Badge>
+						{/each}
+						<Badge tone="neutral">
+							{#if art.images.length > 1}
+								<ImagesSquare size={12} weight="bold" />
 							{/if}
-							<Badge tone="neutral">{art.images.length} img</Badge>
-						</div>
+							<span>{art.images.length} {art.images.length === 1 ? 'img' : 'imgs'}</span>
+						</Badge>
 					</div>
 				</a>
+
 				<div class="art-row__actions">
 					<Button href="/admin/artworks/{art.id}" variant="icon" size="sm" ariaLabel="Edit artwork">
 						<PencilSimple size={15} />
@@ -92,6 +197,80 @@
 		{/snippet}
 	</EmptyState>
 {/if}
+
+<Modal
+	bind:open={previewOpen}
+	size="lg"
+	title={previewArtwork ? (isUntitledArtwork(previewArtwork) ? 'Untitled' : previewArtwork.title_en) : 'Artwork Preview'}
+	subtitle={previewSubtitle}
+	onclose={handlePreviewClosed}
+>
+	{#if activePreviewImage}
+		<div class="preview-stage">
+			{#if previewImages.length > 1}
+				<button
+					type="button"
+					class="preview-nav preview-nav--prev"
+					aria-label="Previous image"
+					onclick={prevPreviewImage}
+				>
+					<CaretLeft size={20} weight="bold" />
+				</button>
+			{/if}
+
+			<img
+				class="preview-stage__img"
+				src={activePreviewImage.url}
+				alt={activePreviewImage.alt || previewArtwork?.title_en || 'Artwork preview'}
+			/>
+
+			{#if previewImages.length > 1}
+				<button
+					type="button"
+					class="preview-nav preview-nav--next"
+					aria-label="Next image"
+					onclick={nextPreviewImage}
+				>
+					<CaretRight size={20} weight="bold" />
+				</button>
+			{/if}
+		</div>
+
+		{#if previewImages.length > 1}
+			<div class="preview-strip" role="listbox" aria-label="Artwork images">
+				{#each previewImages as img, idx (img.url)}
+					<button
+						type="button"
+						role="option"
+						aria-selected={idx === previewIndex}
+						aria-label="View image {idx + 1} of {previewImages.length}"
+						class={['preview-thumb', idx === previewIndex && 'preview-thumb--active']}
+						onclick={() => (previewIndex = idx)}
+					>
+						<img src={img.url} alt="" />
+					</button>
+				{/each}
+			</div>
+		{/if}
+	{/if}
+
+	{#snippet footer()}
+		<div class="preview-footer-meta">
+			{#if activePreviewImage?.width && activePreviewImage?.height}
+				<span>{activePreviewImage.width} × {activePreviewImage.height}px</span>
+			{/if}
+		</div>
+		<div class="preview-footer-actions">
+			{#if previewArtwork}
+				<Button href="/admin/artworks/{previewArtwork.id}" variant="secondary" size="sm">
+					<PencilSimple size={15} />
+					<span>Edit Artwork</span>
+				</Button>
+			{/if}
+			<Button variant="ghost" size="sm" onclick={closePreview}>Close</Button>
+		</div>
+	{/snippet}
+</Modal>
 
 <style>
 	.section-head {
@@ -116,14 +295,14 @@
 	.art-list {
 		display: flex;
 		flex-direction: column;
-		gap: 0.65rem;
+		gap: 0.75rem;
 	}
 
 	.art-row {
 		display: flex;
 		align-items: center;
-		gap: 0.9rem;
-		padding: 0.75rem 0.9rem;
+		gap: 1rem;
+		padding: 0.85rem 1rem;
 		border-radius: var(--radius-md);
 		background-color: var(--bg-surface);
 		border: 1px solid var(--border-subtle);
@@ -134,27 +313,90 @@
 		}
 	}
 
-	.art-row__main {
-		display: flex;
-		align-items: center;
-		gap: 0.9rem;
-		flex: 1;
-		min-width: 0;
-	}
-
 	.art-row__thumb {
-		width: 56px;
-		height: 56px;
-		border-radius: var(--radius-xs);
+		position: relative;
+		width: 88px;
+		height: 88px;
+		border-radius: var(--radius-sm);
 		overflow: hidden;
 		background-color: var(--bg-elevated);
+		border: 1px solid var(--border-subtle);
 		flex-shrink: 0;
+		padding: 0;
+	}
+
+	@media (min-width: 640px) {
+		.art-row__thumb {
+			width: 108px;
+			height: 108px;
+		}
 	}
 
 	.art-row__thumb img {
 		width: 100%;
 		height: 100%;
 		object-fit: cover;
+		transition: transform var(--duration-fast) var(--ease-out);
+	}
+
+	.art-row__thumb--interactive {
+		cursor: zoom-in;
+
+		&:hover {
+			border-color: var(--color-primary);
+		}
+
+		&:hover img {
+			transform: scale(1.04);
+		}
+
+		&:hover .thumb-zoom,
+		&:focus-visible .thumb-zoom {
+			opacity: 1;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.art-row__thumb--interactive:hover img {
+			transform: none;
+		}
+	}
+
+	.art-row__thumb--empty {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		color: var(--text-muted);
+	}
+
+	.thumb-zoom {
+		position: absolute;
+		inset: 0;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		background-color: rgba(14, 14, 14, 0.48);
+		color: #ffffff;
+		opacity: 0;
+		transition: opacity var(--duration-fast) var(--ease-out);
+	}
+
+	.thumb-multi {
+		position: absolute;
+		top: 6px;
+		right: 6px;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.22rem;
+		padding: 0.16rem 0.42rem;
+		border-radius: var(--radius-pill);
+		background-color: rgba(18, 18, 18, 0.82);
+		backdrop-filter: blur(6px);
+		border: 1px solid rgba(255, 255, 255, 0.16);
+		color: #ffffff;
+		font-size: 11px;
+		font-weight: 600;
+		line-height: 1.2;
 	}
 
 	.art-row__info {
@@ -162,11 +404,24 @@
 		min-width: 0;
 		display: flex;
 		flex-direction: column;
-		gap: 0.2rem;
+		gap: 0.25rem;
+		padding: 0.25rem 0;
 	}
 
 	.art-row__info strong {
 		font-size: var(--text-base);
+		color: var(--text-primary);
+		transition: color var(--duration-fast) var(--ease-out);
+	}
+
+	.art-row__info strong.title--untitled {
+		font-style: italic;
+		font-weight: 500;
+		color: var(--text-muted);
+	}
+
+	.art-row__info:hover strong {
+		color: var(--color-primary);
 	}
 
 	.art-row__info > span {
@@ -178,12 +433,118 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0.35rem;
-		margin-top: 0.15rem;
+		margin-top: 0.2rem;
 	}
 
 	.art-row__actions {
 		display: flex;
 		gap: 0.65rem;
 		flex-shrink: 0;
+	}
+
+	.preview-stage {
+		position: relative;
+		width: 100%;
+		min-height: 260px;
+		max-height: 60dvh;
+		border-radius: var(--radius-md);
+		background-color: var(--bg-input);
+		border: 1px solid var(--border-subtle);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		overflow: hidden;
+		padding: 0.75rem;
+	}
+
+	.preview-stage__img {
+		max-width: 100%;
+		max-height: calc(60dvh - 1.5rem);
+		width: auto;
+		height: auto;
+		object-fit: contain;
+		border-radius: var(--radius-xs);
+	}
+
+	.preview-nav {
+		position: absolute;
+		top: 50%;
+		transform: translateY(-50%);
+		z-index: 2;
+		width: 44px;
+		height: 44px;
+		border-radius: var(--radius-pill);
+		background-color: rgba(30, 30, 30, 0.88);
+		backdrop-filter: blur(8px);
+		border: 1px solid var(--border-default);
+		color: var(--text-primary);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		transition:
+			background-color var(--duration-fast) var(--ease-out),
+			border-color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			background-color: var(--bg-elevated);
+			border-color: var(--color-primary);
+		}
+	}
+
+	.preview-nav--prev {
+		left: 0.75rem;
+	}
+
+	.preview-nav--next {
+		right: 0.75rem;
+	}
+
+	.preview-strip {
+		display: flex;
+		gap: 0.55rem;
+		overflow-x: auto;
+		padding: 0.15rem 0.1rem;
+	}
+
+	.preview-thumb {
+		width: 64px;
+		height: 64px;
+		border-radius: var(--radius-xs);
+		overflow: hidden;
+		border: 2px solid transparent;
+		background-color: var(--bg-input);
+		flex-shrink: 0;
+		opacity: 0.6;
+		padding: 0;
+		transition:
+			opacity var(--duration-fast) var(--ease-out),
+			border-color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			opacity: 1;
+		}
+	}
+
+	.preview-thumb--active {
+		opacity: 1;
+		border-color: var(--color-primary);
+	}
+
+	.preview-thumb img {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+
+	.preview-footer-meta {
+		font-size: var(--text-xs);
+		color: var(--text-muted);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.preview-footer-actions {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
 	}
 </style>

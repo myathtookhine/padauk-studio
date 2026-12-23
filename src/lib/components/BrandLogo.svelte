@@ -4,10 +4,16 @@
 	interface Props {
 		variant?: 'white' | 'gold';
 		showWordmark?: boolean;
+		hideWordmarkOnMobile?: boolean;
 		size?: 'sm' | 'md' | 'lg';
 	}
 
-	let { variant = 'white', showWordmark = true, size = 'md' }: Props = $props();
+	let {
+		variant = 'white',
+		showWordmark = true,
+		hideWordmarkOnMobile = false,
+		size = 'md'
+	}: Props = $props();
 
 	const fill = $derived(variant === 'gold' ? '#FAB304' : '#FFFFFF');
 </script>
@@ -24,7 +30,9 @@
 		<path d="M593 0H714V380H259V170H593V0Z" {fill} />
 	</svg>
 	{#if showWordmark}
-		<span class="brand__title">{studioConfig.name}</span>
+		<span class={['brand__title', hideWordmarkOnMobile && 'brand__title--hide-mobile']}>
+			{studioConfig.name}
+		</span>
 	{/if}
 </span>
 
@@ -50,6 +58,16 @@
 		white-space: nowrap;
 	}
 
+	.brand__title--hide-mobile {
+		display: none;
+	}
+
+	@media (min-width: 640px) {
+		.brand__title--hide-mobile {
+			display: inline;
+		}
+	}
+
 	.brand--sm .brand__mark {
 		height: 16px;
 		width: auto;
@@ -67,10 +85,19 @@
 	}
 
 	.brand--lg .brand__mark {
-		height: 28px;
+		height: 22px;
 		width: auto;
 	}
 	.brand--lg .brand__title {
-		font-size: 1.5rem;
+		font-size: 1.18rem;
+	}
+
+	@media (min-width: 640px) {
+		.brand--lg .brand__mark {
+			height: 27px;
+		}
+		.brand--lg .brand__title {
+			font-size: 1.425rem;
+		}
 	}
 </style>
