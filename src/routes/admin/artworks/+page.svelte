@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { flip } from 'svelte/animate';
 	import Plus from 'phosphor-svelte/lib/Plus';
 	import PencilSimple from 'phosphor-svelte/lib/PencilSimple';
 	import Images from 'phosphor-svelte/lib/Images';
@@ -27,20 +28,23 @@
 
 	let listEl = $state<HTMLDivElement | null>(null);
 	let draggedId = $state<string | null>(null);
-	let dragFromIndex = $state<number | null>(null);
-	let dragOverIndex = $state<number | null>(null);
-	let dragOffsetY = $state(0);
+	let draggedArtwork = $state<Artwork | null>(null);
+	let floatingLeft = $state(0);
+	let floatingTop = $state(0);
+	let floatingWidth = $state(0);
+	let floatingHeight = $state(0);
 
+	let dragStartList: Artwork[] = [];
+	let pointerOffsetInRow = 0;
 	let holdTimer: ReturnType<typeof setTimeout> | null = null;
 	let pendingDragId: string | null = null;
 	let pressStartX = 0;
 	let pressStartY = 0;
-	let dragStartY = 0;
-	let dragStartScrollY = 0;
 	let lastPointerY = 0;
 	let activePointerId: number | null = null;
 	let suppressClickUntil = 0;
 	let autoScrollFrame: number | null = null;
+	let lastSwapTime = 0;
 
 	let previewOpen = $state(false);
 	let previewArtwork = $state<Artwork | null>(null);
@@ -130,11 +134,15 @@
 		}
 	}
 
-	async function persistOrder(nextList: Artwork[], successMessage: string) {
+	async function persistOrder(
+		nextList: Artwork[],
+		successMessage: string,
+		previousList: Artwork[] = artworks
+	) {
 		const supabase = getSupabase();
 		if (!supabase || reordering) return;
 
-		const previous = artworks;
+		const previous = previousList;
 		const normalized = nextList.map((item, idx) => ({ ...item, sort_order: idx }));
 		const changed = normalized.filter((item) => {
 			const old = previous.find((p) => p.id === item.id);
@@ -175,10 +183,11 @@
 	function moveArtwork(fromIndex: number, toIndex: number, message = 'Homepage order updated') {
 		if (reordering) return;
 		if (fromIndex === toIndex || toIndex < 0 || toIndex >= artworks.length) return;
+		const previous = artworks;
 		const next = [...artworks];
 		const [moved] = next.splice(fromIndex, 1);
 		next.splice(toIndex, 0, moved);
-		persistOrder(next, message);
+		persistOrder(next, message, previous);
 	}
 
 	function moveToTop(index: number) {
@@ -206,21 +215,41 @@
 		}
 	}
 
-	function computeDropIndex(pointerY: number): number {
-		if (!listEl || artworks.length === 0) return 0;
-		const rows = Array.from(listEl.querySelectorAll<HTMLElement>('[data-art-index]'));
-		if (rows.length === 0) return 0;
+	function updateLiveOrder(pointerY: number) {
+		if (!listEl || !draggedId) return;
+		const now = performance.now();
+		if (now - lastSwapTime < 90) return;
 
-		let target = rows.length - 1;
+		const currentIdx = artworks.findIndex((a) => a.id === draggedId);
+		if (currentIdx < 0) return;
+
+		const rows = Array.from(listEl.querySelectorAll<HTMLElement>('[data-art-id]'));
+		const centerY = pointerY - pointerOffsetInRow + floatingHeight / 2;
+
+		let targetIdx = currentIdx;
 		for (let i = 0; i < rows.length; i++) {
+			if (i === currentIdx) continue;
 			const rect = rows[i].getBoundingClientRect();
 			const midY = rect.top + rect.height / 2;
-			if (pointerY < midY) {
-				target = i;
+			if (i < currentIdx && centerY < midY) {
+				targetIdx = i;
 				break;
 			}
+			if (i > currentIdx && centerY > midY) {
+				targetIdx = i;
+			}
 		}
-		return target;
+
+		if (targetIdx !== currentIdx) {
+			const next = [...artworks];
+			const [moved] = next.splice(currentIdx, 1);
+			next.splice(targetIdx, 0, moved);
+			artworks = next;
+			lastSwapTime = now;
+			if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+				navigator.vibrate(6);
+			}
+		}
 	}
 
 	function runAutoScroll() {
@@ -238,24 +267,32 @@
 		}
 		if (delta !== 0) {
 			window.scrollBy(0, delta);
-			dragOffsetY = lastPointerY - dragStartY + (window.scrollY - dragStartScrollY);
-			dragOverIndex = computeDropIndex(lastPointerY);
+			updateLiveOrder(lastPointerY);
 		}
 		autoScrollFrame = requestAnimationFrame(runAutoScroll);
 	}
 
 	function activatePointerDrag(id: string, clientY: number) {
 		const idx = artworks.findIndex((a) => a.id === id);
-		if (idx < 0) return;
+		if (idx < 0 || !listEl) return;
+
+		const rowEl = listEl.querySelector<HTMLElement>(`[data-art-id="${id}"]`);
+		if (!rowEl) return;
+
+		const rect = rowEl.getBoundingClientRect();
+		dragStartList = [...artworks];
+		draggedArtwork = artworks[idx];
 		draggedId = id;
-		dragFromIndex = idx;
-		dragOverIndex = idx;
-		dragStartY = clientY;
-		dragStartScrollY = window.scrollY;
+		floatingLeft = rect.left;
+		floatingTop = rect.top;
+		floatingWidth = rect.width;
+		floatingHeight = rect.height;
+		pointerOffsetInRow = clientY - rect.top;
 		lastPointerY = clientY;
-		dragOffsetY = 0;
+		lastSwapTime = 0;
+
 		if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-			navigator.vibrate(12);
+			navigator.vibrate(14);
 		}
 		window.addEventListener('touchmove', preventTouchScroll, { passive: false });
 		stopAutoScroll();
@@ -291,8 +328,8 @@
 
 		if (!draggedId) return;
 		lastPointerY = e.clientY;
-		dragOffsetY = e.clientY - dragStartY + (window.scrollY - dragStartScrollY);
-		dragOverIndex = computeDropIndex(e.clientY);
+		floatingTop = e.clientY - pointerOffsetInRow;
+		updateLiveOrder(e.clientY);
 	}
 
 	function finishPointerDrag(commit: boolean) {
@@ -300,19 +337,22 @@
 		detachPointerListeners();
 		activePointerId = null;
 
-		const from = dragFromIndex;
-		const to = dragOverIndex;
 		const wasDragging = draggedId !== null;
+		const previous = dragStartList;
 
 		draggedId = null;
-		dragFromIndex = null;
-		dragOverIndex = null;
-		dragOffsetY = 0;
+		draggedArtwork = null;
+		dragStartList = [];
 
 		if (wasDragging) {
 			suppressClickUntil = Date.now() + 300;
-			if (commit && from !== null && to !== null && from !== to) {
-				moveArtwork(from, to);
+			if (!commit) {
+				artworks = previous;
+				return;
+			}
+			const orderChanged = artworks.some((item, idx) => previous[idx]?.id !== item.id);
+			if (orderChanged) {
+				persistOrder(artworks, 'Homepage order updated', previous);
 			}
 		}
 	}
@@ -417,131 +457,160 @@
 	<div class="art-list" role="list" bind:this={listEl}>
 		{#each artworks as art, idx (art.id)}
 			<div
-				class={[
-					'art-row',
-					draggedId === art.id && 'art-row--dragging',
-					draggedId !== null &&
-						draggedId !== art.id &&
-						dragOverIndex === idx &&
-						dragFromIndex !== null &&
-						idx < dragFromIndex &&
-						'art-row--drop-before',
-					draggedId !== null &&
-						draggedId !== art.id &&
-						dragOverIndex === idx &&
-						dragFromIndex !== null &&
-						idx > dragFromIndex &&
-						'art-row--drop-after'
-				]}
+				animate:flip={{ duration: 180 }}
+				class={['art-row', draggedId === art.id && 'art-row--ghost']}
 				role="listitem"
-				data-art-index={idx}
-				style:transform={draggedId === art.id ? `translate3d(0, ${dragOffsetY}px, 0) scale(1.015)` : undefined}
+				data-art-id={art.id}
+				style:min-height={draggedId === art.id ? `${floatingHeight}px` : undefined}
 				onpointerdown={(e) => startRowPointerDown(e, art.id)}
 				onclickcapture={handleRowClickCapture}
 			>
-				<div class="art-row__main">
-					{#if artworks.length > 1}
-						<span
-							class="drag-handle"
-							title="Hold and drag to reorder"
-							aria-hidden="true"
-							onpointerdown={(e) => startHandlePointerDown(e, art.id)}
-						>
-							<DotsSixVertical size={18} weight="bold" />
-						</span>
-					{/if}
-
-					{#if art.images[0]}
-						<button
-							type="button"
-							class="art-row__thumb art-row__thumb--interactive"
-							aria-label="Preview {art.title_en} ({art.images.length} {art.images.length === 1 ? 'image' : 'images'})"
-							onclick={() => openPreview(art, 0)}
-						>
-							<img src={art.images[0].url} alt={art.title_en} />
-							<span class="thumb-zoom" aria-hidden="true">
-								<MagnifyingGlassPlus size={16} weight="bold" />
+				{#if draggedId === art.id}
+					<div class="ghost-slot" aria-hidden="true">
+						<span class="ghost-slot__badge">#{idx + 1}</span>
+						<span>Drop here</span>
+					</div>
+				{:else}
+					<div class="art-row__main">
+						{#if artworks.length > 1}
+							<span
+								class="drag-handle"
+								title="Hold and drag to reorder"
+								aria-hidden="true"
+								onpointerdown={(e) => startHandlePointerDown(e, art.id)}
+							>
+								<DotsSixVertical size={18} weight="bold" />
 							</span>
-							{#if art.images.length > 1}
-								<span class="thumb-multi" aria-hidden="true">
-									<ImagesSquare size={13} weight="bold" />
-									<span>{art.images.length}</span>
+						{/if}
+
+						{#if art.images[0]}
+							<button
+								type="button"
+								class="art-row__thumb art-row__thumb--interactive"
+								aria-label="Preview {art.title_en} ({art.images.length} {art.images.length === 1 ? 'image' : 'images'})"
+								onclick={() => openPreview(art, 0)}
+							>
+								<img src={art.images[0].url} alt={art.title_en} />
+								<span class="thumb-zoom" aria-hidden="true">
+									<MagnifyingGlassPlus size={16} weight="bold" />
 								</span>
-							{/if}
-						</button>
-					{:else}
-						<div class="art-row__thumb art-row__thumb--empty" aria-hidden="true">
-							<Images size={24} weight="duotone" />
-						</div>
-					{/if}
-
-					<a href="/admin/artworks/{art.id}" class="art-row__info">
-						<div class="art-row__title-line">
-							<span class="order-num">#{idx + 1}</span>
-							<strong class={[isUntitledArtwork(art) && 'title--untitled']}>
-								{isUntitledArtwork(art) ? 'Untitled' : art.title_en}
-							</strong>
-						</div>
-						<span>{art.medium_en || 'Untitled medium'}{art.year ? ` · ${art.year}` : ''}</span>
-						<div class="badges">
-							<Badge tone={art.status === 'published' ? 'success' : 'draft'}>
-								{art.status === 'published' ? 'Published' : 'Draft'}
-							</Badge>
-							{#if art.featured}
-								<Badge tone="primary">Featured</Badge>
-							{/if}
-							{#each getCategoryLabels(art) as catName (catName)}
-								<Badge tone="neutral">{catName}</Badge>
-							{/each}
-							<Badge tone="neutral">
 								{#if art.images.length > 1}
-									<ImagesSquare size={12} weight="bold" />
+									<span class="thumb-multi" aria-hidden="true">
+										<ImagesSquare size={13} weight="bold" />
+										<span>{art.images.length}</span>
+									</span>
 								{/if}
-								<span>{art.images.length} {art.images.length === 1 ? 'img' : 'imgs'}</span>
-							</Badge>
-						</div>
-					</a>
-				</div>
+							</button>
+						{:else}
+							<div class="art-row__thumb art-row__thumb--empty" aria-hidden="true">
+								<Images size={24} weight="duotone" />
+							</div>
+						{/if}
 
-				<div class="art-row__actions">
-					{#if artworks.length > 1}
-						<div class="order-group" role="group" aria-label="Reorder {isUntitledArtwork(art) ? 'Untitled' : art.title_en}">
-							<Button
-								variant="icon"
-								size="sm"
-								disabled={idx === 0 || reordering}
-								ariaLabel="Move to top of homepage"
-								onclick={() => moveToTop(idx)}
-							>
-								<ArrowLineUp size={15} weight="bold" />
-							</Button>
-							<Button
-								variant="icon"
-								size="sm"
-								disabled={idx === 0 || reordering}
-								ariaLabel="Move up"
-								onclick={() => moveArtwork(idx, idx - 1)}
-							>
-								<ArrowUp size={15} weight="bold" />
-							</Button>
-							<Button
-								variant="icon"
-								size="sm"
-								disabled={idx === artworks.length - 1 || reordering}
-								ariaLabel="Move down"
-								onclick={() => moveArtwork(idx, idx + 1)}
-							>
-								<ArrowDown size={15} weight="bold" />
-							</Button>
-						</div>
-					{/if}
-					<Button href="/admin/artworks/{art.id}" variant="icon" size="sm" ariaLabel="Edit artwork">
-						<PencilSimple size={15} />
-					</Button>
-				</div>
+						<a href="/admin/artworks/{art.id}" class="art-row__info">
+							<div class="art-row__title-line">
+								<span class="order-num">#{idx + 1}</span>
+								<strong class={[isUntitledArtwork(art) && 'title--untitled']}>
+									{isUntitledArtwork(art) ? 'Untitled' : art.title_en}
+								</strong>
+							</div>
+							<span>{art.medium_en || 'Untitled medium'}{art.year ? ` · ${art.year}` : ''}</span>
+							<div class="badges">
+								<Badge tone={art.status === 'published' ? 'success' : 'draft'}>
+									{art.status === 'published' ? 'Published' : 'Draft'}
+								</Badge>
+								{#if art.featured}
+									<Badge tone="primary">Featured</Badge>
+								{/if}
+								{#each getCategoryLabels(art) as catName (catName)}
+									<Badge tone="neutral">{catName}</Badge>
+								{/each}
+								<Badge tone="neutral">
+									{#if art.images.length > 1}
+										<ImagesSquare size={12} weight="bold" />
+									{/if}
+									<span>{art.images.length} {art.images.length === 1 ? 'img' : 'imgs'}</span>
+								</Badge>
+							</div>
+						</a>
+					</div>
+
+					<div class="art-row__actions">
+						{#if artworks.length > 1}
+							<div class="order-group" role="group" aria-label="Reorder {isUntitledArtwork(art) ? 'Untitled' : art.title_en}">
+								<Button
+									variant="icon"
+									size="sm"
+									disabled={idx === 0 || reordering}
+									ariaLabel="Move to top of homepage"
+									onclick={() => moveToTop(idx)}
+								>
+									<ArrowLineUp size={15} weight="bold" />
+								</Button>
+								<Button
+									variant="icon"
+									size="sm"
+									disabled={idx === 0 || reordering}
+									ariaLabel="Move up"
+									onclick={() => moveArtwork(idx, idx - 1)}
+								>
+									<ArrowUp size={15} weight="bold" />
+								</Button>
+								<Button
+									variant="icon"
+									size="sm"
+									disabled={idx === artworks.length - 1 || reordering}
+									ariaLabel="Move down"
+									onclick={() => moveArtwork(idx, idx + 1)}
+								>
+									<ArrowDown size={15} weight="bold" />
+								</Button>
+							</div>
+						{/if}
+						<Button href="/admin/artworks/{art.id}" variant="icon" size="sm" ariaLabel="Edit artwork">
+							<PencilSimple size={15} />
+						</Button>
+					</div>
+				{/if}
 			</div>
 		{/each}
 	</div>
+
+	{#if draggedArtwork}
+		<div
+			class="art-row art-row--floating"
+			aria-hidden="true"
+			style:left="{floatingLeft}px"
+			style:top="{floatingTop}px"
+			style:width="{floatingWidth}px"
+		>
+			<div class="art-row__main">
+				<span class="drag-handle drag-handle--active">
+					<DotsSixVertical size={18} weight="bold" />
+				</span>
+				{#if draggedArtwork.images[0]}
+					<div class="art-row__thumb">
+						<img src={draggedArtwork.images[0].url} alt="" />
+					</div>
+				{:else}
+					<div class="art-row__thumb art-row__thumb--empty">
+						<Images size={24} weight="duotone" />
+					</div>
+				{/if}
+				<div class="art-row__info">
+					<div class="art-row__title-line">
+						<span class="order-num order-num--active">
+							#{artworks.findIndex((a) => a.id === draggedArtwork?.id) + 1}
+						</span>
+						<strong class={[isUntitledArtwork(draggedArtwork) && 'title--untitled']}>
+							{isUntitledArtwork(draggedArtwork) ? 'Untitled' : draggedArtwork.title_en}
+						</strong>
+					</div>
+					<span>{draggedArtwork.medium_en || 'Untitled medium'}{draggedArtwork.year ? ` · ${draggedArtwork.year}` : ''}</span>
+				</div>
+			</div>
+		</div>
+	{/if}
 {:else}
 	<EmptyState title="No artworks uploaded yet" subtitle="Upload your first painting to start building your gallery.">
 		{#snippet icon()}
@@ -679,25 +748,54 @@
 		}
 	}
 
-	.art-row--dragging {
-		position: relative;
-		z-index: 20;
+	.art-row--ghost {
+		background-color: rgba(250, 179, 4, 0.05);
+		border: 1.5px dashed rgba(250, 179, 4, 0.5);
+		justify-content: center;
+		align-items: center;
+		pointer-events: none;
+	}
+
+	.ghost-slot {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.5rem;
+		font-size: var(--text-xs);
+		font-weight: 600;
+		color: var(--color-primary);
+		opacity: 0.9;
+	}
+
+	.ghost-slot__badge {
+		padding: 0.1rem 0.45rem;
+		border-radius: var(--radius-pill);
+		background-color: var(--color-primary-soft);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.art-row--floating {
+		position: fixed;
+		z-index: 60;
+		margin: 0;
+		pointer-events: none;
 		border-color: var(--color-primary);
 		background-color: var(--bg-elevated);
-		box-shadow: var(--shadow-pill);
+		box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+		transform: scale(1.015);
 		user-select: none;
 		-webkit-user-select: none;
 		transition: none;
 	}
 
-	.art-row--drop-before {
-		border-top-color: var(--color-primary);
-		box-shadow: 0 -2px 0 0 var(--color-primary);
+	.drag-handle--active {
+		color: var(--color-primary);
 	}
 
-	.art-row--drop-after {
-		border-bottom-color: var(--color-primary);
-		box-shadow: 0 2px 0 0 var(--color-primary);
+	.order-num--active {
+		background-color: var(--color-primary-soft);
+		border-color: rgba(250, 179, 4, 0.35);
+		color: var(--color-primary);
 	}
 
 	.art-row__main {
