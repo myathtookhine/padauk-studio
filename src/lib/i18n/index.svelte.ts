@@ -51,7 +51,9 @@ const dictionary = {
 			hallHintFocus2: 'Esc or tap away to step back',
 			viewArtwork: 'View Artwork',
 			stepBack: 'Step back',
-			artworksCount: 'artworks'
+			artworksCount: 'artworks',
+			musicPlay: 'Play gallery music',
+			musicPause: 'Pause gallery music'
 		},
 		lab: {
 			title: 'Lab',
@@ -147,7 +149,9 @@ const dictionary = {
 			hallHintFocus2: 'ပြန်ဆုတ်ရန် Esc (သို့) အလွတ်နေရာနှိပ်ပါ',
 			viewArtwork: 'အသေးစိတ်ကြည့်ရန်',
 			stepBack: 'ပြန်ဆုတ်ရန်',
-			artworksCount: 'ကား'
+			artworksCount: 'ကား',
+			musicPlay: 'ပြခန်းနောက်ခံတေးဂီတ ဖွင့်ရန်',
+			musicPause: 'ပြခန်းနောက်ခံတေးဂီတ ခဏရပ်ရန်'
 		},
 		lab: {
 			title: 'Lab',

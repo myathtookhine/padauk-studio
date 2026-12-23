@@ -5,10 +5,13 @@
 	import ArrowRight from 'phosphor-svelte/lib/ArrowRight';
 	import ArrowUpRight from 'phosphor-svelte/lib/ArrowUpRight';
 	import Cube from 'phosphor-svelte/lib/Cube';
+	import Pause from 'phosphor-svelte/lib/Pause';
+	import Play from 'phosphor-svelte/lib/Play';
 	import SquaresFour from 'phosphor-svelte/lib/SquaresFour';
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
 	import { galleryView } from '$lib/stores/galleryView.svelte';
+	import { galleryAudio } from '$lib/stores/galleryAudio.svelte';
 	import { artworkTransition, type FlyerRect } from '$lib/stores/artworkTransition.svelte';
 	import { isUntitledArtwork } from '$lib/utils/artwork';
 	import type { Artwork, Locale } from '$types/studio';
@@ -76,6 +79,14 @@
 			});
 		}
 		rebuildLabelsFn?.(loc);
+	});
+
+	// Play ambient background music while in Gallery mode and fade out when leaving
+	$effect(() => {
+		galleryAudio.enterGallery();
+		return () => {
+			galleryAudio.leaveGallery();
+		};
 	});
 
 	function openArtworkDetail(art: Artwork, fromRect?: FlyerRect | null) {
@@ -1609,6 +1620,28 @@
 
 	<!-- Glassmorphism HUD Overlay -->
 	<div class={['hall-hud', sceneReady && 'hall-hud--ready']}>
+		<!-- Top-Right Ambient Music Play / Pause Control -->
+		<button
+			type="button"
+			data-audio-toggle
+			class={['hall-audio-btn', galleryAudio.isPlaying && 'hall-audio-btn--playing']}
+			aria-label={galleryAudio.isPlaying ? i18n.t.gallery.musicPause : i18n.t.gallery.musicPlay}
+			aria-pressed={galleryAudio.isPlaying}
+			title={galleryAudio.isPlaying ? i18n.t.gallery.musicPause : i18n.t.gallery.musicPlay}
+			onclick={() => galleryAudio.toggle()}
+		>
+			{#if galleryAudio.isPlaying}
+				<Pause size={14} weight="fill" />
+			{:else}
+				<Play size={14} weight="fill" />
+			{/if}
+			<span class={['audio-eq', galleryAudio.isPlaying && 'audio-eq--playing']} aria-hidden="true">
+				<span></span>
+				<span></span>
+				<span></span>
+			</span>
+		</button>
+
 		<!-- Bottom-Left above Arrows on Mobile, Bottom-Right above Toggle on Desktop -->
 		<div class={['hall-hud-hint', focusedArtwork && 'hall-hud-hint--focused']} aria-live="polite">
 			{#if focusedArtwork}
@@ -1809,6 +1842,107 @@
 
 	.hall-hud--ready {
 		opacity: 1;
+	}
+
+	/* Top-Right Ambient Music Play / Pause Button */
+	.hall-audio-btn {
+		position: absolute;
+		top: calc(var(--nav-height) + 0.85rem);
+		right: 1rem;
+		pointer-events: auto;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.45rem;
+		height: 40px;
+		min-width: 44px;
+		padding: 0 0.8rem;
+		border-radius: var(--radius-pill);
+		color: var(--text-primary);
+		background: rgba(24, 24, 24, 0.56);
+		backdrop-filter: blur(20px) saturate(160%);
+		-webkit-backdrop-filter: blur(20px) saturate(160%);
+		border: 1px solid rgba(255, 255, 255, 0.16);
+		box-shadow:
+			0 8px 24px rgba(0, 0, 0, 0.35),
+			inset 0 1px 0 rgba(255, 255, 255, 0.12);
+		transition:
+			background-color var(--duration-fast) var(--ease-out),
+			border-color var(--duration-fast) var(--ease-out),
+			color var(--duration-fast) var(--ease-out),
+			transform var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			background: rgba(36, 36, 36, 0.72);
+			border-color: rgba(255, 255, 255, 0.28);
+			transform: translateY(-1px);
+		}
+
+		&:active {
+			transform: scale(0.96);
+		}
+	}
+
+	.hall-audio-btn--playing {
+		border-color: rgba(255, 193, 7, 0.34);
+	}
+
+	@media (min-width: 768px) {
+		.hall-audio-btn {
+			top: calc(var(--nav-height) + 1rem);
+			right: 1.75rem;
+		}
+	}
+
+	.audio-eq {
+		display: inline-flex;
+		align-items: flex-end;
+		gap: 2.5px;
+		height: 12px;
+	}
+
+	.audio-eq span {
+		display: block;
+		width: 2px;
+		height: 4px;
+		border-radius: 2px;
+		background-color: rgba(255, 255, 255, 0.42);
+		transform-origin: bottom;
+		transition:
+			height 180ms var(--ease-out),
+			background-color 180ms var(--ease-out);
+	}
+
+	.audio-eq--playing span {
+		background-color: var(--color-primary);
+		animation: audioBarBounce 1.1s ease-in-out infinite;
+	}
+
+	.audio-eq--playing span:nth-child(1) {
+		height: 8px;
+		animation-delay: 0s;
+	}
+
+	.audio-eq--playing span:nth-child(2) {
+		height: 12px;
+		animation-duration: 0.85s;
+		animation-delay: 0.2s;
+	}
+
+	.audio-eq--playing span:nth-child(3) {
+		height: 6px;
+		animation-duration: 1.25s;
+		animation-delay: 0.4s;
+	}
+
+	@keyframes audioBarBounce {
+		0%,
+		100% {
+			transform: scaleY(0.4);
+		}
+		50% {
+			transform: scaleY(1);
+		}
 	}
 
 	/* Glassmorphism Arrows */
@@ -2175,7 +2309,8 @@
 		.hall-veil,
 		.hall-hud,
 		.focus-bar,
-		.cursor-pill {
+		.cursor-pill,
+		.audio-eq--playing span {
 			transition: none;
 			animation: none;
 		}
