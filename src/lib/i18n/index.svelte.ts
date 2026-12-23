@@ -33,7 +33,14 @@ const dictionary = {
 			nextImage: 'Next image',
 			previous: 'Previous',
 			next: 'Next',
-			untitled: 'Untitled'
+			untitled: 'Untitled',
+			share: 'Share',
+			shareArtwork: 'Share Artwork',
+			copyLink: 'Copy link',
+			copied: 'Copied',
+			linkCopied: 'Artwork link copied to clipboard',
+			copyFailed: 'Could not copy link',
+			moreShareOptions: 'More share options'
 		},
 		lab: {
 			title: 'Lab',
@@ -111,7 +118,14 @@ const dictionary = {
 			nextImage: 'နောက်ပုံ',
 			previous: 'ရှေ့ကား',
 			next: 'နောက်ကား',
-			untitled: 'အမည်မဲ့'
+			untitled: 'အမည်မဲ့',
+			share: 'မျှဝေရန်',
+			shareArtwork: 'ပန်းချီကား မျှဝေရန်',
+			copyLink: 'လင့်ခ်ကူးယူရန်',
+			copied: 'ကူးယူပြီး',
+			linkCopied: 'ပန်းချီကားလင့်ခ်ကို ကူးယူပြီးပါပြီ',
+			copyFailed: 'လင့်ခ်ကူးယူ၍ မရပါ',
+			moreShareOptions: 'အခြားနည်းလမ်းဖြင့် မျှဝေရန်'
 		},
 		lab: {
 			title: 'Lab',

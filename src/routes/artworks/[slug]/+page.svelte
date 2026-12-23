@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { browser } from '$app/environment';
 	import { page } from '$app/state';
 	import ArrowLeft from 'phosphor-svelte/lib/ArrowLeft';
 	import ArrowRight from 'phosphor-svelte/lib/ArrowRight';
@@ -8,9 +9,11 @@
 	import Images from 'phosphor-svelte/lib/Images';
 	import Minus from 'phosphor-svelte/lib/Minus';
 	import Plus from 'phosphor-svelte/lib/Plus';
+	import ShareNetwork from 'phosphor-svelte/lib/ShareNetwork';
 	import X from 'phosphor-svelte/lib/X';
 	import Button from '$components/ui/Button.svelte';
 	import EmptyState from '$components/ui/EmptyState.svelte';
+	import ArtworkShareModal from '$components/ArtworkShareModal.svelte';
 	import { getSupabase } from '$lib/supabase';
 	import { network } from '$lib/stores/network.svelte';
 	import { i18n } from '$lib/i18n/index.svelte';
@@ -37,6 +40,7 @@
 	let nextArtwork = $state<NeighbourArtwork | null>(null);
 	let activeIndex = $state(0);
 	let loading = $state(true);
+	let shareModalOpen = $state(false);
 
 	let dialogEl = $state<HTMLDialogElement | null>(null);
 	let viewportEl = $state<HTMLDivElement | null>(null);
@@ -259,6 +263,51 @@
 	const displayStory = $derived(artwork ? i18n.pick(artwork.description_en, artwork.description_my) : '');
 	const hasMeta = $derived(Boolean(displayMedium || artwork?.dimensions || artwork?.year));
 	const zoomPercent = $derived(`${Math.round(zoom * 100)}%`);
+
+	const shareUrl = $derived(
+		artwork
+			? `${browser ? window.location.origin : studioConfig.siteUrl}/artworks/${artwork.slug}`
+			: ''
+	);
+	const shareTitle = $derived(
+		displayTitle ? `${displayTitle} — ${studioConfig.name}` : studioConfig.name
+	);
+	const shareText = $derived(
+		displayMedium ? `${displayTitle} (${displayMedium}) — ${studioConfig.name}` : shareTitle
+	);
+	const canNativeShare = $derived(browser && typeof navigator.share === 'function');
+
+	async function triggerNativeShare(): Promise<boolean> {
+		if (!canNativeShare || !shareUrl) return false;
+		try {
+			await navigator.share({
+				title: shareTitle,
+				text: shareText,
+				url: shareUrl
+			});
+			return true;
+		} catch (err) {
+			if (err instanceof DOMException && err.name === 'AbortError') {
+				return true;
+			}
+			return false;
+		}
+	}
+
+	async function handleShare() {
+		if (!artwork) return;
+		const isMobileDevice =
+			browser &&
+			(window.matchMedia('(pointer: coarse)').matches ||
+				/android|iphone|ipad|ipod/i.test(navigator.userAgent));
+
+		if (isMobileDevice && canNativeShare) {
+			const handled = await triggerNativeShare();
+			if (handled) return;
+		}
+
+		shareModalOpen = true;
+	}
 </script>
 
 <svelte:head>
@@ -270,6 +319,13 @@
 		<Button href="/" variant="icon" size="md" ariaLabel="Back to gallery">
 			<ArrowLeft size={18} weight="bold" />
 		</Button>
+
+		{#if artwork}
+			<Button variant="secondary" size="sm" ariaLabel={i18n.t.gallery.shareArtwork} onclick={handleShare}>
+				<ShareNetwork size={16} weight="bold" />
+				<span>{i18n.t.gallery.share}</span>
+			</Button>
+		{/if}
 	</div>
 
 	{#if loading}
@@ -483,6 +539,19 @@
 				{/if}
 			</div>
 		</dialog>
+
+		<ArtworkShareModal
+			bind:open={shareModalOpen}
+			title={shareTitle}
+			text={shareText}
+			url={shareUrl}
+			imageUrl={activeImage?.url ?? artwork.images[0]?.url ?? ''}
+			{canNativeShare}
+			onNativeShare={() => {
+				shareModalOpen = false;
+				triggerNativeShare();
+			}}
+		/>
 	{:else}
 		<div class="detail-empty">
 			<EmptyState title="Artwork not found" subtitle="This piece may have been moved or unpublished.">
@@ -511,6 +580,10 @@
 	}
 
 	.detail-topbar {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
 		margin-bottom: 1.25rem;
 	}
 

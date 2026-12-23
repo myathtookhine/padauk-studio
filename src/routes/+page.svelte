@@ -78,7 +78,7 @@
 		<Tabs
 			items={categoryTabs}
 			bind:active={activeCategory}
-			variant="minimal"
+			variant="pill"
 			onchange={handleCategoryChange}
 		/>
 	</div>
@@ -115,14 +115,14 @@
 	.category-bar__inner {
 		max-width: var(--container-max);
 		margin: 0 auto;
-		padding: 0.2rem 1rem 0.15rem;
+		padding: 0.55rem 1rem 0.45rem;
 		display: flex;
 		justify-content: center;
 	}
 
 	@media (min-width: 1024px) {
 		.category-bar__inner {
-			padding: 0.25rem 1.75rem 0.2rem;
+			padding: 0.65rem 1.75rem 0.5rem;
 		}
 	}
 

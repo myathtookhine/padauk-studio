@@ -8,7 +8,7 @@
 	interface Props {
 		items: TabItem[];
 		active: string;
-		variant?: 'minimal' | 'underline';
+		variant?: 'minimal' | 'underline' | 'pill';
 		onchange?: (id: string) => void;
 	}
 
@@ -102,6 +102,11 @@
 		border-bottom: 1px solid var(--border-subtle);
 	}
 
+	.tabs--pill {
+		gap: 0.45rem;
+		padding: 0.1rem 0;
+	}
+
 	.tab {
 		position: relative;
 		display: inline-flex;
@@ -140,6 +145,40 @@
 		height: 2px;
 		background-color: var(--color-primary);
 		border-radius: 2px;
+	}
+
+	.tabs--pill .tab {
+		min-height: 34px;
+		padding: 0 0.85rem;
+		border-radius: var(--radius-pill);
+		font-size: 0.8125rem;
+		line-height: 1.25;
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-subtle);
+		color: var(--text-secondary);
+		transition:
+			background-color var(--duration-fast) var(--ease-out),
+			border-color var(--duration-fast) var(--ease-out),
+			color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			background-color: var(--bg-elevated);
+			border-color: var(--border-strong);
+			color: var(--text-primary);
+		}
+	}
+
+	.tabs--pill .tab--active {
+		background-color: var(--color-primary);
+		border-color: var(--color-primary);
+		color: var(--color-primary-ink);
+		font-weight: 600;
+
+		&:hover {
+			background-color: var(--color-primary-hover);
+			border-color: var(--color-primary-hover);
+			color: var(--color-primary-ink);
+		}
 	}
 
 	.tab__count {
