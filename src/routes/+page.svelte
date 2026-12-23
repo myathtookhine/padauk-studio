@@ -186,37 +186,12 @@
 {:else}
 	<div class="category-bar">
 		<div class="category-bar__inner">
-			<div class="category-bar__tabs">
-				<Tabs
-					items={categoryTabs}
-					bind:active={activeCategory}
-					variant="pill"
-					onchange={handleCategoryChange}
-				/>
-			</div>
-
-			{#if artworks.length > 0}
-				<div class="view-toggle" role="group" aria-label="Gallery view mode">
-					<button
-						type="button"
-						class="view-toggle__btn"
-						aria-pressed="false"
-						onpointerenter={preloadThreeModule}
-						onclick={() => switchViewMode('hall')}
-					>
-						<Cube size={14} weight="bold" />
-						<span>{i18n.t.gallery.viewHall}</span>
-					</button>
-					<button
-						type="button"
-						class="view-toggle__btn view-toggle__btn--active"
-						aria-pressed="true"
-					>
-						<SquaresFour size={14} weight="bold" />
-						<span>{i18n.t.gallery.viewGrid}</span>
-					</button>
-				</div>
-			{/if}
+			<Tabs
+				items={categoryTabs}
+				bind:active={activeCategory}
+				variant="pill"
+				onchange={handleCategoryChange}
+			/>
 		</div>
 	</div>
 
@@ -239,6 +214,29 @@
 			</div>
 		{/if}
 	</main>
+
+	{#if artworks.length > 0}
+		<div class="grid-view-toggle" role="group" aria-label="Gallery view mode">
+			<button
+				type="button"
+				class="view-toggle__btn"
+				aria-pressed="false"
+				onpointerenter={preloadThreeModule}
+				onclick={() => switchViewMode('hall')}
+			>
+				<Cube size={14} weight="bold" />
+				<span>{i18n.t.gallery.viewHall}</span>
+			</button>
+			<button
+				type="button"
+				class="view-toggle__btn view-toggle__btn--active"
+				aria-pressed="true"
+			>
+				<SquaresFour size={14} weight="bold" />
+				<span>{i18n.t.gallery.viewGrid}</span>
+			</button>
+		</div>
+	{/if}
 {/if}
 
 <div
@@ -343,29 +341,7 @@
 		margin: 0 auto;
 		padding: 0.75rem 1rem;
 		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 0.65rem;
-	}
-
-	.category-bar__tabs {
-		max-width: 100%;
-		min-width: 0;
-		display: flex;
 		justify-content: center;
-	}
-
-	@media (min-width: 768px) {
-		.category-bar__inner {
-			flex-direction: row;
-			justify-content: space-between;
-			gap: 1rem;
-		}
-
-		.category-bar__tabs {
-			flex: 1;
-			justify-content: flex-start;
-		}
 	}
 
 	@media (min-width: 1024px) {
@@ -374,18 +350,30 @@
 		}
 	}
 
-	.view-toggle {
+	.grid-view-toggle {
+		position: fixed;
+		right: 1rem;
+		bottom: calc(64px + env(safe-area-inset-bottom) + 0.9rem);
+		z-index: 35;
 		display: inline-flex;
 		align-items: center;
 		gap: 3px;
-		padding: 3px;
+		padding: 4px;
 		border-radius: var(--radius-pill);
-		background: rgba(24, 24, 24, 0.72);
-		backdrop-filter: blur(16px) saturate(160%);
-		-webkit-backdrop-filter: blur(16px) saturate(160%);
-		border: 1px solid rgba(255, 255, 255, 0.14);
-		box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-		flex-shrink: 0;
+		background: rgba(24, 24, 24, 0.62);
+		backdrop-filter: blur(20px) saturate(160%);
+		-webkit-backdrop-filter: blur(20px) saturate(160%);
+		border: 1px solid rgba(255, 255, 255, 0.16);
+		box-shadow:
+			0 10px 28px rgba(0, 0, 0, 0.42),
+			inset 0 1px 0 rgba(255, 255, 255, 0.12);
+	}
+
+	@media (min-width: 768px) {
+		.grid-view-toggle {
+			right: 1.75rem;
+			bottom: 1.75rem;
+		}
 	}
 
 	.view-toggle__btn {
@@ -393,8 +381,8 @@
 		align-items: center;
 		justify-content: center;
 		gap: 0.35rem;
-		height: 30px;
-		padding: 0 0.8rem;
+		height: 36px;
+		padding: 0 0.85rem;
 		border-radius: var(--radius-pill);
 		font-size: var(--text-xs);
 		font-weight: 600;
