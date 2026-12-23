@@ -6,18 +6,26 @@
 	import CaretLeft from 'phosphor-svelte/lib/CaretLeft';
 	import CaretRight from 'phosphor-svelte/lib/CaretRight';
 	import MagnifyingGlassPlus from 'phosphor-svelte/lib/MagnifyingGlassPlus';
+	import ArrowUp from 'phosphor-svelte/lib/ArrowUp';
+	import ArrowDown from 'phosphor-svelte/lib/ArrowDown';
+	import ArrowLineUp from 'phosphor-svelte/lib/ArrowLineUp';
+	import DotsSixVertical from 'phosphor-svelte/lib/DotsSixVertical';
 	import Button from '$components/ui/Button.svelte';
 	import Badge from '$components/ui/Badge.svelte';
 	import Modal from '$components/ui/Modal.svelte';
 	import EmptyState from '$components/ui/EmptyState.svelte';
 	import Skeleton from '$components/ui/Skeleton.svelte';
 	import { getSupabase } from '$lib/supabase';
+	import { toast } from '$lib/stores/toast.svelte';
 	import { isUntitledArtwork, getArtworkCategoryIds } from '$lib/utils/artwork';
 	import type { Artwork, Category } from '$types/studio';
 
 	let artworks = $state<Artwork[]>([]);
 	let categoryMap = $state<Record<string, string>>({});
 	let loading = $state(true);
+	let reordering = $state(false);
+	let draggedId = $state<string | null>(null);
+	let dragOverId = $state<string | null>(null);
 
 	let previewOpen = $state(false);
 	let previewArtwork = $state<Artwork | null>(null);
@@ -106,6 +114,98 @@
 			nextPreviewImage();
 		}
 	}
+
+	async function persistOrder(nextList: Artwork[], successMessage: string) {
+		const supabase = getSupabase();
+		if (!supabase || reordering) return;
+
+		const previous = artworks;
+		const normalized = nextList.map((item, idx) => ({ ...item, sort_order: idx }));
+		const changed = normalized.filter((item) => {
+			const old = previous.find((p) => p.id === item.id);
+			return !old || old.sort_order !== item.sort_order;
+		});
+
+		artworks = normalized;
+		if (changed.length === 0) return;
+
+		reordering = true;
+		try {
+			const results = await Promise.all(
+				changed.map((item) =>
+					supabase
+						.from('artworks')
+						.update({ sort_order: item.sort_order })
+						.eq('id', item.id)
+						.select('id')
+				)
+			);
+
+			const failed = results.find((res) => res.error || !res.data?.length);
+			if (failed) {
+				artworks = previous;
+				toast.error(failed.error?.message ?? 'Could not save artwork order.');
+				return;
+			}
+
+			toast.success(successMessage);
+		} catch (err) {
+			artworks = previous;
+			toast.error(err instanceof Error ? err.message : 'Could not save artwork order.');
+		} finally {
+			reordering = false;
+		}
+	}
+
+	function moveArtwork(fromIndex: number, toIndex: number, message = 'Homepage order updated') {
+		if (reordering) return;
+		if (fromIndex === toIndex || toIndex < 0 || toIndex >= artworks.length) return;
+		const next = [...artworks];
+		const [moved] = next.splice(fromIndex, 1);
+		next.splice(toIndex, 0, moved);
+		persistOrder(next, message);
+	}
+
+	function moveToTop(index: number) {
+		moveArtwork(index, 0, 'Moved to top of homepage');
+	}
+
+	function handleDragStart(e: DragEvent, id: string) {
+		if (reordering) {
+			e.preventDefault();
+			return;
+		}
+		draggedId = id;
+		if (e.dataTransfer) {
+			e.dataTransfer.effectAllowed = 'move';
+			e.dataTransfer.setData('text/plain', id);
+		}
+	}
+
+	function handleDragOver(e: DragEvent, targetId: string) {
+		if (!draggedId || draggedId === targetId) return;
+		e.preventDefault();
+		if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+		dragOverId = targetId;
+	}
+
+	function handleDrop(e: DragEvent, targetId: string) {
+		e.preventDefault();
+		const sourceId = draggedId;
+		draggedId = null;
+		dragOverId = null;
+		if (!sourceId || sourceId === targetId) return;
+		const fromIndex = artworks.findIndex((a) => a.id === sourceId);
+		const toIndex = artworks.findIndex((a) => a.id === targetId);
+		if (fromIndex >= 0 && toIndex >= 0) {
+			moveArtwork(fromIndex, toIndex);
+		}
+	}
+
+	function handleDragEnd() {
+		draggedId = null;
+		dragOverId = null;
+	}
 </script>
 
 <svelte:window onkeydown={handleWindowKeydown} />
@@ -113,7 +213,7 @@
 <section class="section-head">
 	<div>
 		<h1>Artworks</h1>
-		<p>Add your artworks. Click any thumbnail to preview its full image set.</p>
+		<p>Reorder artworks to control what appears at the top of your homepage. Click any thumbnail to preview.</p>
 	</div>
 	<Button href="/admin/artworks/new" variant="primary" size="sm">
 		<Plus size={16} weight="bold" />
@@ -128,58 +228,115 @@
 		{/each}
 	</div>
 {:else if artworks.length > 0}
-	<div class="art-list">
-		{#each artworks as art (art.id)}
-			<div class="art-row">
-				{#if art.images[0]}
-					<button
-						type="button"
-						class="art-row__thumb art-row__thumb--interactive"
-						aria-label="Preview {art.title_en} ({art.images.length} {art.images.length === 1 ? 'image' : 'images'})"
-						onclick={() => openPreview(art, 0)}
-					>
-						<img src={art.images[0].url} alt={art.title_en} />
-						<span class="thumb-zoom" aria-hidden="true">
-							<MagnifyingGlassPlus size={16} weight="bold" />
+	<div class="art-list" role="list">
+		{#each artworks as art, idx (art.id)}
+			<div
+				class={[
+					'art-row',
+					draggedId === art.id && 'art-row--dragging',
+					dragOverId === art.id && 'art-row--dragover'
+				]}
+				role="listitem"
+				draggable={artworks.length > 1 && !reordering}
+				ondragstart={(e) => handleDragStart(e, art.id)}
+				ondragover={(e) => handleDragOver(e, art.id)}
+				ondragleave={() => {
+					if (dragOverId === art.id) dragOverId = null;
+				}}
+				ondrop={(e) => handleDrop(e, art.id)}
+				ondragend={handleDragEnd}
+			>
+				<div class="art-row__main">
+					{#if artworks.length > 1}
+						<span class="drag-handle" title="Drag to reorder" aria-hidden="true">
+							<DotsSixVertical size={18} weight="bold" />
 						</span>
-						{#if art.images.length > 1}
-							<span class="thumb-multi" aria-hidden="true">
-								<ImagesSquare size={13} weight="bold" />
-								<span>{art.images.length}</span>
-							</span>
-						{/if}
-					</button>
-				{:else}
-					<div class="art-row__thumb art-row__thumb--empty" aria-hidden="true">
-						<Images size={24} weight="duotone" />
-					</div>
-				{/if}
+					{/if}
 
-				<a href="/admin/artworks/{art.id}" class="art-row__info">
-					<strong class={[isUntitledArtwork(art) && 'title--untitled']}>
-						{isUntitledArtwork(art) ? 'Untitled' : art.title_en}
-					</strong>
-					<span>{art.medium_en || 'Untitled medium'}{art.year ? ` · ${art.year}` : ''}</span>
-					<div class="badges">
-						<Badge tone={art.status === 'published' ? 'success' : 'draft'}>
-							{art.status === 'published' ? 'Published' : 'Draft'}
-						</Badge>
-						{#if art.featured}
-							<Badge tone="primary">Featured</Badge>
-						{/if}
-						{#each getCategoryLabels(art) as catName (catName)}
-							<Badge tone="neutral">{catName}</Badge>
-						{/each}
-						<Badge tone="neutral">
+					{#if art.images[0]}
+						<button
+							type="button"
+							class="art-row__thumb art-row__thumb--interactive"
+							aria-label="Preview {art.title_en} ({art.images.length} {art.images.length === 1 ? 'image' : 'images'})"
+							onclick={() => openPreview(art, 0)}
+						>
+							<img src={art.images[0].url} alt={art.title_en} />
+							<span class="thumb-zoom" aria-hidden="true">
+								<MagnifyingGlassPlus size={16} weight="bold" />
+							</span>
 							{#if art.images.length > 1}
-								<ImagesSquare size={12} weight="bold" />
+								<span class="thumb-multi" aria-hidden="true">
+									<ImagesSquare size={13} weight="bold" />
+									<span>{art.images.length}</span>
+								</span>
 							{/if}
-							<span>{art.images.length} {art.images.length === 1 ? 'img' : 'imgs'}</span>
-						</Badge>
-					</div>
-				</a>
+						</button>
+					{:else}
+						<div class="art-row__thumb art-row__thumb--empty" aria-hidden="true">
+							<Images size={24} weight="duotone" />
+						</div>
+					{/if}
+
+					<a href="/admin/artworks/{art.id}" class="art-row__info">
+						<div class="art-row__title-line">
+							<span class="order-num">#{idx + 1}</span>
+							<strong class={[isUntitledArtwork(art) && 'title--untitled']}>
+								{isUntitledArtwork(art) ? 'Untitled' : art.title_en}
+							</strong>
+						</div>
+						<span>{art.medium_en || 'Untitled medium'}{art.year ? ` · ${art.year}` : ''}</span>
+						<div class="badges">
+							<Badge tone={art.status === 'published' ? 'success' : 'draft'}>
+								{art.status === 'published' ? 'Published' : 'Draft'}
+							</Badge>
+							{#if art.featured}
+								<Badge tone="primary">Featured</Badge>
+							{/if}
+							{#each getCategoryLabels(art) as catName (catName)}
+								<Badge tone="neutral">{catName}</Badge>
+							{/each}
+							<Badge tone="neutral">
+								{#if art.images.length > 1}
+									<ImagesSquare size={12} weight="bold" />
+								{/if}
+								<span>{art.images.length} {art.images.length === 1 ? 'img' : 'imgs'}</span>
+							</Badge>
+						</div>
+					</a>
+				</div>
 
 				<div class="art-row__actions">
+					{#if artworks.length > 1}
+						<div class="order-group" role="group" aria-label="Reorder {isUntitledArtwork(art) ? 'Untitled' : art.title_en}">
+							<Button
+								variant="icon"
+								size="sm"
+								disabled={idx === 0 || reordering}
+								ariaLabel="Move to top of homepage"
+								onclick={() => moveToTop(idx)}
+							>
+								<ArrowLineUp size={15} weight="bold" />
+							</Button>
+							<Button
+								variant="icon"
+								size="sm"
+								disabled={idx === 0 || reordering}
+								ariaLabel="Move up"
+								onclick={() => moveArtwork(idx, idx - 1)}
+							>
+								<ArrowUp size={15} weight="bold" />
+							</Button>
+							<Button
+								variant="icon"
+								size="sm"
+								disabled={idx === artworks.length - 1 || reordering}
+								ariaLabel="Move down"
+								onclick={() => moveArtwork(idx, idx + 1)}
+							>
+								<ArrowDown size={15} weight="bold" />
+							</Button>
+						</div>
+					{/if}
 					<Button href="/admin/artworks/{art.id}" variant="icon" size="sm" ariaLabel="Edit artwork">
 						<PencilSimple size={15} />
 					</Button>
@@ -300,17 +457,89 @@
 
 	.art-row {
 		display: flex;
-		align-items: center;
-		gap: 1rem;
+		flex-direction: column;
+		gap: 0.75rem;
 		padding: 0.85rem 1rem;
 		border-radius: var(--radius-md);
 		background-color: var(--bg-surface);
 		border: 1px solid var(--border-subtle);
-		transition: border-color var(--duration-fast) var(--ease-out);
+		transition:
+			border-color var(--duration-fast) var(--ease-out),
+			opacity var(--duration-fast) var(--ease-out);
 
 		&:hover {
 			border-color: var(--border-default);
 		}
+	}
+
+	@media (min-width: 640px) {
+		.art-row {
+			flex-direction: row;
+			align-items: center;
+			justify-content: space-between;
+			gap: 1rem;
+		}
+	}
+
+	.art-row--dragging {
+		opacity: 0.45;
+	}
+
+	.art-row--dragover {
+		border-color: var(--color-primary);
+		box-shadow: 0 -2px 0 0 var(--color-primary);
+	}
+
+	.art-row__main {
+		display: flex;
+		align-items: center;
+		gap: 0.85rem;
+		flex: 1;
+		min-width: 0;
+	}
+
+	.drag-handle {
+		display: none;
+		align-items: center;
+		justify-content: center;
+		color: var(--text-subtle);
+		cursor: grab;
+		flex-shrink: 0;
+		margin-left: -0.25rem;
+		transition: color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			color: var(--text-secondary);
+		}
+
+		&:active {
+			cursor: grabbing;
+		}
+	}
+
+	@media (min-width: 640px) {
+		.drag-handle {
+			display: inline-flex;
+		}
+	}
+
+	.art-row__title-line {
+		display: flex;
+		align-items: center;
+		gap: 0.45rem;
+		min-width: 0;
+	}
+
+	.order-num {
+		font-size: 11px;
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+		color: var(--text-muted);
+		padding: 0.08rem 0.4rem;
+		border-radius: var(--radius-pill);
+		background-color: var(--bg-input);
+		border: 1px solid var(--border-subtle);
+		flex-shrink: 0;
 	}
 
 	.art-row__thumb {
@@ -438,8 +667,26 @@
 
 	.art-row__actions {
 		display: flex;
-		gap: 0.65rem;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
 		flex-shrink: 0;
+		padding-top: 0.65rem;
+		border-top: 1px solid var(--border-subtle);
+	}
+
+	.order-group {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+	}
+
+	@media (min-width: 640px) {
+		.art-row__actions {
+			justify-content: flex-end;
+			padding-top: 0;
+			border-top: none;
+		}
 	}
 
 	.preview-stage {
