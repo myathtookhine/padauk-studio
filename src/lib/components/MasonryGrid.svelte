@@ -25,15 +25,19 @@
 	// Mobile: 2 cols, Tablet & Desktop: 3 cols
 	const columnCount = $derived(width >= 768 ? 3 : 2);
 
-	// Distribute left-to-right into shortest column using stored aspect ratio
+	// Distribute left-to-right into shortest column using stored aspect ratio.
+	// A small height tolerance keeps near-equal rows filling cleanly from left to right.
 	const columns = $derived.by(() => {
 		const cols: Artwork[][] = Array.from({ length: columnCount }, () => []);
 		const heights = new Array<number>(columnCount).fill(0);
+		const HEIGHT_TOLERANCE = 0.12;
 
 		for (const item of artworks) {
 			let shortest = 0;
 			for (let i = 1; i < columnCount; i++) {
-				if (heights[i] < heights[shortest]) shortest = i;
+				if (heights[i] + HEIGHT_TOLERANCE < heights[shortest]) {
+					shortest = i;
+				}
 			}
 			cols[shortest].push(item);
 			const cover = item.images[0];
