@@ -9,6 +9,7 @@
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
 	import { galleryView } from '$lib/stores/galleryView.svelte';
+	import { artworkTransition, type FlyerRect } from '$lib/stores/artworkTransition.svelte';
 	import { isUntitledArtwork } from '$lib/utils/artwork';
 	import type { Artwork, Locale } from '$types/studio';
 	import type * as ThreeTypes from 'three';
@@ -21,8 +22,8 @@
 	let { artworks, onSwitchToGrid }: Props = $props();
 
 	let mountEl = $state<HTMLDivElement | null>(null);
-	let veilHidden = $state(false);
-	let sceneReady = $state(false);
+	let veilHidden = $state(artworkTransition.active?.direction === 'to-hall');
+	let sceneReady = $state(artworkTransition.active?.direction === 'to-hall');
 	let isDragging = $state(false);
 	let isHoveringPrint = $state(false);
 	let focusedArtwork = $state<Artwork | null>(null);
@@ -51,6 +52,7 @@
 	// Hooks exposed from the WebGL effect so buttons/keys can drive the hall
 	let stepHallFn: ((dir: 1 | -1) => void) | null = null;
 	let stepBackFn: (() => void) | null = null;
+	let openFocusedFn: (() => void) | null = null;
 	let rebuildLabelsFn: ((locale: Locale) => void) | null = null;
 
 	const focusedTitle = $derived(
@@ -67,8 +69,18 @@
 		rebuildLabelsFn?.(loc);
 	});
 
-	function openArtworkDetail(art: Artwork) {
+	function openArtworkDetail(art: Artwork, fromRect?: FlyerRect | null) {
 		galleryView.setLastArtworkId(art.id);
+		const coverUrl = art.images?.[0]?.url;
+		if (fromRect && coverUrl && fromRect.width > 10 && fromRect.height > 10) {
+			artworkTransition.startToDetail({
+				artwork: art,
+				categories: galleryView.cachedCategories,
+				imageUrl: coverUrl,
+				alt: isUntitledArtwork(art) ? i18n.t.gallery.untitled : i18n.pick(art.title_en, art.title_my),
+				fromRect
+			});
+		}
 		goto(`/artworks/${art.slug}`);
 	}
 
@@ -618,19 +630,23 @@
 					};
 				};
 
-				// Starting angle: restore near last viewed artwork if returning from detail page
-				let startSlotAngle = 0;
-				if (galleryView.lastArtworkId) {
-					const matchingOuter = slots.find(
-						(s) => s.wall === 'outer' && s.artwork.id === galleryView.lastArtworkId
-					);
-					if (matchingOuter) {
-						startSlotAngle = matchingOuter.angle;
-					}
+				// Starting angle & return-from-detail state
+				const returningTransition =
+					artworkTransition.active?.direction === 'to-hall' ? artworkTransition.active : null;
+				const returnArtId = returningTransition?.artworkId ?? galleryView.lastArtworkId;
+
+				let matchingReturnSlot: SlotMeta | null = null;
+				if (returnArtId) {
+					matchingReturnSlot =
+						slots.find((s) => s.wall === 'outer' && s.artwork.id === returnArtId) ?? null;
 				}
 
+				const startSlotAngle = matchingReturnSlot ? matchingReturnSlot.angle : 0;
 				let targetTh = startSlotAngle + getWalkOffset();
-				let pose: CameraPose = getWalkPose(targetTh);
+				let pose: CameraPose =
+					returningTransition && matchingReturnSlot
+						? getFocusPose(matchingReturnSlot, matchingReturnSlot.angle)
+						: getWalkPose(targetTh);
 
 				// Entrance animation state
 				let introActive = false;
@@ -640,7 +656,11 @@
 				let introTo: CameraPose = { ...pose };
 
 				// Focus glide state
-				let focusedSlot: SlotMeta | null = null;
+				let focusedSlot: SlotMeta | null =
+					returningTransition && matchingReturnSlot ? matchingReturnSlot : null;
+				if (focusedSlot) {
+					focusedArtwork = focusedSlot.artwork;
+				}
 				let glideActive = false;
 				let glideStart = 0;
 				const glideDuration = 0.95;
@@ -662,10 +682,61 @@
 					camera.lookAt(cx + dx, p.y + p.pitch, cz + dz);
 				};
 
+				const projectSlotRect = (slot: SlotMeta): FlyerRect | null => {
+					const rect = renderer.domElement.getBoundingClientRect();
+					if (rect.width <= 0 || rect.height <= 0) return null;
+
+					slot.mesh.updateWorldMatrix(true, false);
+					camera.updateMatrixWorld(true);
+
+					const hw = slot.pw / 2;
+					const hh = slot.ph / 2;
+					const corners = [
+						new THREE.Vector3(-hw, -hh, 0),
+						new THREE.Vector3(hw, -hh, 0),
+						new THREE.Vector3(-hw, hh, 0),
+						new THREE.Vector3(hw, hh, 0)
+					];
+
+					let minX = Infinity;
+					let maxX = -Infinity;
+					let minY = Infinity;
+					let maxY = -Infinity;
+
+					for (const corner of corners) {
+						corner.applyMatrix4(slot.mesh.matrixWorld).project(camera);
+						const sx = rect.left + ((corner.x + 1) / 2) * rect.width;
+						const sy = rect.top + ((1 - corner.y) / 2) * rect.height;
+						if (sx < minX) minX = sx;
+						if (sx > maxX) maxX = sx;
+						if (sy < minY) minY = sy;
+						if (sy > maxY) maxY = sy;
+					}
+
+					const width = maxX - minX;
+					const height = maxY - minY;
+					if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 4 || height <= 4) {
+						return null;
+					}
+
+					return { left: minX, top: minY, width, height };
+				};
+
+				const openSlot = (slot: SlotMeta) => {
+					cursorPillVisible = false;
+					const projected = projectSlotRect(slot);
+					openArtworkDetail(slot.artwork, projected);
+				};
+
 				const startEntrance = () => {
 					if (entranceStarted || disposed) return;
 					entranceStarted = true;
 					sceneReady = true;
+					if (returningTransition) {
+						veilHidden = true;
+						applyPoseToCamera(pose);
+						return;
+					}
 					requestAnimationFrame(() => {
 						veilHidden = true;
 					});
@@ -731,6 +802,11 @@
 
 				stepHallFn = stepHall;
 				stepBackFn = stepBack;
+				openFocusedFn = () => {
+					if (focusedSlot) {
+						openSlot(focusedSlot);
+					}
+				};
 
 				// Raycaster
 				const raycaster = new THREE.Raycaster();
@@ -831,7 +907,7 @@
 					const hit = hitTestSlot(e.clientX, e.clientY);
 					if (hit) {
 						if (focusedSlot && hit === focusedSlot) {
-							openArtworkDetail(hit.artwork);
+							openSlot(hit);
 						} else {
 							focusSlot(hit);
 						}
@@ -860,7 +936,7 @@
 						stepHall(-1);
 					} else if (e.key === 'Enter' && focusedSlot) {
 						e.preventDefault();
-						openArtworkDetail(focusedSlot.artwork);
+						openSlot(focusedSlot);
 					}
 				};
 
@@ -946,7 +1022,27 @@
 				};
 
 				applyPoseToCamera(pose);
-				maybeStartEntrance();
+				scene.updateMatrixWorld(true);
+				camera.updateMatrixWorld(true);
+				renderer.render(scene, camera);
+
+				if (returningTransition && matchingReturnSlot) {
+					entranceStarted = true;
+					sceneReady = true;
+					veilHidden = true;
+					const landRect = projectSlotRect(matchingReturnSlot);
+					if (landRect) {
+						requestAnimationFrame(() => {
+							if (!disposed) {
+								artworkTransition.landAt(landRect);
+							}
+						});
+					} else {
+						artworkTransition.completeFlight();
+					}
+				} else {
+					maybeStartEntrance();
+				}
 				rafId = requestAnimationFrame(renderFrame);
 
 				cleanupScene = () => {
@@ -971,6 +1067,7 @@
 					}
 					stepHallFn = null;
 					stepBackFn = null;
+					openFocusedFn = null;
 					rebuildLabelsFn = null;
 				};
 			} catch {
@@ -1027,7 +1124,13 @@
 					<button
 						type="button"
 						class="focus-btn focus-btn--primary"
-						onclick={() => focusedArtwork && openArtworkDetail(focusedArtwork)}
+						onclick={() => {
+							if (openFocusedFn) {
+								openFocusedFn();
+							} else if (focusedArtwork) {
+								openArtworkDetail(focusedArtwork);
+							}
+						}}
 					>
 						<span>{i18n.t.gallery.viewArtwork}</span>
 						<ArrowUpRight size={15} weight="bold" />

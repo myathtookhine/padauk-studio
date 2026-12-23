@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { browser } from '$app/environment';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
@@ -24,6 +24,8 @@
 	import ArtworkShareModal from '$components/ArtworkShareModal.svelte';
 	import { getSupabase } from '$lib/supabase';
 	import { network } from '$lib/stores/network.svelte';
+	import { galleryView } from '$lib/stores/galleryView.svelte';
+	import { artworkTransition } from '$lib/stores/artworkTransition.svelte';
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
 	import { isUntitledArtwork, getArtworkCategoryIds } from '$lib/utils/artwork';
@@ -42,12 +44,18 @@
 	const ZOOM_STEP = 0.5;
 
 	const slug = $derived(page.params.slug);
-	let artwork = $state<ArtworkWithCategory | null>(null);
-	let allCategories = $state<CategorySummary[]>([]);
+	const initialTransition =
+		artworkTransition.active?.direction === 'to-detail' &&
+		artworkTransition.active.slug === page.params.slug
+			? artworkTransition.active
+			: null;
+
+	let artwork = $state<ArtworkWithCategory | null>(initialTransition?.artworkSnapshot ?? null);
+	let allCategories = $state<CategorySummary[]>(initialTransition?.categoriesSnapshot ?? []);
 	let prevArtwork = $state<NeighbourArtwork | null>(null);
 	let nextArtwork = $state<NeighbourArtwork | null>(null);
 	let activeIndex = $state(0);
-	let loading = $state(true);
+	let loading = $state(!initialTransition?.artworkSnapshot);
 	let switchingArtwork = $state(false);
 	let artworkDirection = $state<SlideDirection>('none');
 	let imageDirection = $state<SlideDirection>('none');
@@ -56,6 +64,7 @@
 	let dialogEl = $state<HTMLDialogElement | null>(null);
 	let viewportEl = $state<HTMLDivElement | null>(null);
 	let imageBtnEl = $state<HTMLButtonElement | null>(null);
+	let detailImgEl = $state<HTMLImageElement | null>(null);
 
 	let zoom = $state(1);
 	let panX = $state(0);
@@ -78,6 +87,59 @@
 		});
 	});
 
+	// Land the incoming 3D Hall flyer right onto the detail artwork image box
+	$effect(() => {
+		const transition = artworkTransition.active;
+		const imgEl = detailImgEl;
+		const currentArt = artwork;
+		if (
+			!transition ||
+			transition.direction !== 'to-detail' ||
+			transition.phase !== 'waiting-target' ||
+			!imgEl ||
+			!currentArt ||
+			currentArt.slug !== transition.slug
+		) {
+			return;
+		}
+
+		let cancelled = false;
+		const triggerLanding = () => {
+			if (cancelled || !imgEl) return;
+			const rect = imgEl.getBoundingClientRect();
+			if (rect.width > 10 && rect.height > 10) {
+				artworkTransition.landAt({
+					left: rect.left,
+					top: rect.top,
+					width: rect.width,
+					height: rect.height
+				});
+			} else {
+				artworkTransition.completeFlight();
+			}
+		};
+
+		tick().then(() => {
+			if (cancelled) return;
+			requestAnimationFrame(() => {
+				if (cancelled) return;
+				const rect = imgEl.getBoundingClientRect();
+				if (rect.width > 10 && rect.height > 10) {
+					triggerLanding();
+				} else if (imgEl.complete) {
+					triggerLanding();
+				} else {
+					imgEl.addEventListener('load', triggerLanding, { once: true });
+					imgEl.addEventListener('error', () => artworkTransition.completeFlight(), { once: true });
+				}
+			});
+		});
+
+		return () => {
+			cancelled = true;
+		};
+	});
+
 	async function loadArtwork(currentSlug: string | undefined) {
 		const reqId = ++loadRequestId;
 		if (!currentSlug) {
@@ -92,10 +154,12 @@
 			return;
 		}
 
-		const isSwitching = artwork !== null;
+		const hasPreloadedSnapshot =
+			artwork !== null && artwork.slug === currentSlug;
+		const isSwitching = artwork !== null && !hasPreloadedSnapshot;
 		if (isSwitching) {
 			switchingArtwork = true;
-		} else {
+		} else if (!hasPreloadedSnapshot) {
 			loading = true;
 		}
 
@@ -377,6 +441,35 @@
 		}
 	}
 
+	function handleBackToGallery(e: MouseEvent) {
+		if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+		e.preventDefault();
+
+		if (artwork) {
+			galleryView.setLastArtworkId(artwork.id);
+		}
+
+		if (galleryView.mode === 'hall' && artwork && activeImage && detailImgEl) {
+			const rect = detailImgEl.getBoundingClientRect();
+			if (rect.width > 10 && rect.height > 10) {
+				artworkTransition.startToHall({
+					artworkId: artwork.id,
+					slug: artwork.slug,
+					imageUrl: activeImage.url,
+					alt: displayTitle,
+					fromRect: {
+						left: rect.left,
+						top: rect.top,
+						width: rect.width,
+						height: rect.height
+					}
+				});
+			}
+		}
+
+		goto('/');
+	}
+
 	async function handleShare() {
 		if (!artwork) return;
 		const isMobileDevice =
@@ -401,9 +494,14 @@
 
 <div class="detail-page">
 	<div class="detail-topbar">
-		<Button href="/" variant="icon" size="md" ariaLabel="Back to gallery">
+		<a
+			href="/"
+			class="back-btn"
+			aria-label="Back to gallery"
+			onclick={handleBackToGallery}
+		>
 			<ArrowLeft size={18} weight="bold" />
-		</Button>
+		</a>
 
 		<div class="detail-topbar__actions">
 			{#if studioConfig.features.bilingual}
@@ -451,11 +549,15 @@
 							>
 								{#key activeImage.url}
 									<img
+										bind:this={detailImgEl}
 										class={[
 											imageDirection === 'next' && 'slide-from-right',
-											imageDirection === 'prev' && 'slide-from-left'
+											imageDirection === 'prev' && 'slide-from-left',
+											artworkTransition.hideDetailImage && 'detail-img--hidden'
 										]}
 										src={activeImage.url}
+										width={activeImage.width || undefined}
+										height={activeImage.height || undefined}
 										alt={activeImage.alt || displayTitle}
 									/>
 								{/key}
@@ -482,7 +584,7 @@
 					{/if}
 				</div>
 
-				<aside class="detail-info">
+				<aside class={['detail-info', !artworkTransition.revealDetailMeta && 'detail-info--entering']}>
 					<div class="detail-head">
 						{#if displayCategories.length > 0}
 							<div class="detail-categories">
@@ -744,6 +846,31 @@
 		gap: 0.5rem;
 	}
 
+	.back-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 44px;
+		height: 44px;
+		border-radius: var(--radius-pill);
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-default);
+		color: var(--text-primary);
+		transition:
+			background-color var(--duration-fast) var(--ease-out),
+			border-color var(--duration-fast) var(--ease-out),
+			transform var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			background-color: var(--bg-elevated);
+			border-color: var(--border-strong);
+		}
+
+		&:active {
+			transform: scale(0.96);
+		}
+	}
+
 	.mobile-lang-btn {
 		display: inline-flex;
 		align-items: center;
@@ -877,11 +1004,18 @@
 	}
 
 	.image-trigger img {
-		width: 100%;
+		display: block;
+		width: auto;
 		height: auto;
+		max-width: 100%;
 		max-height: 78dvh;
-		object-fit: contain;
 		margin: 0 auto;
+		transition: opacity 140ms ease-out;
+	}
+
+	.image-trigger img.detail-img--hidden {
+		opacity: 0;
+		transition: none;
 	}
 
 	.image-trigger__icon {
@@ -939,6 +1073,17 @@
 		display: flex;
 		flex-direction: column;
 		gap: 1.35rem;
+		opacity: 1;
+		transform: translate3d(0, 0, 0);
+		transition:
+			opacity 260ms var(--ease-out),
+			transform 320ms var(--ease-out);
+	}
+
+	.detail-info--entering {
+		opacity: 0;
+		transform: translate3d(0, 12px, 0);
+		transition: none;
 	}
 
 	.detail-head {

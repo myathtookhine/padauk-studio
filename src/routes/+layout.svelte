@@ -6,6 +6,7 @@
 	import StudioFooter from '$components/StudioFooter.svelte';
 	import FloatingNav from '$components/FloatingNav.svelte';
 	import OfflineOverlay from '$components/OfflineOverlay.svelte';
+	import ArtworkFlyerOverlay from '$components/ArtworkFlyerOverlay.svelte';
 	import Toast from '$components/ui/Toast.svelte';
 	import ConfirmDialog from '$components/ui/ConfirmDialog.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
@@ -143,6 +144,7 @@
 	<FloatingNav glass={isHallMode} />
 {/if}
 
+<ArtworkFlyerOverlay />
 <OfflineOverlay />
 <Toast />
 <ConfirmDialog />

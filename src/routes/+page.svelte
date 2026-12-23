@@ -16,9 +16,9 @@
 	import type { Artwork, Category } from '$types/studio';
 
 	let activeCategory = $state('all');
-	let artworks = $state<Artwork[]>([]);
-	let categories = $state<Category[]>([]);
-	let loading = $state(isSupabaseConfigured());
+	let artworks = $state<Artwork[]>(galleryView.cachedArtworks);
+	let categories = $state<Category[]>(galleryView.cachedCategories);
+	let loading = $state(isSupabaseConfigured() && !galleryView.hasCache);
 
 	$effect(() => {
 		void network.reconnectCount;
@@ -32,7 +32,9 @@
 			return;
 		}
 
-		loading = true;
+		if (!galleryView.hasCache) {
+			loading = true;
+		}
 		try {
 			const [artRes, catRes] = await Promise.all([
 				supabase
@@ -44,9 +46,14 @@
 				supabase.from('categories').select('*').order('sort_order', { ascending: true })
 			]);
 
-			artworks = (artRes.data as Artwork[]) ?? [];
-			categories = (catRes.data as Category[]) ?? [];
-			activeCategory = artworks.some((a) => a.featured) ? 'featured' : 'all';
+			const nextArtworks = (artRes.data as Artwork[]) ?? [];
+			const nextCategories = (catRes.data as Category[]) ?? [];
+			artworks = nextArtworks;
+			categories = nextCategories;
+			galleryView.setCache(nextArtworks, nextCategories);
+			if (activeCategory === 'all' && nextArtworks.some((a) => a.featured)) {
+				activeCategory = 'featured';
+			}
 		} finally {
 			loading = false;
 		}

@@ -1,4 +1,5 @@
 import { browser } from '$app/environment';
+import type { Artwork, Category } from '$types/studio';
 
 export type GalleryViewMode = 'hall' | 'grid';
 
@@ -8,6 +9,9 @@ const LAST_ARTWORK_KEY = 'padauk_hall_last_artwork_v1';
 class GalleryViewStore {
 	mode = $state<GalleryViewMode>('hall');
 	lastArtworkId = $state<string | null>(null);
+	cachedArtworks = $state<Artwork[]>([]);
+	cachedCategories = $state<Category[]>([]);
+	hasCache = $state(false);
 
 	constructor() {
 		if (browser) {
@@ -50,6 +54,12 @@ class GalleryViewStore {
 				// Ignore storage errors
 			}
 		}
+	}
+
+	setCache(artworks: Artwork[], categories: Category[]) {
+		this.cachedArtworks = artworks;
+		this.cachedCategories = categories;
+		this.hasCache = true;
 	}
 }
 
