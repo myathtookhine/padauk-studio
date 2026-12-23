@@ -1,5 +1,11 @@
+<script module lang="ts">
+	type SlideDirection = 'prev' | 'next' | 'none';
+	let pendingArtworkDirection: SlideDirection = 'none';
+</script>
+
 <script lang="ts">
 	import { browser } from '$app/environment';
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import ArrowLeft from 'phosphor-svelte/lib/ArrowLeft';
 	import ArrowRight from 'phosphor-svelte/lib/ArrowRight';
@@ -40,6 +46,9 @@
 	let nextArtwork = $state<NeighbourArtwork | null>(null);
 	let activeIndex = $state(0);
 	let loading = $state(true);
+	let switchingArtwork = $state(false);
+	let artworkDirection = $state<SlideDirection>('none');
+	let imageDirection = $state<SlideDirection>('none');
 	let shareModalOpen = $state(false);
 
 	let dialogEl = $state<HTMLDialogElement | null>(null);
@@ -54,6 +63,10 @@
 	let dragStartY = 0;
 	let dragOriginX = 0;
 	let dragOriginY = 0;
+	let swipeStartX = 0;
+	let swipeStartY = 0;
+	let swiping = false;
+	let loadRequestId = 0;
 
 	$effect(() => {
 		void network.reconnectCount;
@@ -61,21 +74,25 @@
 	});
 
 	async function loadArtwork(currentSlug: string | undefined) {
+		const reqId = ++loadRequestId;
 		if (!currentSlug) {
 			loading = false;
+			switchingArtwork = false;
 			return;
 		}
 		const supabase = getSupabase();
 		if (!supabase) {
 			loading = false;
+			switchingArtwork = false;
 			return;
 		}
 
-		loading = true;
-		activeIndex = 0;
-		prevArtwork = null;
-		nextArtwork = null;
-		resetZoom();
+		const isSwitching = artwork !== null;
+		if (isSwitching) {
+			switchingArtwork = true;
+		} else {
+			loading = true;
+		}
 
 		const [artRes, listRes, catRes] = await Promise.all([
 			supabase
@@ -91,6 +108,16 @@
 				.order('created_at', { ascending: false }),
 			supabase.from('categories').select('id, slug, name_en, name_my').order('sort_order', { ascending: true })
 		]);
+
+		if (reqId !== loadRequestId) return;
+
+		artworkDirection = pendingArtworkDirection;
+		pendingArtworkDirection = 'none';
+		imageDirection = 'none';
+		activeIndex = 0;
+		prevArtwork = null;
+		nextArtwork = null;
+		resetZoom();
 
 		artwork = (artRes.data as ArtworkWithCategory) ?? null;
 		allCategories = (catRes.data as CategorySummary[]) ?? [];
@@ -109,6 +136,22 @@
 		}
 
 		loading = false;
+		switchingArtwork = false;
+	}
+
+	function handleWindowKeydown(e: KeyboardEvent) {
+		if (dialogEl?.open || shareModalOpen) return;
+		const target = e.target as HTMLElement | null;
+		if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+			return;
+		}
+		if (e.key === 'ArrowLeft' && prevArtwork) {
+			pendingArtworkDirection = 'prev';
+			goto(`/artworks/${prevArtwork.slug}`);
+		} else if (e.key === 'ArrowRight' && nextArtwork) {
+			pendingArtworkDirection = 'next';
+			goto(`/artworks/${nextArtwork.slug}`);
+		}
 	}
 
 	function clampPan(nextX: number, nextY: number, scale: number) {
@@ -178,14 +221,23 @@
 		imageBtnEl?.focus();
 	}
 
+	function selectImage(idx: number) {
+		if (!artwork || idx === activeIndex) return;
+		imageDirection = idx > activeIndex ? 'next' : 'prev';
+		activeIndex = idx;
+		resetZoom();
+	}
+
 	function prevImage() {
 		if (!artwork || artwork.images.length <= 1) return;
+		imageDirection = 'prev';
 		activeIndex = (activeIndex - 1 + artwork.images.length) % artwork.images.length;
 		resetZoom();
 	}
 
 	function nextImage() {
 		if (!artwork || artwork.images.length <= 1) return;
+		imageDirection = 'next';
 		activeIndex = (activeIndex + 1) % artwork.images.length;
 		resetZoom();
 	}
@@ -216,7 +268,15 @@
 	}
 
 	function handlePointerDown(e: PointerEvent) {
-		if (zoom <= 1 || !e.isPrimary) return;
+		if (!e.isPrimary) return;
+		if (zoom <= 1) {
+			if (artwork && artwork.images.length > 1 && e.pointerType !== 'mouse') {
+				swiping = true;
+				swipeStartX = e.clientX;
+				swipeStartY = e.clientY;
+			}
+			return;
+		}
 		if (e.pointerType === 'mouse' && e.button !== 0) return;
 		dragging = true;
 		dragStartX = e.clientX;
@@ -235,7 +295,19 @@
 		panY = bounded.y;
 	}
 
-	function handlePointerEnd() {
+	function handlePointerEnd(e: PointerEvent) {
+		if (swiping) {
+			swiping = false;
+			const dx = e.clientX - swipeStartX;
+			const dy = e.clientY - swipeStartY;
+			if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+				if (dx < 0) {
+					nextImage();
+				} else {
+					prevImage();
+				}
+			}
+		}
 		dragging = false;
 	}
 
@@ -310,6 +382,8 @@
 	}
 </script>
 
+<svelte:window onkeydown={handleWindowKeydown} />
+
 <svelte:head>
 	<title>{displayTitle ? `${displayTitle} — ` : ''}{studioConfig.name}</title>
 </svelte:head>
@@ -331,102 +405,128 @@
 	{#if loading}
 		<div class="detail-skeleton"></div>
 	{:else if artwork}
-		<div class="detail-layout">
-			<div class="detail-media">
-				{#if activeImage}
-					<div class="detail-frame">
-						<button
-							type="button"
-							class="image-trigger"
-							bind:this={imageBtnEl}
-							aria-label={i18n.t.gallery.viewFullscreen}
-							onclick={openLightbox}
-						>
-							<img src={activeImage.url} alt={activeImage.alt || displayTitle} />
-							<span class="image-trigger__icon" aria-hidden="true">
-								<ArrowsOutSimple size={16} weight="bold" />
-							</span>
-						</button>
-					</div>
-				{/if}
-
-				{#if artwork.images.length > 1}
-					<div class="thumb-strip">
-						{#each artwork.images as img, idx (img.url)}
+		{#key artwork.id}
+			<div
+				class={[
+					'detail-layout',
+					artworkDirection === 'next' && 'slide-from-right',
+					artworkDirection === 'prev' && 'slide-from-left',
+					switchingArtwork && 'detail-layout--switching'
+				]}
+			>
+				<div class="detail-media">
+					{#if activeImage}
+						<div class="detail-frame">
 							<button
 								type="button"
-								class={['thumb-btn', idx === activeIndex && 'thumb-btn--active']}
-								onclick={() => (activeIndex = idx)}
-								aria-label="View image {idx + 1}"
+								class="image-trigger"
+								bind:this={imageBtnEl}
+								aria-label={i18n.t.gallery.viewFullscreen}
+								onclick={openLightbox}
 							>
-								<img src={img.url} alt="" />
+								{#key activeImage.url}
+									<img
+										class={[
+											imageDirection === 'next' && 'slide-from-right',
+											imageDirection === 'prev' && 'slide-from-left'
+										]}
+										src={activeImage.url}
+										alt={activeImage.alt || displayTitle}
+									/>
+								{/key}
+								<span class="image-trigger__icon" aria-hidden="true">
+									<ArrowsOutSimple size={16} weight="bold" />
+								</span>
 							</button>
-						{/each}
-					</div>
-				{/if}
-			</div>
+						</div>
+					{/if}
 
-			<aside class="detail-info">
-				<div class="detail-head">
-					{#if displayCategories.length > 0}
-						<div class="detail-categories">
-							{#each displayCategories as catLabel (catLabel)}
-								<span class="detail-category">{catLabel}</span>
+					{#if artwork.images.length > 1}
+						<div class="thumb-strip">
+							{#each artwork.images as img, idx (img.url)}
+								<button
+									type="button"
+									class={['thumb-btn', idx === activeIndex && 'thumb-btn--active']}
+									onclick={() => selectImage(idx)}
+									aria-label="View image {idx + 1}"
+								>
+									<img src={img.url} alt="" />
+								</button>
 							{/each}
 						</div>
 					{/if}
-					<h1 class={[isUntitled && 'detail-title--untitled']}>{displayTitle}</h1>
 				</div>
 
-				{#if hasMeta}
-					<dl class="meta-list">
-						{#if displayMedium}
-							<div>
-								<dt>{i18n.t.gallery.medium}</dt>
-								<dd>{displayMedium}</dd>
+				<aside class="detail-info">
+					<div class="detail-head">
+						{#if displayCategories.length > 0}
+							<div class="detail-categories">
+								{#each displayCategories as catLabel (catLabel)}
+									<span class="detail-category">{catLabel}</span>
+								{/each}
 							</div>
 						{/if}
-						{#if artwork.dimensions}
-							<div>
-								<dt>{i18n.t.gallery.dimensions}</dt>
-								<dd>{artwork.dimensions}</dd>
-							</div>
-						{/if}
-						{#if artwork.year}
-							<div>
-								<dt>{i18n.t.gallery.year}</dt>
-								<dd>{artwork.year}</dd>
-							</div>
-						{/if}
-					</dl>
-				{/if}
+						<h1 class={[isUntitled && 'detail-title--untitled']}>{displayTitle}</h1>
+					</div>
 
-				{#if displayStory}
-					<section class="detail-story-wrap">
-						<h2>{i18n.t.gallery.story}</h2>
-						<p class="detail-story">{displayStory}</p>
-					</section>
-				{/if}
+					{#if hasMeta}
+						<dl class="meta-list">
+							{#if displayMedium}
+								<div>
+									<dt>{i18n.t.gallery.medium}</dt>
+									<dd>{displayMedium}</dd>
+								</div>
+							{/if}
+							{#if artwork.dimensions}
+								<div>
+									<dt>{i18n.t.gallery.dimensions}</dt>
+									<dd>{artwork.dimensions}</dd>
+								</div>
+							{/if}
+							{#if artwork.year}
+								<div>
+									<dt>{i18n.t.gallery.year}</dt>
+									<dd>{artwork.year}</dd>
+								</div>
+							{/if}
+						</dl>
+					{/if}
 
-				{#if prevArtwork || nextArtwork}
-					<nav class="neighbours" aria-label="Adjacent artworks">
-						{#if prevArtwork}
-							<a href="/artworks/{prevArtwork.slug}" class="neighbour neighbour--prev">
-								<ArrowLeft size={16} weight="bold" />
-								<span class="neighbour__label">{i18n.t.gallery.previous}</span>
-							</a>
-						{/if}
+					{#if displayStory}
+						<section class="detail-story-wrap">
+							<h2>{i18n.t.gallery.story}</h2>
+							<p class="detail-story">{displayStory}</p>
+						</section>
+					{/if}
 
-						{#if nextArtwork}
-							<a href="/artworks/{nextArtwork.slug}" class="neighbour neighbour--next">
-								<span class="neighbour__label">{i18n.t.gallery.next}</span>
-								<ArrowRight size={16} weight="bold" />
-							</a>
-						{/if}
-					</nav>
-				{/if}
-			</aside>
-		</div>
+					{#if prevArtwork || nextArtwork}
+						<nav class="neighbours" aria-label="Adjacent artworks">
+							{#if prevArtwork}
+								<a
+									href="/artworks/{prevArtwork.slug}"
+									class="neighbour neighbour--prev"
+									onclick={() => (pendingArtworkDirection = 'prev')}
+								>
+									<ArrowLeft size={16} weight="bold" />
+									<span class="neighbour__label">{i18n.t.gallery.previous}</span>
+								</a>
+							{/if}
+
+							{#if nextArtwork}
+								<a
+									href="/artworks/{nextArtwork.slug}"
+									class="neighbour neighbour--next"
+									onclick={() => (pendingArtworkDirection = 'next')}
+								>
+									<span class="neighbour__label">{i18n.t.gallery.next}</span>
+									<ArrowRight size={16} weight="bold" />
+								</a>
+							{/if}
+						</nav>
+					{/if}
+				</aside>
+			</div>
+		{/key}
 
 		<dialog
 			class="lightbox"
@@ -517,13 +617,23 @@
 						onpointerup={handlePointerEnd}
 						onpointercancel={handlePointerEnd}
 					>
-						<img
-							class={['lightbox__img', dragging && 'lightbox__img--dragging']}
-							src={activeImage.url}
-							alt={activeImage.alt || displayTitle}
-							draggable="false"
-							style:transform="translate3d({panX}px, {panY}px, 0) scale({zoom})"
-						/>
+						{#key activeImage.url}
+							<div
+								class={[
+									'lightbox__slide',
+									imageDirection === 'next' && 'slide-from-right',
+									imageDirection === 'prev' && 'slide-from-left'
+								]}
+							>
+								<img
+									class={['lightbox__img', dragging && 'lightbox__img--dragging']}
+									src={activeImage.url}
+									alt={activeImage.alt || displayTitle}
+									draggable="false"
+									style:transform="translate3d({panX}px, {panY}px, 0) scale({zoom})"
+								/>
+							</div>
+						{/key}
 					</div>
 				{/if}
 
@@ -571,6 +681,7 @@
 		max-width: var(--container-max);
 		margin: 0 auto;
 		padding: 1.25rem 1rem 3rem;
+		overflow-x: clip;
 	}
 
 	@media (min-width: 1024px) {
@@ -592,6 +703,66 @@
 		grid-template-columns: 1fr;
 		gap: 2rem;
 		align-items: start;
+		transition: opacity var(--duration-fast) var(--ease-out);
+	}
+
+	.detail-layout--switching {
+		opacity: 0.55;
+		pointer-events: none;
+	}
+
+	.slide-from-right {
+		animation: slideInFromRight 300ms var(--ease-out) both;
+	}
+
+	.slide-from-left {
+		animation: slideInFromLeft 300ms var(--ease-out) both;
+	}
+
+	@keyframes slideInFromRight {
+		from {
+			opacity: 0;
+			transform: translate3d(34px, 0, 0);
+		}
+		to {
+			opacity: 1;
+			transform: translate3d(0, 0, 0);
+		}
+	}
+
+	@keyframes slideInFromLeft {
+		from {
+			opacity: 0;
+			transform: translate3d(-34px, 0, 0);
+		}
+		to {
+			opacity: 1;
+			transform: translate3d(0, 0, 0);
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.slide-from-right,
+		.slide-from-left {
+			animation: fadeInSoft 180ms ease-out both;
+		}
+	}
+
+	@keyframes fadeInSoft {
+		from {
+			opacity: 0;
+		}
+		to {
+			opacity: 1;
+		}
+	}
+
+	.lightbox__slide {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+		height: 100%;
 	}
 
 	@media (min-width: 960px) {
