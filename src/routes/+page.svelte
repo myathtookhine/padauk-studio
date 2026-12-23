@@ -330,10 +330,9 @@
 		position: sticky;
 		top: var(--nav-height);
 		z-index: 20;
-		background: rgba(30, 30, 30, 0.8);
+		background: rgba(30, 30, 30, 0.84);
 		backdrop-filter: blur(18px) saturate(150%);
 		-webkit-backdrop-filter: blur(18px) saturate(150%);
-		border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 	}
 
 	.category-bar__inner {

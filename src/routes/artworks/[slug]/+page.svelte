@@ -888,10 +888,9 @@
 		height: var(--nav-height);
 		margin: 0 -1rem 1rem;
 		padding: 0 1rem;
-		background-color: rgba(30, 30, 30, 0.9);
-		backdrop-filter: blur(14px);
-		-webkit-backdrop-filter: blur(14px);
-		border-bottom: 1px solid var(--border-subtle);
+		background-color: rgba(30, 30, 30, 0.88);
+		backdrop-filter: blur(18px) saturate(150%);
+		-webkit-backdrop-filter: blur(18px) saturate(150%);
 	}
 
 	.detail-topbar__actions {

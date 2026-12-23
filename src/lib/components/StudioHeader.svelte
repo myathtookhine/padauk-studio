@@ -67,21 +67,15 @@
 		background-color: rgba(30, 30, 30, 0.84);
 		backdrop-filter: blur(18px) saturate(150%);
 		-webkit-backdrop-filter: blur(18px) saturate(150%);
-		border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-		box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.04);
 	}
 
 	.site-header--glass {
 		position: fixed;
 		left: 0;
 		right: 0;
-		background: rgba(20, 20, 20, 0.48);
+		background: rgba(20, 20, 20, 0.44);
 		backdrop-filter: blur(22px) saturate(170%);
 		-webkit-backdrop-filter: blur(22px) saturate(170%);
-		border-bottom: 1px solid rgba(255, 255, 255, 0.15);
-		box-shadow:
-			0 8px 30px rgba(0, 0, 0, 0.3),
-			inset 0 1px 0 rgba(255, 255, 255, 0.08);
 	}
 
 	.site-header--glass .lang-btn {
