@@ -195,10 +195,12 @@ values ('studio-media', 'studio-media', true)
 on conflict (id) do nothing;
 
 drop policy if exists "Public can view studio media" on storage.objects;
-create policy "Public can view studio media"
+drop policy if exists "Owner can view studio media" on storage.objects;
+create policy "Owner can view studio media"
 	on storage.objects
 	for select
-	using (bucket_id = 'studio-media');
+	to authenticated
+	using (bucket_id = 'studio-media' and public.is_studio_owner());
 
 drop policy if exists "Owner can upload studio media" on storage.objects;
 create policy "Owner can upload studio media"
