@@ -12,6 +12,7 @@
 	import Switch from '$components/ui/Switch.svelte';
 	import Tabs from '$components/ui/Tabs.svelte';
 	import Alert from '$components/ui/Alert.svelte';
+	import ImageCropModal from '$components/admin/ImageCropModal.svelte';
 	import { getSupabase } from '$lib/supabase';
 	import { removeStudioMedia, uploadStudioImage } from '$lib/utils/image';
 	import { createUniqueSlug } from '$lib/utils/slug';
@@ -47,6 +48,17 @@
 	let saving = $state(false);
 	let formEl = $state<HTMLFormElement | null>(null);
 	let initializedFor = $state<string | null | undefined>(undefined);
+
+	let cropQueue = $state<File[]>([]);
+	let cropIndex = $state(0);
+	let cropOpen = $state(false);
+	let uploadedInBatch = $state(0);
+
+	const activeCropFile = $derived(cropQueue[cropIndex] ?? null);
+	const cropQueueLabel = $derived(cropQueue.length > 1 ? `${cropIndex + 1} of ${cropQueue.length}` : '');
+	const cropConfirmLabel = $derived(
+		cropIndex < cropQueue.length - 1 ? 'Crop & Next' : 'Crop & Upload'
+	);
 
 	$effect(() => {
 		const key = artwork?.id ?? null;
@@ -94,25 +106,59 @@
 		}
 	}
 
-	async function handleFileSelect(e: Event) {
+	function handleFileSelect(e: Event) {
 		const input = e.currentTarget as HTMLInputElement;
 		const files = input.files;
 		if (!files || files.length === 0) return;
 
+		cropQueue = Array.from(files);
+		cropIndex = 0;
+		uploadedInBatch = 0;
+		cropOpen = true;
+		input.value = '';
+	}
+
+	async function uploadCroppedArtworkFile(fileToUpload: File) {
 		uploading = true;
 		try {
-			for (const file of Array.from(files)) {
-				const uploaded = await uploadStudioImage(file, 'artworks');
-				images = [...images, uploaded];
-				formMedia.push(uploaded.url);
+			const uploaded = await uploadStudioImage(fileToUpload, 'artworks');
+			images = [...images, uploaded];
+			formMedia.push(uploaded.url);
+			uploadedInBatch += 1;
+
+			if (cropIndex < cropQueue.length - 1) {
+				cropIndex += 1;
+			} else {
+				const count = uploadedInBatch;
+				cropOpen = false;
+				cropQueue = [];
+				cropIndex = 0;
+				uploadedInBatch = 0;
+				toast.success(
+					count > 1
+						? `${count} images compressed (WebP) & uploaded`
+						: 'Image compressed (WebP) & uploaded'
+				);
 			}
-			toast.success('Images compressed (WebP) & uploaded');
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : 'Upload failed');
 		} finally {
 			uploading = false;
-			input.value = '';
 		}
+	}
+
+	function handleCropCancel() {
+		if (uploadedInBatch > 0) {
+			toast.info(
+				uploadedInBatch === 1
+					? '1 image uploaded; remaining crop cancelled.'
+					: `${uploadedInBatch} images uploaded; remaining crops cancelled.`
+			);
+		}
+		cropOpen = false;
+		cropQueue = [];
+		cropIndex = 0;
+		uploadedInBatch = 0;
 	}
 
 	function removeImage(index: number) {
@@ -354,6 +400,18 @@
 		</div>
 	</form>
 </div>
+
+<ImageCropModal
+	bind:open={cropOpen}
+	file={activeCropFile}
+	defaultAspect="free"
+	queueLabel={cropQueueLabel}
+	confirmLabel={cropConfirmLabel}
+	busy={uploading}
+	onconfirm={uploadCroppedArtworkFile}
+	onuseoriginal={uploadCroppedArtworkFile}
+	oncancel={handleCropCancel}
+/>
 
 <style>
 	.editor-page {

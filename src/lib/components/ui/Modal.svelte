@@ -6,7 +6,7 @@
 		open: boolean;
 		title: string;
 		subtitle?: string;
-		size?: 'sm' | 'md' | 'lg';
+		size?: 'sm' | 'md' | 'lg' | 'xl';
 		onclose?: () => void;
 		children: Snippet;
 		footer?: Snippet;
@@ -111,6 +111,10 @@
 
 	.modal--lg {
 		max-width: 720px;
+	}
+
+	.modal--xl {
+		max-width: 840px;
 	}
 
 	.modal::backdrop {

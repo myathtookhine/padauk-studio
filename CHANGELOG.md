@@ -19,8 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Artwork Detail Lightbox Zoom & Pan:**
   - Fullscreen artwork lightbox now supports `1×`–`4×` Zoom In / Out controls, percentage reset (`100%`), mouse wheel zoom, double-click zoom toggle (`1× ↔ 2.5×`), pointer drag-to-pan when zoomed, and keyboard shortcuts (`+`, `-`, `0`)
 
+- **Admin Image Crop & Transform Modal:**
+  - Interactive pre-upload cropper (`ImageCropModal.svelte`) in Artwork (multi-file queue) and Lab cover uploads (auto-bypassing animated GIF/video) with Free, Original, `1:1`, `4:5`, `3:4`, `4:3`, `16:9`, and `2:1` ratios, 90° rotation, ±45° straighten slider, horizontal/vertical flip, and live output dimension readout
+- **Admin Layout & List Polish:**
+  - Full-width desktop/tablet admin forms, sticky underline header + mirrored rounded footer (`Studio of Artist MHK`), larger thumbnails, and multi-image / media preview modals on Artworks and Lab lists
+
 ### Planned
-- Image crop modal before WebP upload
 - Optional Products and Journal/Notes modules
 
 ## [1.0.0] - 2026-12-22

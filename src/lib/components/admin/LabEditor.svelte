@@ -9,6 +9,7 @@
 	import Textarea from '$components/ui/Textarea.svelte';
 	import Select from '$components/ui/Select.svelte';
 	import Tabs from '$components/ui/Tabs.svelte';
+	import ImageCropModal from '$components/admin/ImageCropModal.svelte';
 	import { getSupabase } from '$lib/supabase';
 	import { uploadLabMedia, removeStudioMedia, isVideoUrl } from '$lib/utils/image';
 	import { createUniqueSlug } from '$lib/utils/slug';
@@ -41,6 +42,9 @@
 	let formEl = $state<HTMLFormElement | null>(null);
 	let initializedFor = $state<string | null | undefined>(undefined);
 
+	let cropFile = $state<File | null>(null);
+	let cropOpen = $state(false);
+
 	$effect(() => {
 		const key = item?.id ?? null;
 		if (initializedFor === key) return;
@@ -70,21 +74,42 @@
 		{ id: 'my', label: myEmptyCount > 0 ? `မြန်မာ (${myEmptyCount} empty)` : 'မြန်မာ' }
 	]);
 
-	async function handleCoverUpload(e: Event) {
-		const input = e.currentTarget as HTMLInputElement;
-		const file = input.files?.[0];
-		if (!file) return;
+	async function uploadCoverFile(file: File) {
 		uploading = true;
 		try {
 			coverUrl = await uploadLabMedia(file);
 			formMedia.push(coverUrl);
+			cropOpen = false;
+			cropFile = null;
 			toast.success('Cover media uploaded');
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : 'Upload failed');
 		} finally {
 			uploading = false;
-			input.value = '';
 		}
+	}
+
+	async function handleCoverUpload(e: Event) {
+		const input = e.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		if (!file) return;
+		input.value = '';
+
+		const isGifOrVideo =
+			file.type === 'image/gif' || file.type === 'video/mp4' || file.type === 'video/webm';
+
+		if (isGifOrVideo) {
+			await uploadCoverFile(file);
+			return;
+		}
+
+		cropFile = file;
+		cropOpen = true;
+	}
+
+	function handleCropCancel() {
+		cropOpen = false;
+		cropFile = null;
 	}
 
 	async function handleSubmit(e: SubmitEvent) {
@@ -312,6 +337,17 @@
 		</div>
 	</form>
 </div>
+
+<ImageCropModal
+	bind:open={cropOpen}
+	file={cropFile}
+	defaultAspect="4:3"
+	confirmLabel="Crop & Upload"
+	busy={uploading}
+	onconfirm={uploadCoverFile}
+	onuseoriginal={uploadCoverFile}
+	oncancel={handleCropCancel}
+/>
 
 <style>
 	.editor-page {
