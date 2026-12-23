@@ -1249,8 +1249,8 @@
 
 	<!-- Glassmorphism HUD Overlay -->
 	<div class={['hall-hud', sceneReady && 'hall-hud--ready']}>
-		<!-- Top Hint on Mobile, Bottom-Right on Desktop -->
-		<div class="hall-hud-hint" aria-live="polite">
+		<!-- Bottom-Left above Arrows on Mobile, Bottom-Right above Toggle on Desktop -->
+		<div class={['hall-hud-hint', focusedArtwork && 'hall-hud-hint--focused']} aria-live="polite">
 			{#if focusedArtwork}
 				<span>{i18n.t.gallery.hallHintFocus1}</span>
 				<span>{i18n.t.gallery.hallHintFocus2}</span>
@@ -1686,32 +1686,40 @@
 
 	.hall-hud-hint {
 		position: absolute;
-		top: calc(var(--nav-height) + 0.7rem);
 		left: 1rem;
-		right: 1rem;
+		bottom: calc(64px + env(safe-area-inset-bottom) + 4.15rem);
 		z-index: 21;
 		display: flex;
 		flex-direction: column;
-		align-items: center;
-		text-align: center;
-		font-size: 11px;
-		line-height: 1.5;
-		letter-spacing: 0.03em;
-		color: rgba(245, 245, 245, 0.76);
+		align-items: flex-start;
+		text-align: left;
+		font-size: 10px;
+		line-height: 1.45;
+		letter-spacing: 0.02em;
+		color: rgba(245, 245, 245, 0.72);
 		text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
 		pointer-events: none;
 	}
 
+	.hall-hud-hint--focused {
+		opacity: 0;
+	}
+
 	@media (min-width: 768px) {
 		.hall-hud-hint {
-			top: auto;
 			left: auto;
 			right: 1.75rem;
 			bottom: 5.1rem;
 			align-items: flex-end;
 			text-align: right;
+			font-size: 11px;
+			line-height: 1.5;
 			letter-spacing: 0.04em;
 			color: rgba(245, 245, 245, 0.68);
+		}
+
+		.hall-hud-hint--focused {
+			opacity: 1;
 		}
 	}
 
