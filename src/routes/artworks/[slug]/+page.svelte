@@ -789,8 +789,14 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		padding: 4.25rem 1rem 1.5rem;
+		padding: 4.25rem 1rem calc(4.75rem + env(safe-area-inset-bottom));
 		overflow: hidden;
+	}
+
+	@media (min-width: 768px) {
+		.lightbox__stage {
+			padding: 4.25rem 1rem 1.5rem;
+		}
 	}
 
 	.lightbox__topbar {
@@ -830,6 +836,10 @@
 	}
 
 	.lightbox__zoom-group {
+		position: fixed;
+		right: 0.85rem;
+		bottom: calc(1rem + env(safe-area-inset-bottom));
+		z-index: 3;
 		display: inline-flex;
 		align-items: center;
 		border-radius: var(--radius-pill);
@@ -837,6 +847,14 @@
 		backdrop-filter: blur(10px);
 		border: 1px solid var(--border-default);
 		overflow: hidden;
+	}
+
+	@media (min-width: 768px) {
+		.lightbox__zoom-group {
+			position: static;
+			right: auto;
+			bottom: auto;
+		}
 	}
 
 	.lightbox__tool {
