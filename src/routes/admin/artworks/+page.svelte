@@ -12,10 +12,11 @@
 	import EmptyState from '$components/ui/EmptyState.svelte';
 	import Skeleton from '$components/ui/Skeleton.svelte';
 	import { getSupabase } from '$lib/supabase';
-	import { isUntitledArtwork } from '$lib/utils/artwork';
-	import type { Artwork } from '$types/studio';
+	import { isUntitledArtwork, getArtworkCategoryIds } from '$lib/utils/artwork';
+	import type { Artwork, Category } from '$types/studio';
 
 	let artworks = $state<Artwork[]>([]);
+	let categoryMap = $state<Record<string, string>>({});
 	let loading = $state(true);
 
 	let previewOpen = $state(false);
@@ -46,13 +47,27 @@
 			return;
 		}
 		loading = true;
-		const { data } = await supabase
-			.from('artworks')
-			.select('*')
-			.order('sort_order')
-			.order('created_at', { ascending: false });
-		artworks = (data as Artwork[]) ?? [];
+		const [artRes, catRes] = await Promise.all([
+			supabase
+				.from('artworks')
+				.select('*')
+				.order('sort_order')
+				.order('created_at', { ascending: false }),
+			supabase.from('categories').select('id, name_en').order('sort_order')
+		]);
+		artworks = (artRes.data as Artwork[]) ?? [];
+		const map: Record<string, string> = {};
+		for (const cat of (catRes.data as Pick<Category, 'id' | 'name_en'>[]) ?? []) {
+			map[cat.id] = cat.name_en;
+		}
+		categoryMap = map;
 		loading = false;
+	}
+
+	function getCategoryLabels(art: Artwork): string[] {
+		return getArtworkCategoryIds(art)
+			.map((id) => categoryMap[id])
+			.filter(Boolean);
 	}
 
 	function openPreview(art: Artwork, startIndex = 0) {
@@ -152,6 +167,9 @@
 						{#if art.featured}
 							<Badge tone="primary">Featured</Badge>
 						{/if}
+						{#each getCategoryLabels(art) as catName (catName)}
+							<Badge tone="neutral">{catName}</Badge>
+						{/each}
 						<Badge tone="neutral">
 							{#if art.images.length > 1}
 								<ImagesSquare size={12} weight="bold" />

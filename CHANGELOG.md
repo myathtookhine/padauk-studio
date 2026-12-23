@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Admin Image Crop & Transform Modal:**
   - Interactive pre-upload cropper (`ImageCropModal.svelte`) in Artwork (multi-file queue) and Lab cover uploads (auto-bypassing animated GIF/video) with Free, Original, `1:1`, `4:5`, `3:4`, `4:3`, `16:9`, and `2:1` ratios, 90° rotation, ±45° straighten slider, horizontal/vertical flip, and live output dimension readout
+- **Multi-Category Artworks & Untitled Support:**
+  - New custom `MultiSelect.svelte` component + idempotent SQL migration (`supabase/migrations/20261223000001_artwork_multi_categories.sql`) allowing artworks to belong to multiple categories (filtered across all assigned tabs on Homepage and shown as multiple pills on Artwork Detail & Admin list)
+  - Inline `Untitled` / `အမည်မဲ့` checkbox tick inside Artwork Title input with distinct muted-italic styling across Admin and public gallery
 - **Admin Layout & List Polish:**
   - Full-width desktop/tablet admin forms, sticky underline header + mirrored rounded footer (`Studio of Artist MHK`), larger thumbnails, and multi-image / media preview modals on Artworks and Lab lists
 

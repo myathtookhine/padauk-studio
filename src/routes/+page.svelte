@@ -7,6 +7,7 @@
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
 	import { getSupabase } from '$lib/supabase';
+	import { getArtworkCategoryIds } from '$lib/utils/artwork';
 	import type { Artwork, Category } from '$types/studio';
 
 	let activeCategory = $state('all');
@@ -50,7 +51,7 @@
 	const filteredArtworks = $derived.by(() => {
 		if (activeCategory === 'all') return artworks;
 		if (activeCategory === 'featured') return artworks.filter((a) => a.featured);
-		return artworks.filter((a) => a.category_id === activeCategory);
+		return artworks.filter((a) => getArtworkCategoryIds(a).includes(activeCategory));
 	});
 </script>
 

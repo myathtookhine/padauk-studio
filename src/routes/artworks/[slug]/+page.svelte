@@ -14,11 +14,12 @@
 	import { getSupabase } from '$lib/supabase';
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
-	import { isUntitledArtwork } from '$lib/utils/artwork';
+	import { isUntitledArtwork, getArtworkCategoryIds } from '$lib/utils/artwork';
 	import type { Artwork, Category } from '$types/studio';
 
+	type CategorySummary = Pick<Category, 'id' | 'slug' | 'name_en' | 'name_my'>;
 	type ArtworkWithCategory = Artwork & {
-		category?: Pick<Category, 'id' | 'slug' | 'name_en' | 'name_my'> | null;
+		category?: CategorySummary | null;
 	};
 
 	type NeighbourArtwork = Pick<Artwork, 'slug' | 'title_en' | 'title_my'>;
@@ -29,6 +30,7 @@
 
 	const slug = $derived(page.params.slug);
 	let artwork = $state<ArtworkWithCategory | null>(null);
+	let allCategories = $state<CategorySummary[]>([]);
 	let prevArtwork = $state<NeighbourArtwork | null>(null);
 	let nextArtwork = $state<NeighbourArtwork | null>(null);
 	let activeIndex = $state(0);
@@ -68,7 +70,7 @@
 		nextArtwork = null;
 		resetZoom();
 
-		const [artRes, listRes] = await Promise.all([
+		const [artRes, listRes, catRes] = await Promise.all([
 			supabase
 				.from('artworks')
 				.select('*, category:categories(id, slug, name_en, name_my)')
@@ -79,10 +81,12 @@
 				.select('slug, title_en, title_my')
 				.eq('status', 'published')
 				.order('sort_order', { ascending: true })
-				.order('created_at', { ascending: false })
+				.order('created_at', { ascending: false }),
+			supabase.from('categories').select('id, slug, name_en, name_my').order('sort_order', { ascending: true })
 		]);
 
 		artwork = (artRes.data as ArtworkWithCategory) ?? null;
+		allCategories = (catRes.data as CategorySummary[]) ?? [];
 
 		if (!listRes.error && listRes.data) {
 			const list = listRes.data as NeighbourArtwork[];
@@ -230,9 +234,17 @@
 				: i18n.pick(artwork.title_en, artwork.title_my)
 			: ''
 	);
-	const displayCategory = $derived(
-		artwork?.category ? i18n.pick(artwork.category.name_en, artwork.category.name_my) : ''
-	);
+	const displayCategories = $derived.by(() => {
+		if (!artwork) return [];
+		const ids = new Set(getArtworkCategoryIds(artwork));
+		if (ids.size === 0) return [];
+		const matched = allCategories
+			.filter((c) => ids.has(c.id))
+			.map((c) => i18n.pick(c.name_en, c.name_my))
+			.filter(Boolean);
+		if (matched.length > 0) return matched;
+		return artwork.category ? [i18n.pick(artwork.category.name_en, artwork.category.name_my)] : [];
+	});
 	const displayMedium = $derived(artwork ? i18n.pick(artwork.medium_en, artwork.medium_my) : '');
 	const displayStory = $derived(artwork ? i18n.pick(artwork.description_en, artwork.description_my) : '');
 	const hasMeta = $derived(Boolean(displayMedium || artwork?.dimensions || artwork?.year));
@@ -290,8 +302,12 @@
 
 			<aside class="detail-info">
 				<div class="detail-head">
-					{#if displayCategory}
-						<span class="detail-category">{displayCategory}</span>
+					{#if displayCategories.length > 0}
+						<div class="detail-categories">
+							{#each displayCategories as catLabel (catLabel)}
+								<span class="detail-category">{catLabel}</span>
+							{/each}
+						</div>
 					{/if}
 					<h1 class={[isUntitled && 'detail-title--untitled']}>{displayTitle}</h1>
 				</div>
@@ -606,6 +622,12 @@
 		flex-direction: column;
 		align-items: flex-start;
 		gap: 0.5rem;
+	}
+
+	.detail-categories {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.4rem;
 	}
 
 	.detail-category {

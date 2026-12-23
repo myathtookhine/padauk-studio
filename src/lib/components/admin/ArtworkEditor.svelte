@@ -10,6 +10,7 @@
 	import Input from '$components/ui/Input.svelte';
 	import Textarea from '$components/ui/Textarea.svelte';
 	import Select from '$components/ui/Select.svelte';
+	import MultiSelect from '$components/ui/MultiSelect.svelte';
 	import Switch from '$components/ui/Switch.svelte';
 	import Tabs from '$components/ui/Tabs.svelte';
 	import Alert from '$components/ui/Alert.svelte';
@@ -17,7 +18,7 @@
 	import { getSupabase } from '$lib/supabase';
 	import { removeStudioMedia, uploadStudioImage } from '$lib/utils/image';
 	import { createUniqueSlug } from '$lib/utils/slug';
-	import { isUntitledArtwork } from '$lib/utils/artwork';
+	import { isUntitledArtwork, getArtworkCategoryIds } from '$lib/utils/artwork';
 	import { toast } from '$lib/stores/toast.svelte';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
 	import type { Artwork, ArtworkImage, Category } from '$types/studio';
@@ -39,7 +40,7 @@
 	let mediumMy = $state('');
 	let dimensions = $state('');
 	let year = $state(String(new Date().getFullYear()));
-	let categoryId = $state('');
+	let categoryIds = $state<string[]>([]);
 	let descriptionEn = $state('');
 	let descriptionMy = $state('');
 	let featured = $state(false);
@@ -81,7 +82,7 @@
 			mediumMy = artwork.medium_my;
 			dimensions = artwork.dimensions;
 			year = artwork.year ? String(artwork.year) : '';
-			categoryId = artwork.category_id ?? '';
+			categoryIds = getArtworkCategoryIds(artwork);
 			descriptionEn = artwork.description_en;
 			descriptionMy = artwork.description_my;
 			featured = artwork.featured;
@@ -89,7 +90,7 @@
 			images = [...(artwork.images ?? [])];
 			formMedia = images.map((img) => img.url);
 		} else {
-			categoryId = categories[0]?.id ?? '';
+			categoryIds = [];
 			formMedia = [];
 		}
 	});
@@ -228,8 +229,10 @@
 		const ownedMedia = [...formMedia];
 		const finalTitleEn = untitled ? 'Untitled' : titleEn.trim();
 		const finalTitleMy = untitled ? '' : titleMy.trim();
+		const cleanCategoryIds = Array.from(new Set(categoryIds.filter(Boolean)));
 		const payload = {
-			category_id: categoryId || null,
+			category_id: cleanCategoryIds[0] ?? null,
+			category_ids: cleanCategoryIds,
 			title_en: finalTitleEn,
 			title_my: finalTitleMy,
 			medium_en: mediumEn.trim(),
@@ -261,7 +264,11 @@
 
 		saving = false;
 		if (error) {
-			toast.error(error.message);
+			if (error.message.includes('category_ids')) {
+				toast.error('Run the multi-category SQL migration in Supabase SQL Editor first.');
+			} else {
+				toast.error(error.message);
+			}
 			return;
 		}
 
@@ -457,14 +464,11 @@
 				message={yearWarning}
 				oninput={validateYear}
 			/>
-			<Select
-				label="Category"
-				bind:value={categoryId}
-				placeholder="Select category"
-				options={[
-					{ value: '', label: 'Uncategorized' },
-					...categories.map((c) => ({ value: c.id, label: c.name_en }))
-				]}
+			<MultiSelect
+				label="Categories"
+				bind:value={categoryIds}
+				placeholder="Uncategorized (select one or more)"
+				options={categories.map((c) => ({ value: c.id, label: c.name_en }))}
 			/>
 			<Select
 				label="Status"
