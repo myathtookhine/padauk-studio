@@ -12,6 +12,7 @@
 	import Button from '$components/ui/Button.svelte';
 	import EmptyState from '$components/ui/EmptyState.svelte';
 	import { getSupabase } from '$lib/supabase';
+	import { network } from '$lib/stores/network.svelte';
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
 	import { isUntitledArtwork, getArtworkCategoryIds } from '$lib/utils/artwork';
@@ -50,6 +51,7 @@
 	let dragOriginY = 0;
 
 	$effect(() => {
+		void network.reconnectCount;
 		loadArtwork(slug);
 	});
 
