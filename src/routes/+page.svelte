@@ -109,32 +109,32 @@
 		position: sticky;
 		top: var(--nav-height);
 		z-index: 20;
-		background: linear-gradient(to bottom, var(--bg-base) 78%, rgba(30, 30, 30, 0));
+		background-color: var(--bg-base);
 	}
 
 	.category-bar__inner {
 		max-width: var(--container-max);
 		margin: 0 auto;
-		padding: 0.55rem 1rem 0.45rem;
+		padding: 0.75rem 1rem;
 		display: flex;
 		justify-content: center;
 	}
 
 	@media (min-width: 1024px) {
 		.category-bar__inner {
-			padding: 0.65rem 1.75rem 0.5rem;
+			padding: 0.85rem 1.75rem;
 		}
 	}
 
 	.gallery-wrap {
 		max-width: var(--container-max);
 		margin: 0 auto;
-		padding: 0.5rem 1rem 2rem;
+		padding: 0 1rem 2rem;
 	}
 
 	@media (min-width: 1024px) {
 		.gallery-wrap {
-			padding: 0.5rem 1.75rem 2.5rem;
+			padding: 0 1.75rem 2.5rem;
 		}
 	}
 

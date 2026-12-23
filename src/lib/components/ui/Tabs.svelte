@@ -103,8 +103,8 @@
 	}
 
 	.tabs--pill {
-		gap: 0.45rem;
-		padding: 0.1rem 0;
+		gap: 0.5rem;
+		padding: 0;
 	}
 
 	.tab {
@@ -149,7 +149,7 @@
 
 	.tabs--pill .tab {
 		min-height: 34px;
-		padding: 0 0.85rem;
+		padding: 0 1.15rem;
 		border-radius: var(--radius-pill);
 		font-size: 0.8125rem;
 		line-height: 1.25;
