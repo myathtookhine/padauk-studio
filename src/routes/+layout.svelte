@@ -16,8 +16,9 @@
 	let { children } = $props();
 
 	const isAdmin = $derived(page.url.pathname.startsWith('/admin'));
+	const isHome = $derived(page.url.pathname === '/');
 	const isArtworkDetail = $derived(page.url.pathname.startsWith('/artworks/'));
-	const isHallMode = $derived(page.url.pathname === '/' && galleryView.mode === 'hall');
+	const isHallMode = $derived(isHome && galleryView.mode === 'hall');
 	const hasBottomNav = $derived(page.url.pathname !== '/admin/login');
 
 	const siteOrigin = $derived(
@@ -135,7 +136,7 @@
 	<div class="app-shell__content">
 		{@render children()}
 	</div>
-	{#if !isHallMode}
+	{#if !isHome}
 		<StudioFooter narrow={isAdmin} {hasBottomNav} />
 	{/if}
 </div>

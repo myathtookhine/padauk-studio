@@ -409,7 +409,7 @@
 	.gallery-wrap {
 		max-width: var(--container-max);
 		margin: 0 auto;
-		padding: 0.75rem 1rem 2rem;
+		padding: 0.75rem 1rem calc(64px + env(safe-area-inset-bottom) + 4.5rem);
 	}
 
 	.gallery-wrap--entering {
@@ -427,9 +427,15 @@
 		}
 	}
 
+	@media (min-width: 768px) {
+		.gallery-wrap {
+			padding: 0.75rem 1rem 5.5rem;
+		}
+	}
+
 	@media (min-width: 1024px) {
 		.gallery-wrap {
-			padding: 0.85rem 1.75rem 2.5rem;
+			padding: 0.85rem 1.75rem 5.5rem;
 		}
 	}
 
