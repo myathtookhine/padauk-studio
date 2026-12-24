@@ -1,0 +1,7 @@
+#!/usr/bin/env sh
+set -e
+
+echo "[pre-commit] Running svelte-check, ESLint, and Vitest..."
+npm run check
+npm run lint
+npm test

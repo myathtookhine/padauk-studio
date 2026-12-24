@@ -1,15 +1,24 @@
 import { browser, dev } from '$app/environment';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabase } from '$lib/supabase';
 import { i18n } from '$lib/i18n/index.svelte';
+import { detectCurrentClient } from '$lib/utils/device';
 
 export type TrackedPageType = 'gallery' | 'artwork' | 'lab' | 'about';
 
 const SESSION_KEY = 'padauk_analytics_session_v1';
 const SEEN_KEY = 'padauk_analytics_seen_v1';
+// Long-lived anonymous visitor ID (random UUID, never linked to identity)
+const VISITOR_ID_KEY = 'padauk_visitor_id_v1';
+// UTC day the visitor was last recorded (record_visit is once per day)
+const VISITOR_DAY_KEY = 'padauk_visitor_day_v1';
 const BOT_PATTERN = /bot|crawler|spider|slurp|headless|lighthouse|preview|facebookexternalhit|whatsapp/i;
 
 const memorySeen = new Set<string>();
 let memorySessionActive = false;
+let memoryVisitorId: string | null = null;
+let memoryVisitorDay: string | null = null;
+let visitInFlight: Promise<void> | null = null;
 
 function readSeenSet(): Set<string> {
 	if (!browser) return memorySeen;
@@ -73,11 +82,11 @@ function isLocalHostname(hostname: string): boolean {
 	);
 }
 
-function normalizeReferrer(): string {
-	if (!browser || !document.referrer) return 'Direct';
+export function normalizeReferrerUrl(referrer: string, currentHostname = ''): string {
+	if (!referrer) return 'Direct';
 	try {
-		const refUrl = new URL(document.referrer);
-		if (refUrl.hostname.toLowerCase() === window.location.hostname.toLowerCase()) {
+		const refUrl = new URL(referrer);
+		if (currentHostname && refUrl.hostname.toLowerCase() === currentHostname.toLowerCase()) {
 			return 'Direct';
 		}
 
@@ -102,9 +111,94 @@ function normalizeReferrer(): string {
 	}
 }
 
-function getDeviceType(): 'mobile' | 'desktop' {
-	if (!browser) return 'desktop';
-	return window.innerWidth < 768 ? 'mobile' : 'desktop';
+function normalizeReferrer(): string {
+	if (!browser || !document.referrer) return 'Direct';
+	return normalizeReferrerUrl(document.referrer, window.location.hostname);
+}
+
+function utcToday(): string {
+	return new Date().toISOString().slice(0, 10);
+}
+
+function randomUuid(): string {
+	if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+		return crypto.randomUUID();
+	}
+	const bytes = new Uint8Array(16);
+	crypto.getRandomValues(bytes);
+	bytes[6] = (bytes[6] & 0x0f) | 0x40;
+	bytes[8] = (bytes[8] & 0x3f) | 0x80;
+	const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Returns this browser's persistent anonymous visitor ID (creates one if missing). */
+function getVisitorId(): string {
+	if (memoryVisitorId) return memoryVisitorId;
+	try {
+		const stored = localStorage.getItem(VISITOR_ID_KEY);
+		if (stored && UUID_PATTERN.test(stored)) {
+			memoryVisitorId = stored;
+			return stored;
+		}
+		const fresh = randomUuid();
+		localStorage.setItem(VISITOR_ID_KEY, fresh);
+		memoryVisitorId = fresh;
+		return fresh;
+	} catch {
+		// Storage blocked (private mode / restricted iframe): per-page-load ID
+		memoryVisitorId = randomUuid();
+		return memoryVisitorId;
+	}
+}
+
+function getRecordedVisitorDay(): string | null {
+	if (memoryVisitorDay) return memoryVisitorDay;
+	try {
+		return localStorage.getItem(VISITOR_DAY_KEY);
+	} catch {
+		return null;
+	}
+}
+
+function setRecordedVisitorDay(day: string) {
+	memoryVisitorDay = day;
+	try {
+		localStorage.setItem(VISITOR_DAY_KEY, day);
+	} catch {
+		// Ignore storage errors
+	}
+}
+
+/**
+ * Records this browser as a unique visitor for today (UTC), at most once per day.
+ * Sends only a random anonymous UUID plus coarse device / OS / browser / language.
+ */
+async function recordVisitOnce(supabase: SupabaseClient): Promise<void> {
+	const today = utcToday();
+	if (getRecordedVisitorDay() === today) return;
+	if (visitInFlight) return visitInFlight;
+
+	visitInFlight = (async () => {
+		try {
+			const client = detectCurrentClient();
+			const { error } = await supabase.rpc('record_visit', {
+				p_visitor_id: getVisitorId(),
+				p_device: client.device,
+				p_os: client.os,
+				p_browser: client.browser,
+				p_locale: i18n.locale
+			});
+			if (!error) setRecordedVisitorDay(today);
+		} catch {
+			// Analytics must never interrupt the public experience
+		} finally {
+			visitInFlight = null;
+		}
+	})();
+	return visitInFlight;
 }
 
 function isProductionTrackingAllowed(): boolean {
@@ -155,13 +249,13 @@ export async function trackPageView(pathname: string): Promise<void> {
 	const supabase = await getTrackableClient();
 	if (!supabase) return;
 
+	void recordVisitOnce(supabase);
+
 	const isNewSession = claimNewSession();
 	try {
 		await supabase.rpc('record_page_view', {
 			p_page_type: pageType,
 			p_is_new_session: isNewSession,
-			p_locale: i18n.locale,
-			p_device: getDeviceType(),
 			p_referrer: isNewSession ? normalizeReferrer() : 'Direct'
 		});
 	} catch {

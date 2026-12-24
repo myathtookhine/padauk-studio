@@ -220,8 +220,8 @@
 		}
 
 		const imgRatio = bw / bh;
-		let w = 1;
-		let h = 1;
+		let w: number;
+		let h: number;
 
 		if (imgRatio > targetRatio) {
 			// Image wider than target -> fit height
@@ -373,7 +373,6 @@
 		} else if (dragMode === 'e' || dragMode === 'w') {
 			const isWest = dragMode === 'w';
 			anchorX = isWest ? startRightPx : startLeftPx;
-			dirX = isWest ? -1 : 1;
 			const centerY = (startTopPx + startBottomPx) / 2;
 			const rawW = isWest ? startRightPx - (startLeftPx + dxPx) : startRightPx + dxPx - startLeftPx;
 			const maxWByX = isWest ? anchorX : dragFrameW - anchorX;

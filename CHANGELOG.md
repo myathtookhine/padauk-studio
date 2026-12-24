@@ -7,7 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Real Unique Visitors & Full Device Analytics:**
+  - Replaced per-tab `sessionStorage` visitor counting with persistent anonymous visitor IDs hashed server-side (`SHA-256`) into `analytics_visitors_daily` via `supabase/migrations/20261224000003_unique_visitors.sql` (one-time reset of legacy session traffic counters)
+  - Added accurate client detection (`src/lib/utils/device.ts`) for Device (`Mobile`, `Tablet`, `Desktop`, `TV / Console`, `Other`), OS (`iOS`, `iPadOS`, `Android`, `HarmonyOS`, `Windows`, `macOS`, `Linux`, `ChromeOS`, `Other`), and Browser (including in-app browsers like Facebook, Messenger, Instagram, TikTok, Telegram, Viber, LINE)
+  - Updated admin Analytics dashboard & chart to display true unique visitors, New vs Returning visitors, and unique-visitor breakdowns by Device, OS, Browser, and Language
+
+### Security
+- Hardened public analytics against referrer spam (`supabase/migrations/20261224000002_harden_analytics_referrers.sql`): referrers must be `Direct` or a valid hostname (otherwise bucketed as `Other`), distinct referrers capped at 100/day, NULL page types ignored, and a `NOT VALID` format check constraint added on `analytics_referrers_daily`
+
+### Fixed
+- `supabase/schema.sql` is now auto-generated from all migrations via `npm run db:schema` (previously missing multi-category, category protection, and analytics schema); README setup steps updated accordingly
+
 ### Added
+- **Testing & Linting:**
+  - Added Vitest (`npm test`, `npm run test:watch`) with unit tests for `slug.ts`, `device.ts`, `analytics.ts`, `image.ts`, and `artwork.ts`
+  - Added ESLint flat config (`eslint.config.js`, `npm run lint`) for TypeScript and Svelte 5
+  - Added local Git `pre-commit` hook (`.githooks/pre-commit`) running `check`, `lint`, and `test` before each commit
 - **Design System v2 Custom Components:**
   - Semantic CSS tokens for `warning` (`#f5a623`) and `info` (`#64b5f6`) alongside custom validation states (`default`, `success`, `warning`, `danger`) with tinted borders, inline messages, and Phosphor status icons on `Input` and `Textarea`
   - Accessible custom `Select` dropdown listbox (keyboard navigation, checkmark indicator, click-outside close) replacing native `<select>`

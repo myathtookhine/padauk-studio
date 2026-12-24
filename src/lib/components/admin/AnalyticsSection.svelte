@@ -7,7 +7,12 @@
 	import MagnifyingGlass from 'phosphor-svelte/lib/MagnifyingGlass';
 	import Globe from 'phosphor-svelte/lib/Globe';
 	import DeviceMobile from 'phosphor-svelte/lib/DeviceMobile';
+	import DeviceTablet from 'phosphor-svelte/lib/DeviceTablet';
 	import Desktop from 'phosphor-svelte/lib/Desktop';
+	import Television from 'phosphor-svelte/lib/Television';
+	import Cpu from 'phosphor-svelte/lib/Cpu';
+	import Browser from 'phosphor-svelte/lib/Browser';
+	import UserPlus from 'phosphor-svelte/lib/UserPlus';
 	import LinkSimple from 'phosphor-svelte/lib/LinkSimple';
 	import Flask from 'phosphor-svelte/lib/Flask';
 	import Tag from 'phosphor-svelte/lib/Tag';
@@ -21,6 +26,14 @@
 	import VisitorsChart, { type DailyTrafficPoint } from '$components/admin/VisitorsChart.svelte';
 	import { getSupabase, isSupabaseConfigured } from '$lib/supabase';
 	import { isUntitledArtwork } from '$lib/utils/artwork';
+	import {
+		BROWSER_LABELS,
+		DEVICE_LABELS,
+		OS_LABELS,
+		type BrowserType,
+		type DeviceType,
+		type OsType
+	} from '$lib/utils/device';
 	import { isVideoUrl } from '$lib/utils/image';
 	import type { ArtworkImage } from '$types/studio';
 
@@ -53,11 +66,17 @@
 		labItems: AnalyticsLabMeta[];
 	}
 
-	interface DailyRow extends DailyTrafficPoint {
-		lang_en: number;
-		lang_my: number;
-		device_mobile: number;
-		device_desktop: number;
+	type DailyRow = DailyTrafficPoint;
+
+	interface VisitorTotals {
+		total: number;
+		new: number;
+		returning: number;
+	}
+
+	interface BreakdownRow {
+		key: string;
+		visitors: number;
 	}
 
 	interface ReferrerRow {
@@ -84,6 +103,11 @@
 
 	interface AnalyticsSummaryPayload {
 		daily?: DailyRow[];
+		visitors?: VisitorTotals;
+		devices?: BreakdownRow[];
+		os?: BreakdownRow[];
+		browsers?: BreakdownRow[];
+		languages?: BreakdownRow[];
 		referrers?: ReferrerRow[];
 		artworks?: ArtworkStatRow[];
 		categories?: CategoryStatRow[];
@@ -119,6 +143,11 @@
 	let artworkSearch = $state('');
 
 	let dailyRows = $state<DailyRow[]>([]);
+	let visitorTotals = $state<VisitorTotals>({ total: 0, new: 0, returning: 0 });
+	let deviceRows = $state<BreakdownRow[]>([]);
+	let osRows = $state<BreakdownRow[]>([]);
+	let browserRows = $state<BreakdownRow[]>([]);
+	let languageRows = $state<BreakdownRow[]>([]);
 	let referrerRows = $state<ReferrerRow[]>([]);
 	let artworkStatRows = $state<ArtworkStatRow[]>([]);
 	let categoryStatRows = $state<CategoryStatRow[]>([]);
@@ -185,6 +214,15 @@
 
 			const payload = (data as AnalyticsSummaryPayload | null) ?? {};
 			dailyRows = Array.isArray(payload.daily) ? payload.daily : [];
+			visitorTotals = {
+				total: Number(payload.visitors?.total ?? 0),
+				new: Number(payload.visitors?.new ?? 0),
+				returning: Number(payload.visitors?.returning ?? 0)
+			};
+			deviceRows = Array.isArray(payload.devices) ? payload.devices : [];
+			osRows = Array.isArray(payload.os) ? payload.os : [];
+			browserRows = Array.isArray(payload.browsers) ? payload.browsers : [];
+			languageRows = Array.isArray(payload.languages) ? payload.languages : [];
 			referrerRows = Array.isArray(payload.referrers) ? payload.referrers : [];
 			artworkStatRows = Array.isArray(payload.artworks) ? payload.artworks : [];
 			categoryStatRows = Array.isArray(payload.categories) ? payload.categories : [];
@@ -206,7 +244,8 @@
 		const emptyDay = (day: string): DailyTrafficPoint => ({
 			day,
 			page_views: 0,
-			sessions: 0,
+			visitors: 0,
+			new_visitors: 0,
 			gallery_views: 0,
 			artwork_views: 0,
 			lab_views: 0,
@@ -247,21 +286,40 @@
 		return filled;
 	});
 
+	function buildBreakdown(
+		rows: BreakdownRow[],
+		labels: Record<string, string>,
+		limit = 6
+	) {
+		const filtered = rows
+			.filter((r) => r.visitors > 0)
+			.sort((a, b) => b.visitors - a.visitors || a.key.localeCompare(b.key));
+		const total = filtered.reduce((sum, r) => sum + r.visitors, 0);
+		const top = filtered.slice(0, limit);
+		const maxVisitors = top[0]?.visitors ?? 0;
+		return {
+			total,
+			items: top.map((r) => ({
+				key: r.key,
+				label: labels[r.key] ?? r.key,
+				visitors: r.visitors,
+				pct: total > 0 ? Math.round((r.visitors / total) * 100) : 0,
+				barPct: maxVisitors > 0 ? Math.max(6, Math.round((r.visitors / maxVisitors) * 100)) : 0
+			}))
+		};
+	}
+
 	const kpis = $derived.by(() => {
-		let visitors = 0;
 		let pageViews = 0;
+		for (const row of dailyRows) {
+			pageViews += row.page_views;
+		}
+
 		let langEn = 0;
 		let langMy = 0;
-		let mobile = 0;
-		let desktop = 0;
-
-		for (const row of dailyRows) {
-			visitors += row.sessions;
-			pageViews += row.page_views;
-			langEn += row.lang_en;
-			langMy += row.lang_my;
-			mobile += row.device_mobile;
-			desktop += row.device_desktop;
+		for (const row of languageRows) {
+			if (row.key === 'en') langEn += row.visitors;
+			else if (row.key === 'my') langMy += row.visitors;
 		}
 
 		let artworkViews = 0;
@@ -276,11 +334,18 @@
 			labClicks += row.clicks;
 		}
 
+		const visitors = visitorTotals.total;
+		const newVisitors = visitorTotals.new;
+		const returningVisitors = visitorTotals.returning;
+		const nrSum = newVisitors + returningVisitors;
 		const langTotal = langEn + langMy;
-		const deviceTotal = mobile + desktop;
 
 		return {
 			visitors,
+			newVisitors,
+			returningVisitors,
+			newPct: nrSum > 0 ? Math.round((newVisitors / nrSum) * 100) : 0,
+			returningPct: nrSum > 0 ? Math.round((returningVisitors / nrSum) * 100) : 0,
 			pageViews,
 			artworkViews,
 			lightboxOpens,
@@ -289,14 +354,19 @@
 			langMy,
 			langEnPct: langTotal > 0 ? Math.round((langEn / langTotal) * 100) : 0,
 			langMyPct: langTotal > 0 ? Math.round((langMy / langTotal) * 100) : 0,
-			langTotal,
-			mobile,
-			desktop,
-			mobilePct: deviceTotal > 0 ? Math.round((mobile / deviceTotal) * 100) : 0,
-			desktopPct: deviceTotal > 0 ? Math.round((desktop / deviceTotal) * 100) : 0,
-			deviceTotal
+			langTotal
 		};
 	});
+
+	const deviceBreakdown = $derived(
+		buildBreakdown(deviceRows, DEVICE_LABELS as Record<DeviceType, string>, 5)
+	);
+	const osBreakdown = $derived(
+		buildBreakdown(osRows, OS_LABELS as Record<OsType, string>, 6)
+	);
+	const browserBreakdown = $derived(
+		buildBreakdown(browserRows, BROWSER_LABELS as Record<BrowserType, string>, 6)
+	);
 
 	// Only artworks with at least 1 view or zoom open in this period
 	const topArtworks = $derived.by(() => {
@@ -360,7 +430,12 @@
 	});
 
 	const hasAudienceData = $derived(
-		kpis.langTotal > 0 || kpis.deviceTotal > 0 || topReferrers.items.length > 0
+		kpis.visitors > 0 ||
+			kpis.langTotal > 0 ||
+			deviceBreakdown.items.length > 0 ||
+			osBreakdown.items.length > 0 ||
+			browserBreakdown.items.length > 0 ||
+			topReferrers.items.length > 0
 	);
 
 	// Only categories with at least 1 click or artwork view in this period
@@ -467,8 +542,9 @@
 
 	{#if migrationMissing}
 		<Alert tone="info" title="Analytics database migration needed">
-			Run <code class="inline-code">supabase/migrations/20261224000001_studio_analytics.sql</code> in
-			your Supabase SQL Editor to enable live production analytics.
+			Run the analytics migrations in <code class="inline-code">supabase/migrations/</code> (or
+			<code class="inline-code">supabase/schema.sql</code> for a fresh setup) in your Supabase SQL
+			Editor to enable live production analytics.
 		</Alert>
 	{:else if loadError}
 		<Alert tone="danger" title="Could not load analytics">
@@ -494,7 +570,13 @@
 					<span class="kpi-card__icon kpi-card__icon--info"><Users size={16} weight="duotone" /></span>
 				</div>
 				<span class="kpi-card__value">{kpis.visitors.toLocaleString()}</span>
-				<span class="kpi-card__sub">Unique sessions</span>
+				<span class="kpi-card__sub">
+					{#if kpis.visitors > 0}
+						{kpis.newVisitors.toLocaleString()} new · {kpis.returningVisitors.toLocaleString()} returning
+					{:else}
+						Unique visitors
+					{/if}
+				</span>
 			</div>
 
 			<div class="kpi-card">
@@ -629,7 +711,7 @@
 						<div class="panel__title-row">
 							<h3>Audience Snapshot</h3>
 						</div>
-						<p>Language, device, and referral sources for visitors.</p>
+						<p>New vs returning, devices, OS, browsers, language, and referrers.</p>
 					</div>
 					<span class={['panel__chevron', openCards.audience && 'panel__chevron--open']} aria-hidden="true">
 						<CaretDown size={16} weight="bold" />
@@ -644,10 +726,132 @@
 									<Globe size={20} weight="duotone" />
 								</span>
 								<p class="panel-empty__title">No audience data yet</p>
-								<p class="panel-empty__sub">Language, device, and referral breakdowns will appear once visitors arrive.</p>
+								<p class="panel-empty__sub">Visitor devices, OS, browsers, language, and referral breakdowns will appear once visitors arrive.</p>
 							</div>
 						{:else}
 							<div class="snapshot-blocks">
+								{#if kpis.newVisitors > 0 || kpis.returningVisitors > 0}
+									<div class="split-block">
+										<div class="split-block__head">
+											<span class="split-block__title">
+												<UserPlus size={14} />
+												<span>New vs Returning</span>
+											</span>
+											<span class="split-block__meta">New {kpis.newPct}% · Returning {kpis.returningPct}%</span>
+										</div>
+										<div class="dual-bar" aria-hidden="true">
+											{#if kpis.newVisitors > 0}
+												<div class="dual-bar__a" style:width="{kpis.newPct}%"></div>
+											{/if}
+											{#if kpis.returningVisitors > 0}
+												<div class="dual-bar__c" style:width="{kpis.returningPct}%"></div>
+											{/if}
+										</div>
+										<div class="split-block__legend">
+											<span><i class="swatch swatch--a"></i>New ({kpis.newVisitors.toLocaleString()})</span>
+											<span><i class="swatch swatch--c"></i>Returning ({kpis.returningVisitors.toLocaleString()})</span>
+										</div>
+									</div>
+								{/if}
+
+								{#if deviceBreakdown.items.length > 0}
+									<div class="split-block">
+										<div class="split-block__head">
+											<span class="split-block__title">
+												<DeviceMobile size={14} />
+												<span>Devices</span>
+											</span>
+											<span class="split-block__meta">Unique visitors</span>
+										</div>
+
+										<ul class="ref-list">
+											{#each deviceBreakdown.items as item (item.key)}
+												<li class="ref-row">
+													<div class="ref-row__top">
+														<span class="ref-name ref-name--icon">
+															{#if item.key === 'mobile'}
+																<DeviceMobile size={13} />
+															{:else if item.key === 'tablet'}
+																<DeviceTablet size={13} />
+															{:else if item.key === 'desktop'}
+																<Desktop size={13} />
+															{:else if item.key === 'tv'}
+																<Television size={13} />
+															{:else}
+																<Globe size={13} />
+															{/if}
+															<span>{item.label}</span>
+														</span>
+														<span class="ref-val">
+															<strong>{item.visitors.toLocaleString()}</strong>
+															<span>{item.pct}%</span>
+														</span>
+													</div>
+													<div class="bar-track bar-track--slim">
+														<div class="bar-fill" style:width="{item.barPct}%"></div>
+													</div>
+												</li>
+											{/each}
+										</ul>
+									</div>
+								{/if}
+
+								{#if osBreakdown.items.length > 0}
+									<div class="split-block">
+										<div class="split-block__head">
+											<span class="split-block__title">
+												<Cpu size={14} />
+												<span>Operating Systems</span>
+											</span>
+										</div>
+
+										<ul class="ref-list">
+											{#each osBreakdown.items as item (item.key)}
+												<li class="ref-row">
+													<div class="ref-row__top">
+														<span class="ref-name">{item.label}</span>
+														<span class="ref-val">
+															<strong>{item.visitors.toLocaleString()}</strong>
+															<span>{item.pct}%</span>
+														</span>
+													</div>
+													<div class="bar-track bar-track--slim">
+														<div class="bar-fill bar-fill--success" style:width="{item.barPct}%"></div>
+													</div>
+												</li>
+											{/each}
+										</ul>
+									</div>
+								{/if}
+
+								{#if browserBreakdown.items.length > 0}
+									<div class="split-block">
+										<div class="split-block__head">
+											<span class="split-block__title">
+												<Browser size={14} />
+												<span>Browsers</span>
+											</span>
+										</div>
+
+										<ul class="ref-list">
+											{#each browserBreakdown.items as item (item.key)}
+												<li class="ref-row">
+													<div class="ref-row__top">
+														<span class="ref-name">{item.label}</span>
+														<span class="ref-val">
+															<strong>{item.visitors.toLocaleString()}</strong>
+															<span>{item.pct}%</span>
+														</span>
+													</div>
+													<div class="bar-track bar-track--slim">
+														<div class="bar-fill bar-fill--info" style:width="{item.barPct}%"></div>
+													</div>
+												</li>
+											{/each}
+										</ul>
+									</div>
+								{/if}
+
 								{#if kpis.langTotal > 0}
 									<div class="split-block">
 										<div class="split-block__head">
@@ -668,36 +872,6 @@
 										<div class="split-block__legend">
 											<span><i class="swatch swatch--a"></i>English ({kpis.langEn.toLocaleString()})</span>
 											<span><i class="swatch swatch--b"></i>Myanmar ({kpis.langMy.toLocaleString()})</span>
-										</div>
-									</div>
-								{/if}
-
-								{#if kpis.deviceTotal > 0}
-									<div class="split-block">
-										<div class="split-block__head">
-											<span class="split-block__title">
-												<DeviceMobile size={14} />
-												<span>Device</span>
-											</span>
-											<span class="split-block__meta">Mobile {kpis.mobilePct}% · Desktop {kpis.desktopPct}%</span>
-										</div>
-										<div class="dual-bar" aria-hidden="true">
-											{#if kpis.mobile > 0}
-												<div class="dual-bar__a" style:width="{kpis.mobilePct}%"></div>
-											{/if}
-											{#if kpis.desktop > 0}
-												<div class="dual-bar__c" style:width="{kpis.desktopPct}%"></div>
-											{/if}
-										</div>
-										<div class="split-block__legend">
-											<span>
-												<DeviceMobile size={12} />
-												Mobile ({kpis.mobile.toLocaleString()})
-											</span>
-											<span>
-												<Desktop size={12} />
-												Desktop ({kpis.desktop.toLocaleString()})
-											</span>
 										</div>
 									</div>
 								{/if}
@@ -1474,6 +1648,10 @@
 		background-color: var(--color-info);
 	}
 
+	.swatch--c {
+		background-color: var(--color-success);
+	}
+
 	.mini-legend {
 		display: flex;
 		align-items: center;
@@ -1515,6 +1693,12 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+
+	.ref-name--icon {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
 	}
 
 	.ref-val {

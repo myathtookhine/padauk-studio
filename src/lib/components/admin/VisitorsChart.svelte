@@ -2,7 +2,8 @@
 	export interface DailyTrafficPoint {
 		day: string;
 		page_views: number;
-		sessions: number;
+		visitors: number;
+		new_visitors: number;
 		gallery_views: number;
 		artwork_views: number;
 		lab_views: number;
@@ -96,13 +97,13 @@
 		return d;
 	}
 
-	const hasAnyTraffic = $derived(points.some((p) => p.page_views > 0 || p.sessions > 0));
+	const hasAnyTraffic = $derived(points.some((p) => p.page_views > 0 || p.visitors > 0));
 
 	const yMax = $derived.by(() => {
 		let maxVal = 0;
 		for (const p of points) {
 			if (p.page_views > maxVal) maxVal = p.page_views;
-			if (p.sessions > maxVal) maxVal = p.sessions;
+			if (p.visitors > maxVal) maxVal = p.visitors;
 		}
 		return niceMax(maxVal);
 	});
@@ -133,7 +134,7 @@
 	const sessionsCoords = $derived(
 		points.map((p, idx) => ({
 			x: xForIndex(idx),
-			y: yForValue(p.sessions)
+			y: yForValue(p.visitors)
 		}))
 	);
 
@@ -223,7 +224,7 @@
 	<div class="traffic-card__head">
 		<div>
 			<h3>Visitors &amp; Page Views</h3>
-			<p>Daily unique sessions and total page views across public pages.</p>
+			<p>Daily unique visitors (one per browser per day) and total page views across public pages.</p>
 		</div>
 		<div class="legend" aria-label="Chart legend">
 			<span class="legend__item">
@@ -324,8 +325,14 @@
 							<span class="legend__dot legend__dot--visitors"></span>
 							Visitors
 						</span>
-						<strong>{activePoint.sessions}</strong>
+						<strong>{activePoint.visitors}</strong>
 					</div>
+					{#if activePoint.visitors > 0}
+						<div class="tooltip__row tooltip__row--sub">
+							<span class="tooltip__label">New · Returning</span>
+							<strong>{activePoint.new_visitors} · {activePoint.visitors - activePoint.new_visitors}</strong>
+						</div>
+					{/if}
 				</div>
 				{#if activePoint.page_views > 0}
 					<div class="tooltip__pages">
@@ -536,6 +543,12 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 0.35rem;
+	}
+
+	.tooltip__row--sub {
+		font-size: 0.92em;
+		opacity: 0.8;
+		padding-left: 1rem;
 	}
 
 	.tooltip__row strong {

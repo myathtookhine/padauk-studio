@@ -32,7 +32,8 @@ Designed to be both an independent artist portfolio and a **reusable starter tem
 3. **Swap your brand colors & fonts** in [`src/styles/tokens.css`](./src/styles/tokens.css) (`--bg-base`, `--color-primary`, `--font-display`, `--font-body`).
 4. **Replace the logo** in `static/logo-white.svg` and [`src/lib/components/BrandLogo.svelte`](./src/lib/components/BrandLogo.svelte).
 5. **Connect Supabase:**
-   - Run [`supabase/migrations/20261222000001_initial_schema.sql`](./supabase/migrations/20261222000001_initial_schema.sql) in your Supabase SQL Editor (or automate it via GitHub Actions below).
+   - **Fresh project:** paste and run [`supabase/schema.sql`](./supabase/schema.sql) in your Supabase SQL Editor. It bundles every migration in order (all idempotent).
+   - **Existing project:** run any new files in [`supabase/migrations/`](./supabase/migrations/) in timestamp order, or use `npx supabase db push`.
    - Create your owner account in **Authentication → Users**, disable public signups, and allowlist your User UUID:
      ```sql
      INSERT INTO public.studio_owners (user_id) VALUES ('YOUR-USER-UUID-HERE');
@@ -53,15 +54,29 @@ Designed to be both an independent artist portfolio and a **reusable starter tem
 
 ## Database Migrations
 
-SQL migrations live in [`supabase/migrations/`](./supabase/migrations/). When adding new modules (e.g. Products or Journal), add a new timestamped `.sql` file there and apply it in the Supabase SQL Editor or locally with `npx supabase db push`.
+SQL migrations live in [`supabase/migrations/`](./supabase/migrations/). When adding new modules (e.g. Products or Journal), add a new timestamped, idempotent `.sql` file there and apply it in the Supabase SQL Editor or locally with `npx supabase db push`.
+
+After adding a migration, regenerate the bundled fresh-install schema:
+
+```bash
+npm run db:schema   # Rebuilds supabase/schema.sql from all migrations
+```
 
 ## Development Commands
 
 ```bash
 npm run dev      # Start local dev server
 npm run check    # Run svelte-check + TypeScript diagnostics
+npm run lint     # Run ESLint across TS and Svelte files
+npm test         # Run Vitest unit tests
 npm run build    # Build for Cloudflare Pages
 npm run preview  # Preview production build locally
+```
+
+To enable the local Git `pre-commit` hook (runs `check`, `lint`, and `test` before every commit):
+
+```bash
+git config core.hooksPath .githooks
 ```
 
 ## Versioning & Changelog
