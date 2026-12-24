@@ -87,6 +87,8 @@ export interface StudioSettings {
 	default_currency?: CurrencyCode;
 	email: string;
 	socials: SocialLink[];
+	enable_studio?: boolean;
+	enable_gallery?: boolean;
 	enable_products: boolean;
 	updated_at?: string;
 }

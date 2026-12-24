@@ -43,12 +43,13 @@
 
 	interface Props {
 		artworks: Artwork[];
+		showHallOption?: boolean;
 		onSwitchMode: (mode: GalleryViewMode) => void;
 		onFallbackToGrid?: () => void;
 		onReady?: () => void;
 	}
 
-	let { artworks, onSwitchMode, onFallbackToGrid, onReady }: Props = $props();
+	let { artworks, showHallOption = true, onSwitchMode, onFallbackToGrid, onReady }: Props = $props();
 
 	let mountEl = $state<HTMLDivElement | null>(null);
 	let veilHidden = $state(artworkTransition.active?.direction === 'to-hall');
@@ -1010,7 +1011,7 @@
 
 		<!-- Bottom Right 3-Mode View Switcher (+ Overflow Gallery Link when > 18 artworks) -->
 		<div class={['studio-controls-right', (focusedArtwork || peekingBalcony) && 'studio-mobile-hidden']}>
-			{#if hasOverflowArtworks}
+			{#if hasOverflowArtworks && showHallOption}
 				<button
 					type="button"
 					class="studio-overflow-btn"
@@ -1031,17 +1032,19 @@
 					<HouseLine size={16} weight="bold" />
 					<span>{i18n.t.gallery.viewStudio}</span>
 				</button>
-				<button
-					type="button"
-					class="view-toggle__btn"
-					aria-pressed="false"
-					aria-label={i18n.t.gallery.viewHall}
-					title={i18n.t.gallery.viewHall}
-					onclick={() => onSwitchMode('hall')}
-				>
-					<Cube size={16} weight="bold" />
-					<span>{i18n.t.gallery.viewHall}</span>
-				</button>
+				{#if showHallOption}
+					<button
+						type="button"
+						class="view-toggle__btn"
+						aria-pressed="false"
+						aria-label={i18n.t.gallery.viewHall}
+						title={i18n.t.gallery.viewHall}
+						onclick={() => onSwitchMode('hall')}
+					>
+						<Cube size={16} weight="bold" />
+						<span>{i18n.t.gallery.viewHall}</span>
+					</button>
+				{/if}
 				<button
 					type="button"
 					class="view-toggle__btn"
@@ -1714,21 +1717,23 @@
 
 	.help-card {
 		width: 100%;
-		max-width: 100%;
-		padding: 1.5rem;
+		max-width: 480px;
+		margin: 0 auto;
+		padding: 1.4rem;
 		border-radius: var(--radius-xl, 18px);
 		background-color: rgba(28, 24, 20, 0.94);
 		border: 1px solid rgba(255, 255, 255, 0.14);
 		box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
 		display: flex;
 		flex-direction: column;
-		gap: 1.05rem;
+		gap: 1rem;
 		color: #f6f1e7;
 	}
 
 	@media (min-width: 768px) {
 		.help-card {
-			padding: 1.85rem 2.25rem;
+			max-width: 480px;
+			padding: 1.65rem 1.85rem;
 		}
 	}
 
@@ -1759,28 +1764,21 @@
 	}
 
 	.help-grid {
-		display: grid;
-		grid-template-columns: 1fr;
+		display: flex;
+		flex-direction: column;
 		gap: 0.65rem;
 	}
 
-	@media (min-width: 768px) {
-		.help-grid {
-			grid-template-columns: repeat(3, minmax(0, 1fr));
-			gap: 0.85rem;
-		}
-	}
-
 	.help-welcome {
-		min-height: 3.4rem;
+		min-height: 2.8rem;
 		font-family: var(--font-display);
-		font-size: clamp(1.75rem, 5.5vw, 2.75rem);
+		font-size: clamp(1.35rem, 4.2vw, 1.85rem);
 		font-weight: 700;
-		line-height: 1.18;
+		line-height: 1.2;
 		text-align: center;
 		color: #f8f5ef;
-		letter-spacing: -0.025em;
-		margin: 0.15rem auto 0.35rem;
+		letter-spacing: -0.02em;
+		margin: 0.1rem auto 0.25rem;
 	}
 
 	.help-cursor {

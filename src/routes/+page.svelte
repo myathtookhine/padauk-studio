@@ -21,6 +21,8 @@
 	let activeCategory = $state('all');
 	let artworks = $state<Artwork[]>(galleryView.cachedArtworks);
 	let categories = $state<Category[]>(galleryView.cachedCategories);
+	let enableStudio = $state(true);
+	let enableGallery = $state(true);
 	let loading = $state(isSupabaseConfigured() && !galleryView.hasCache);
 
 	// Smooth overlay transition between 3D modes and Grid view
@@ -93,15 +95,31 @@
 			loading = true;
 		}
 		try {
-			const [artRes, catRes] = await Promise.all([
+			const [artRes, catRes, settingsRes] = await Promise.all([
 				supabase
 					.from('artworks')
 					.select('*')
 					.eq('status', 'published')
 					.order('sort_order', { ascending: true })
 					.order('created_at', { ascending: false }),
-				supabase.from('categories').select('*').order('sort_order', { ascending: true })
+				supabase.from('categories').select('*').order('sort_order', { ascending: true }),
+				supabase
+					.from('studio_settings')
+					.select('enable_studio, enable_gallery')
+					.eq('id', 'default')
+					.maybeSingle()
 			]);
+
+			const nextEnableStudio = settingsRes.data?.enable_studio ?? true;
+			const nextEnableGallery = settingsRes.data?.enable_gallery ?? true;
+			enableStudio = nextEnableStudio;
+			enableGallery = nextEnableGallery;
+
+			if (galleryView.mode === 'studio' && !nextEnableStudio) {
+				galleryView.setMode(nextEnableGallery ? 'hall' : 'grid');
+			} else if (galleryView.mode === 'hall' && !nextEnableGallery) {
+				galleryView.setMode(nextEnableStudio ? 'studio' : 'grid');
+			}
 
 			const nextArtworks = (artRes.data as Artwork[]) ?? [];
 			const nextCategories = (catRes.data as Category[]) ?? [];
@@ -153,6 +171,8 @@
 	}
 
 	function switchViewMode(nextMode: GalleryViewMode) {
+		if (nextMode === 'studio' && !enableStudio) return;
+		if (nextMode === 'hall' && !enableGallery) return;
 		if (galleryView.mode === nextMode || isSwitching) return;
 
 		const reduced =
@@ -228,22 +248,23 @@
 	<title>{studioConfig.name}</title>
 </svelte:head>
 
-{#if galleryView.mode === 'studio' && !loading && artworks.length > 0}
+{#if galleryView.mode === 'studio' && enableStudio && !loading && artworks.length > 0}
 	<HomeStudio3D
 		{artworks}
+		showHallOption={enableGallery}
 		onSwitchMode={(mode) => switchViewMode(mode)}
 		onFallbackToGrid={fallbackToGrid}
 		onReady={handleHallReady}
 	/>
-{:else if galleryView.mode === 'hall' && !loading && artworks.length > 0}
+{:else if galleryView.mode === 'hall' && enableGallery && !loading && artworks.length > 0}
 	<GalleryHall3D
 		{artworks}
-		onSwitchToStudio={() => switchViewMode('studio')}
+		onSwitchToStudio={enableStudio ? () => switchViewMode('studio') : undefined}
 		onSwitchToGrid={() => switchViewMode('grid')}
 		onFallbackToGrid={fallbackToGrid}
 		onReady={handleHallReady}
 	/>
-{:else if (galleryView.mode === 'studio' || galleryView.mode === 'hall') && loading}
+{:else if ((galleryView.mode === 'studio' && enableStudio) || (galleryView.mode === 'hall' && enableGallery)) && loading}
 	<div class="hall-loading" aria-busy="true">
 		<div class="hall-loading__bar">
 			<div class="hall-loading__indeterminate"></div>
@@ -281,32 +302,36 @@
 		{/if}
 	</main>
 
-	{#if artworks.length > 0}
+	{#if artworks.length > 0 && (enableStudio || enableGallery)}
 		<div class="grid-view-toggle" role="group" aria-label="Gallery view mode">
-			<button
-				type="button"
-				class="view-toggle__btn"
-				aria-pressed="false"
-				aria-label={i18n.t.gallery.viewStudio}
-				title={i18n.t.gallery.viewStudio}
-				onpointerenter={preloadThreeModule}
-				onclick={() => switchViewMode('studio')}
-			>
-				<HouseLine size={16} weight="bold" />
-				<span>{i18n.t.gallery.viewStudio}</span>
-			</button>
-			<button
-				type="button"
-				class="view-toggle__btn"
-				aria-pressed="false"
-				aria-label={i18n.t.gallery.viewHall}
-				title={i18n.t.gallery.viewHall}
-				onpointerenter={preloadThreeModule}
-				onclick={() => switchViewMode('hall')}
-			>
-				<Cube size={16} weight="bold" />
-				<span>{i18n.t.gallery.viewHall}</span>
-			</button>
+			{#if enableStudio}
+				<button
+					type="button"
+					class="view-toggle__btn"
+					aria-pressed="false"
+					aria-label={i18n.t.gallery.viewStudio}
+					title={i18n.t.gallery.viewStudio}
+					onpointerenter={preloadThreeModule}
+					onclick={() => switchViewMode('studio')}
+				>
+					<HouseLine size={16} weight="bold" />
+					<span>{i18n.t.gallery.viewStudio}</span>
+				</button>
+			{/if}
+			{#if enableGallery}
+				<button
+					type="button"
+					class="view-toggle__btn"
+					aria-pressed="false"
+					aria-label={i18n.t.gallery.viewHall}
+					title={i18n.t.gallery.viewHall}
+					onpointerenter={preloadThreeModule}
+					onclick={() => switchViewMode('hall')}
+				>
+					<Cube size={16} weight="bold" />
+					<span>{i18n.t.gallery.viewHall}</span>
+				</button>
+			{/if}
 			<button
 				type="button"
 				class="view-toggle__btn view-toggle__btn--active"

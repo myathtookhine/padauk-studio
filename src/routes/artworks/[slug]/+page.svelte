@@ -502,7 +502,8 @@
 	const displayStory = $derived(artwork ? i18n.pick(artwork.description_en, artwork.description_my) : '');
 	const hasMeta = $derived(
 		Boolean(
-			displayArtist ||
+			(artwork?.availability && availabilityLabel) ||
+				displayArtist ||
 				displayMedium ||
 				artwork?.dimensions ||
 				artwork?.year ||
@@ -732,16 +733,18 @@
 						<h1 class={[isUntitled && 'detail-title--untitled']} lang={isUntitled ? 'en' : undefined}>
 							{displayTitle}
 						</h1>
-						{#if artwork.availability && availabilityLabel}
-							<div class={['availability-badge', `availability-badge--${artwork.availability}`]}>
-								<span class="availability-badge__dot" aria-hidden="true"></span>
-								<span>{availabilityLabel}</span>
-							</div>
-						{/if}
 					</div>
 
 					{#if hasMeta}
 						<dl class="meta-list">
+							{#if artwork.availability && availabilityLabel}
+								<div>
+									<dt>{i18n.t.gallery.status}</dt>
+									<dd class={['meta-status', `meta-status--${artwork.availability}`]}>
+										{availabilityLabel}
+									</dd>
+								</div>
+							{/if}
 							{#if displayArtist}
 								<div>
 									<dt>{i18n.t.gallery.artist}</dt>
@@ -1686,54 +1689,23 @@
 		margin: 3rem auto 0;
 	}
 
-	.availability-badge {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.45rem;
-		align-self: flex-start;
-		margin-top: 0.35rem;
-		padding: 0.25rem 0.65rem;
-		border-radius: var(--radius-pill);
-		font-size: var(--text-xs);
+	.meta-status {
 		font-weight: 600;
-		background-color: var(--bg-surface);
-		border: 1px solid var(--border-subtle);
-		color: var(--text-secondary);
 	}
 
-	.availability-badge__dot {
-		width: 7px;
-		height: 7px;
-		border-radius: var(--radius-pill);
-		background-color: currentColor;
-		flex-shrink: 0;
+	.meta-status--available {
+		color: #4ade80;
 	}
 
-	.availability-badge--sold {
-		background-color: rgba(239, 68, 68, 0.1);
-		border-color: rgba(239, 68, 68, 0.28);
+	.meta-status--sold {
 		color: #f87171;
 	}
 
-	.availability-badge--sold .availability-badge__dot {
-		background-color: #ef4444;
-	}
-
-	.availability-badge--available {
-		background-color: rgba(250, 179, 4, 0.12);
-		border-color: rgba(250, 179, 4, 0.32);
+	.meta-status--reserved {
 		color: var(--color-primary);
 	}
 
-	.availability-badge--reserved {
-		background-color: rgba(255, 255, 255, 0.06);
-		border-color: var(--border-default);
-		color: var(--text-secondary);
-	}
-
-	.availability-badge--not_for_sale {
-		background-color: rgba(255, 255, 255, 0.05);
-		border-color: var(--border-subtle);
+	.meta-status--not_for_sale {
 		color: var(--text-muted);
 	}
 
@@ -1747,6 +1719,21 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0.65rem;
+		width: 100%;
+	}
+
+	.detail-inquire :global(button) {
+		width: 100%;
+	}
+
+	@media (min-width: 768px) {
+		.detail-inquire {
+			width: auto;
+		}
+
+		.detail-inquire :global(button) {
+			width: auto;
+		}
 	}
 
 	.inquire-modal {
