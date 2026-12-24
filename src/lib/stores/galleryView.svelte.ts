@@ -1,13 +1,13 @@
 import { browser } from '$app/environment';
 import type { Artwork, Category } from '$types/studio';
 
-export type GalleryViewMode = 'hall' | 'grid';
+export type GalleryViewMode = 'studio' | 'hall' | 'grid';
 
-const STORAGE_KEY = 'padauk_gallery_view_v1';
+const STORAGE_KEY = 'padauk_gallery_view_v2';
 const LAST_ARTWORK_KEY = 'padauk_hall_last_artwork_v1';
 
 class GalleryViewStore {
-	mode = $state<GalleryViewMode>('hall');
+	mode = $state<GalleryViewMode>('studio');
 	lastArtworkId = $state<string | null>(null);
 	cachedArtworks = $state<Artwork[]>([]);
 	cachedCategories = $state<Category[]>([]);
@@ -17,7 +17,7 @@ class GalleryViewStore {
 		if (browser) {
 			try {
 				const saved = sessionStorage.getItem(STORAGE_KEY);
-				if (saved === 'hall' || saved === 'grid') {
+				if (saved === 'studio' || saved === 'hall' || saved === 'grid') {
 					this.mode = saved;
 				}
 				const lastArt = sessionStorage.getItem(LAST_ARTWORK_KEY);

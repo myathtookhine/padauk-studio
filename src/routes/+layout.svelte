@@ -19,7 +19,7 @@
 	const isAdmin = $derived(page.url.pathname.startsWith('/admin'));
 	const isHome = $derived(page.url.pathname === '/');
 	const isArtworkDetail = $derived(page.url.pathname.startsWith('/artworks/'));
-	const isHallMode = $derived(isHome && galleryView.mode === 'hall');
+	const isHallMode = $derived(isHome && (galleryView.mode === 'hall' || galleryView.mode === 'studio'));
 	const hasBottomNav = $derived(page.url.pathname !== '/admin/login');
 
 	const siteOrigin = $derived(

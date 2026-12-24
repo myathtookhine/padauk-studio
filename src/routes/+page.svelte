@@ -2,9 +2,11 @@
 	import { browser } from '$app/environment';
 	import Images from 'phosphor-svelte/lib/Images';
 	import Cube from 'phosphor-svelte/lib/Cube';
+	import HouseLine from 'phosphor-svelte/lib/HouseLine';
 	import SquaresFour from 'phosphor-svelte/lib/SquaresFour';
 	import MasonryGrid from '$components/MasonryGrid.svelte';
 	import GalleryHall3D from '$components/GalleryHall3D.svelte';
+	import HomeStudio3D from '$components/HomeStudio3D.svelte';
 	import Tabs from '$components/ui/Tabs.svelte';
 	import EmptyState from '$components/ui/EmptyState.svelte';
 	import { i18n } from '$lib/i18n/index.svelte';
@@ -21,9 +23,10 @@
 	let categories = $state<Category[]>(galleryView.cachedCategories);
 	let loading = $state(isSupabaseConfigured() && !galleryView.hasCache);
 
-	// Smooth overlay transition between Gallery (3D) and Grid views
+	// Smooth overlay transition between 3D modes and Grid view
 	let switchOverlayVisible = $state(false);
 	let switchShowSpinner = $state(false);
+	let switchTargetMode = $state<GalleryViewMode>('studio');
 	let gridEntering = $state(false);
 	let isSwitching = false;
 	let switchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -150,11 +153,13 @@
 			return;
 		}
 
+		const isNext3D = nextMode === 'hall' || nextMode === 'studio';
 		isSwitching = true;
-		switchShowSpinner = nextMode === 'hall';
+		switchTargetMode = nextMode;
+		switchShowSpinner = isNext3D;
 		switchOverlayVisible = true;
 
-		if (nextMode === 'hall') {
+		if (isNext3D) {
 			preloadThreeModule();
 		}
 
@@ -173,13 +178,13 @@
 					});
 				});
 			} else {
-				galleryView.setMode('hall');
+				galleryView.setMode(nextMode);
 				// Failsafe reveal in case WebGL takes longer
 				fallbackRevealTimer = setTimeout(() => {
 					finishSwitchOverlay();
 				}, 5000);
 			}
-		}, nextMode === 'hall' ? 140 : 210);
+		}, isNext3D ? 140 : 210);
 	}
 
 	function handleHallReady() {
@@ -213,13 +218,20 @@
 	<title>{studioConfig.name}</title>
 </svelte:head>
 
-{#if galleryView.mode === 'hall' && !loading && artworks.length > 0}
+{#if galleryView.mode === 'studio' && !loading && artworks.length > 0}
+	<HomeStudio3D
+		{artworks}
+		onSwitchMode={(mode) => switchViewMode(mode)}
+		onReady={handleHallReady}
+	/>
+{:else if galleryView.mode === 'hall' && !loading && artworks.length > 0}
 	<GalleryHall3D
 		{artworks}
+		onSwitchToStudio={() => switchViewMode('studio')}
 		onSwitchToGrid={() => switchViewMode('grid')}
 		onReady={handleHallReady}
 	/>
-{:else if galleryView.mode === 'hall' && loading}
+{:else if (galleryView.mode === 'studio' || galleryView.mode === 'hall') && loading}
 	<div class="hall-loading" aria-busy="true">
 		<div class="hall-loading__bar">
 			<div class="hall-loading__indeterminate"></div>
@@ -263,18 +275,34 @@
 				type="button"
 				class="view-toggle__btn"
 				aria-pressed="false"
+				aria-label={i18n.t.gallery.viewStudio}
+				title={i18n.t.gallery.viewStudio}
+				onpointerenter={preloadThreeModule}
+				onclick={() => switchViewMode('studio')}
+			>
+				<HouseLine size={16} weight="bold" />
+				<span>{i18n.t.gallery.viewStudio}</span>
+			</button>
+			<button
+				type="button"
+				class="view-toggle__btn"
+				aria-pressed="false"
+				aria-label={i18n.t.gallery.viewHall}
+				title={i18n.t.gallery.viewHall}
 				onpointerenter={preloadThreeModule}
 				onclick={() => switchViewMode('hall')}
 			>
-				<Cube size={14} weight="bold" />
+				<Cube size={16} weight="bold" />
 				<span>{i18n.t.gallery.viewHall}</span>
 			</button>
 			<button
 				type="button"
 				class="view-toggle__btn view-toggle__btn--active"
 				aria-pressed="true"
+				aria-label={i18n.t.gallery.viewGrid}
+				title={i18n.t.gallery.viewGrid}
 			>
-				<SquaresFour size={14} weight="bold" />
+				<SquaresFour size={16} weight="bold" />
 				<span>{i18n.t.gallery.viewGrid}</span>
 			</button>
 		</div>
@@ -287,7 +315,9 @@
 >
 	{#if switchShowSpinner && switchOverlayVisible}
 		<div class="mode-veil__loader">
-			<span class="mode-veil__label">{i18n.t.gallery.openingGallery}</span>
+			<span class="mode-veil__label">
+				{switchTargetMode === 'studio' ? i18n.t.gallery.openingStudio : i18n.t.gallery.openingGallery}
+			</span>
 			<div class="hall-loading__bar">
 				<div class="hall-loading__indeterminate"></div>
 			</div>
@@ -414,6 +444,17 @@
 		.grid-view-toggle {
 			right: 1.75rem;
 			bottom: 1.75rem;
+		}
+	}
+
+	@media (max-width: 767px) {
+		.grid-view-toggle .view-toggle__btn {
+			width: 36px;
+			padding: 0;
+		}
+
+		.grid-view-toggle .view-toggle__btn span {
+			display: none;
 		}
 	}
 

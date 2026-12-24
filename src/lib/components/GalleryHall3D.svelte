@@ -5,6 +5,7 @@
 	import ArrowRight from 'phosphor-svelte/lib/ArrowRight';
 	import ArrowUpRight from 'phosphor-svelte/lib/ArrowUpRight';
 	import Cube from 'phosphor-svelte/lib/Cube';
+	import HouseLine from 'phosphor-svelte/lib/HouseLine';
 	import Pause from 'phosphor-svelte/lib/Pause';
 	import Play from 'phosphor-svelte/lib/Play';
 	import SquaresFour from 'phosphor-svelte/lib/SquaresFour';
@@ -19,11 +20,12 @@
 
 	interface Props {
 		artworks: Artwork[];
+		onSwitchToStudio?: () => void;
 		onSwitchToGrid: () => void;
 		onReady?: () => void;
 	}
 
-	let { artworks, onSwitchToGrid, onReady }: Props = $props();
+	let { artworks, onSwitchToStudio, onSwitchToGrid, onReady }: Props = $props();
 
 	let mountEl = $state<HTMLDivElement | null>(null);
 	let veilHidden = $state(artworkTransition.active?.direction === 'to-hall');
@@ -1790,21 +1792,38 @@
 		<!-- Bottom Right View Toggle -->
 		<div class={['hall-controls-right', focusedArtwork && 'hall-mobile-hidden']}>
 			<div class="view-toggle" role="group" aria-label="Gallery view mode">
+				{#if onSwitchToStudio}
+					<button
+						type="button"
+						class="view-toggle__btn"
+						aria-pressed="false"
+						aria-label={i18n.t.gallery.viewStudio}
+						title={i18n.t.gallery.viewStudio}
+						onclick={onSwitchToStudio}
+					>
+						<HouseLine size={15} weight="bold" />
+						<span>{i18n.t.gallery.viewStudio}</span>
+					</button>
+				{/if}
 				<button
 					type="button"
 					class="view-toggle__btn view-toggle__btn--active"
 					aria-pressed="true"
+					aria-label={i18n.t.gallery.viewHall}
+					title={i18n.t.gallery.viewHall}
 				>
-					<Cube size={14} weight="bold" />
+					<Cube size={15} weight="bold" />
 					<span>{i18n.t.gallery.viewHall}</span>
 				</button>
 				<button
 					type="button"
 					class="view-toggle__btn"
 					aria-pressed="false"
+					aria-label={i18n.t.gallery.viewGrid}
+					title={i18n.t.gallery.viewGrid}
 					onclick={onSwitchToGrid}
 				>
-					<SquaresFour size={14} weight="bold" />
+					<SquaresFour size={15} weight="bold" />
 					<span>{i18n.t.gallery.viewGrid}</span>
 				</button>
 			</div>
@@ -2254,6 +2273,17 @@
 		.hall-controls-right {
 			right: 1.75rem;
 			bottom: 1.75rem;
+		}
+	}
+
+	@media (max-width: 767px) {
+		.hall-controls-right .view-toggle__btn {
+			width: 36px;
+			padding: 0;
+		}
+
+		.hall-controls-right .view-toggle__btn span {
+			display: none;
 		}
 	}
 

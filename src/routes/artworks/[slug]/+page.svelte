@@ -580,7 +580,7 @@
 		const reduced =
 			browser && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-		if (!reduced && galleryView.mode === 'hall' && artwork && activeImage && detailImgEl) {
+		if (!reduced && (galleryView.mode === 'hall' || galleryView.mode === 'studio') && artwork && activeImage && detailImgEl) {
 			const rect = detailImgEl.getBoundingClientRect();
 			if (rect.width > 10 && rect.height > 10) {
 				artworkTransition.startToHall({
