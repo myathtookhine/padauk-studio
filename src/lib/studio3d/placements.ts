@@ -72,6 +72,35 @@ const STUDIO_ANCHORS: StudioAnchor[] = [
 	{ kind: 'floor', x: -4.78, y: 0.01, z: -3.25, rotY: Math.PI / 2, tiltX: -0.15, maxDim: 0.92, framed: false }
 ];
 
+export const MAX_STUDIO_ARTWORKS = STUDIO_ANCHORS.length;
+
+export function getStudioAnchors(): readonly StudioAnchor[] {
+	return STUDIO_ANCHORS;
+}
+
+/**
+ * Selects up to MAX_STUDIO_ARTWORKS (18) artworks for the Home Studio in existing order.
+ * If `pinnedArtworkId` (e.g. returning from detail page or last viewed) is outside the
+ * first 18, it is placed into the last slot so return navigation still lands on it.
+ */
+export function selectStudioArtworks(
+	artworks: Artwork[],
+	pinnedArtworkId?: string | null
+): Artwork[] {
+	if (artworks.length <= MAX_STUDIO_ARTWORKS) {
+		return artworks.slice();
+	}
+
+	const selected = artworks.slice(0, MAX_STUDIO_ARTWORKS);
+	if (pinnedArtworkId && !selected.some((art) => art.id === pinnedArtworkId)) {
+		const pinned = artworks.find((art) => art.id === pinnedArtworkId);
+		if (pinned) {
+			selected[MAX_STUDIO_ARTWORKS - 1] = pinned;
+		}
+	}
+	return selected;
+}
+
 function computeCanvasSize(artwork: Artwork, maxDim: number): { pw: number; ph: number } {
 	const img = artwork.images?.[0];
 	const rawAspect = img?.width && img?.height ? img.width / img.height : 4 / 5;
@@ -83,25 +112,6 @@ function computeCanvasSize(artwork: Artwork, maxDim: number): { pw: number; ph: 
 	return { pw: Math.max(maxDim * 0.56, maxDim * aspect), ph: maxDim };
 }
 
-function getAnchorForIndex(index: number): StudioAnchor {
-	if (index < STUDIO_ANCHORS.length) {
-		return STUDIO_ANCHORS[index];
-	}
-	// Overflow slots neatly leaning along the South & West walls
-	const extra = index - STUDIO_ANCHORS.length;
-	const z = -2.8 + (extra % 6) * 1.1;
-	return {
-		kind: 'floor',
-		x: -4.64 - (extra % 2) * 0.08,
-		y: 0.01,
-		z,
-		rotY: Math.PI / 2,
-		tiltX: -0.15,
-		maxDim: 0.9,
-		framed: false
-	};
-}
-
 export interface BuiltArtworks {
 	group: ThreeTypes.Group;
 	slots: StudioArtworkSlot[];
@@ -110,11 +120,15 @@ export interface BuiltArtworks {
 }
 
 /**
- * Places published artworks organically throughout the Home Studio
+ * Places up to 18 published artworks organically throughout the Home Studio
  * (easel, walls, floor-leaning, chair, worktable, picture ledge).
  * No text plaques or metadata are rendered in 3D space.
  */
-export function buildStudioArtworks(THREE: THREEModule, artworks: Artwork[]): BuiltArtworks {
+export function buildStudioArtworks(
+	THREE: THREEModule,
+	artworks: Artwork[],
+	pinnedArtworkId?: string | null
+): BuiltArtworks {
 	const group = new THREE.Group();
 	group.name = 'HomeStudioArtworks';
 
@@ -136,8 +150,10 @@ export function buildStudioArtworks(THREE: THREEModule, artworks: Artwork[]): Bu
 		roughness: 0.88
 	});
 
-	artworks.forEach((artwork, index) => {
-		const anchor = getAnchorForIndex(index);
+	const placedArtworks = selectStudioArtworks(artworks, pinnedArtworkId);
+
+	placedArtworks.forEach((artwork, index) => {
+		const anchor = STUDIO_ANCHORS[index];
 		const { pw, ph } = computeCanvasSize(artwork, anchor.maxDim);
 		const depth = anchor.framed ? 0.042 : 0.034;
 

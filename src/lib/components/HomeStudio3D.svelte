@@ -20,6 +20,7 @@
 	import {
 		buildStudioArtworks,
 		computeFocusPose,
+		MAX_STUDIO_ARTWORKS,
 		type StudioArtworkSlot
 	} from '$lib/studio3d/placements';
 	import {
@@ -167,6 +168,10 @@
 	let cursorPillY = $state(0);
 	let isSmallScreen = $state(false);
 
+	const hasOverflowArtworks = $derived(artworks.length > MAX_STUDIO_ARTWORKS);
+	const viewAllInGalleryLabel = $derived(
+		i18n.t.gallery.viewAllInGallery.replace('{count}', String(artworks.length))
+	);
 	let stepBackFn: (() => void) | null = null;
 	let openFocusedFn: (() => void) | null = null;
 
@@ -306,12 +311,16 @@
 				const { group: propsGroup, obstacles, blankCanvasMesh, updateProps } = buildStudioProps(THREE);
 				scene.add(propsGroup);
 
+				const incomingReturn =
+					artworkTransition.active?.direction === 'to-hall' ? artworkTransition.active : null;
+				const restoreId = incomingReturn?.artworkId ?? galleryView.lastArtworkId;
+
 				const {
 					group: artworksGroup,
 					slots,
 					raycastTargets,
 					materialsByArtworkId
-				} = buildStudioArtworks(THREE, currentArtworks);
+				} = buildStudioArtworks(THREE, currentArtworks, restoreId);
 				scene.add(artworksGroup);
 
 				// Subtle golden floor ripple ring for tap-to-walk feedback
@@ -333,11 +342,7 @@
 				let focusedSlot: StudioArtworkSlot | null = null;
 				let preFocusNav: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
 
-				const incomingReturn =
-					artworkTransition.active?.direction === 'to-hall' ? artworkTransition.active : null;
-
 				// Restore last viewed artwork position when returning from detail page
-				const restoreId = incomingReturn?.artworkId ?? galleryView.lastArtworkId;
 				if (restoreId) {
 					const matched = slots.find((s) => s.artwork.id === restoreId);
 					if (matched) {
@@ -472,13 +477,13 @@
 					openArtworkDetail(focusedSlot.artwork, rect);
 				};
 
-				// Progressive artwork texture loading
+				// Progressive artwork texture loading (only for artworks placed in Studio)
 				const loader = new THREE.TextureLoader();
 				loader.setCrossOrigin('anonymous');
 				const uniqueUrls = new Map<string, string>();
-				for (const art of currentArtworks) {
-					const url = art.images?.[0]?.url;
-					if (url) uniqueUrls.set(art.id, url);
+				for (const slot of slots) {
+					const url = slot.artwork.images?.[0]?.url;
+					if (url) uniqueUrls.set(slot.artwork.id, url);
 				}
 
 				totalTextures = uniqueUrls.size;
@@ -981,8 +986,18 @@
 			</div>
 		</div>
 
-		<!-- Bottom Left (Mobile) / Bottom Right (Desktop) 3-Mode View Switcher -->
+		<!-- Bottom Right 3-Mode View Switcher (+ Overflow Gallery Link when > 18 artworks) -->
 		<div class={['studio-controls-right', (focusedArtwork || peekingBalcony) && 'studio-mobile-hidden']}>
+			{#if hasOverflowArtworks}
+				<button
+					type="button"
+					class="studio-overflow-btn"
+					onclick={() => onSwitchMode('hall')}
+				>
+					<span>{viewAllInGalleryLabel}</span>
+					<ArrowUpRight size={13} weight="bold" />
+				</button>
+			{/if}
 			<div class="view-toggle" role="group" aria-label="Gallery view mode">
 				<button
 					type="button"
@@ -1560,7 +1575,39 @@
 		position: fixed;
 		right: 1rem;
 		bottom: calc(64px + env(safe-area-inset-bottom, 0px) + 0.9rem);
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		gap: 0.5rem;
 		pointer-events: auto;
+	}
+
+	.studio-overflow-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		height: 30px;
+		padding: 0 0.75rem;
+		border-radius: var(--radius-pill);
+		background-color: rgba(24, 20, 16, 0.76);
+		backdrop-filter: blur(16px);
+		-webkit-backdrop-filter: blur(16px);
+		border: 1px solid rgba(250, 179, 4, 0.36);
+		color: #f8f5ef;
+		font-size: 11px;
+		font-weight: 600;
+		white-space: nowrap;
+		box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+		transition:
+			background-color var(--duration-fast) var(--ease-out),
+			border-color var(--duration-fast) var(--ease-out),
+			color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			background-color: rgba(24, 20, 16, 0.92);
+			border-color: var(--color-primary);
+			color: var(--color-primary);
+		}
 	}
 
 	@media (min-width: 768px) {
