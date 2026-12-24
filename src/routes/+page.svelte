@@ -136,6 +136,16 @@
 		isSwitching = false;
 	}
 
+	function fallbackToGrid() {
+		if (switchTimer) {
+			clearTimeout(switchTimer);
+			switchTimer = null;
+		}
+		galleryView.setMode('grid');
+		finishSwitchOverlay();
+		if (browser) window.scrollTo({ top: 0 });
+	}
+
 	function preloadThreeModule() {
 		if (browser) {
 			void import('three');
@@ -222,6 +232,7 @@
 	<HomeStudio3D
 		{artworks}
 		onSwitchMode={(mode) => switchViewMode(mode)}
+		onFallbackToGrid={fallbackToGrid}
 		onReady={handleHallReady}
 	/>
 {:else if galleryView.mode === 'hall' && !loading && artworks.length > 0}
@@ -229,6 +240,7 @@
 		{artworks}
 		onSwitchToStudio={() => switchViewMode('studio')}
 		onSwitchToGrid={() => switchViewMode('grid')}
+		onFallbackToGrid={fallbackToGrid}
 		onReady={handleHallReady}
 	/>
 {:else if (galleryView.mode === 'studio' || galleryView.mode === 'hall') && loading}

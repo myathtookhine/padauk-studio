@@ -42,10 +42,11 @@
 	interface Props {
 		artworks: Artwork[];
 		onSwitchMode: (mode: GalleryViewMode) => void;
+		onFallbackToGrid?: () => void;
 		onReady?: () => void;
 	}
 
-	let { artworks, onSwitchMode, onReady }: Props = $props();
+	let { artworks, onSwitchMode, onFallbackToGrid, onReady }: Props = $props();
 
 	let mountEl = $state<HTMLDivElement | null>(null);
 	let veilHidden = $state(artworkTransition.active?.direction === 'to-hall');
@@ -219,6 +220,48 @@
 		const currentArtworks = [...artworks];
 		let disposed = false;
 		let cleanupScene: (() => void) | null = null;
+		let partialScene: ThreeTypes.Scene | null = null;
+		let partialRenderer: ThreeTypes.WebGLRenderer | null = null;
+		let partialRafId = 0;
+		let partialLoaderTimer: ReturnType<typeof setTimeout> | null = null;
+		let partialSafetyTimer: ReturnType<typeof setTimeout> | null = null;
+
+		const disposePartial = () => {
+			if (partialRafId) {
+				cancelAnimationFrame(partialRafId);
+				partialRafId = 0;
+			}
+			if (partialLoaderTimer) {
+				clearTimeout(partialLoaderTimer);
+				partialLoaderTimer = null;
+			}
+			if (partialSafetyTimer) {
+				clearTimeout(partialSafetyTimer);
+				partialSafetyTimer = null;
+			}
+			if (partialScene) {
+				partialScene.traverse((obj) => {
+					const mesh = obj as ThreeTypes.Mesh;
+					if (mesh.geometry) mesh.geometry.dispose();
+					if (mesh.material) {
+						const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+						for (const m of mats) {
+							const std = m as ThreeTypes.MeshStandardMaterial;
+							if (std.map) std.map.dispose();
+							m.dispose();
+						}
+					}
+				});
+				partialScene = null;
+			}
+			if (partialRenderer) {
+				partialRenderer.dispose();
+				if (partialRenderer.domElement.parentNode === container) {
+					container.removeChild(partialRenderer.domElement);
+				}
+				partialRenderer = null;
+			}
+		};
 
 		(async () => {
 			try {
@@ -230,6 +273,7 @@
 				isSmallScreen = width < 768;
 
 				const scene = new THREE.Scene();
+				partialScene = scene;
 				scene.background = new THREE.Color(0xc5ced4);
 				scene.fog = new THREE.FogExp2(0xc9d0d4, 0.016);
 
@@ -241,6 +285,7 @@
 					antialias: true,
 					powerPreference: 'high-performance'
 				});
+				partialRenderer = renderer;
 				const maxDpr = width < 768 ? 1.5 : 2;
 				renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
 				renderer.setSize(width, height);
@@ -473,8 +518,10 @@
 				const loaderDelayTimer = setTimeout(() => {
 					if (!revealed && !disposed) showLoader = true;
 				}, 320);
+				partialLoaderTimer = loaderDelayTimer;
 
 				const safetyRevealTimer = setTimeout(revealScene, 2200);
+				partialSafetyTimer = safetyRevealTimer;
 
 				if (uniqueUrls.size === 0) {
 					revealScene();
@@ -719,6 +766,7 @@
 				const animate = (now: number) => {
 					if (disposed) return;
 					rafId = requestAnimationFrame(animate);
+				partialRafId = rafId;
 
 					const dt = Math.min(0.05, Math.max(0.001, (now - prevTime) / 1000));
 					prevTime = now;
@@ -766,6 +814,7 @@
 				};
 
 				rafId = requestAnimationFrame(animate);
+				partialRafId = rafId;
 
 				cleanupScene = () => {
 					cancelAnimationFrame(rafId);
@@ -800,17 +849,38 @@
 					if (renderer.domElement.parentNode === container) {
 						container.removeChild(renderer.domElement);
 					}
+					partialScene = null;
+					partialRenderer = null;
+					partialRafId = 0;
+					partialLoaderTimer = null;
+					partialSafetyTimer = null;
 				};
 			} catch {
-				veilHidden = true;
-				sceneReady = true;
-				onReady?.();
+				if (cleanupScene) {
+					cleanupScene();
+					cleanupScene = null;
+				} else {
+					disposePartial();
+				}
+				if (disposed) return;
+				if (artworkTransition.active?.direction === 'to-hall') {
+					artworkTransition.completeFlight();
+				}
+				if (onFallbackToGrid) {
+					onFallbackToGrid();
+				} else {
+					onSwitchMode('grid');
+				}
 			}
 		})();
 
 		return () => {
 			disposed = true;
-			cleanupScene?.();
+			if (cleanupScene) {
+				cleanupScene();
+			} else {
+				disposePartial();
+			}
 		};
 	});
 </script>

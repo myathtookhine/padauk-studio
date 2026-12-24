@@ -22,10 +22,11 @@
 		artworks: Artwork[];
 		onSwitchToStudio?: () => void;
 		onSwitchToGrid: () => void;
+		onFallbackToGrid?: () => void;
 		onReady?: () => void;
 	}
 
-	let { artworks, onSwitchToStudio, onSwitchToGrid, onReady }: Props = $props();
+	let { artworks, onSwitchToStudio, onSwitchToGrid, onFallbackToGrid, onReady }: Props = $props();
 
 	let mountEl = $state<HTMLDivElement | null>(null);
 	let veilHidden = $state(artworkTransition.active?.direction === 'to-hall');
@@ -514,6 +515,42 @@
 		const currentArtworks = [...artworks];
 		let disposed = false;
 		let cleanupScene: (() => void) | null = null;
+		let partialRenderer: ThreeTypes.WebGLRenderer | null = null;
+		let partialRafId = 0;
+		let partialLoaderTimer: ReturnType<typeof setTimeout> | null = null;
+		let partialFailsafeTimer: ReturnType<typeof setTimeout> | null = null;
+		let partialReturnTimer: ReturnType<typeof setTimeout> | null = null;
+		const disposables: Array<{ dispose: () => void }> = [];
+
+		const disposePartial = () => {
+			if (partialRafId) {
+				cancelAnimationFrame(partialRafId);
+				partialRafId = 0;
+			}
+			if (partialLoaderTimer) {
+				clearTimeout(partialLoaderTimer);
+				partialLoaderTimer = null;
+			}
+			if (partialFailsafeTimer) {
+				clearTimeout(partialFailsafeTimer);
+				partialFailsafeTimer = null;
+			}
+			if (partialReturnTimer) {
+				clearTimeout(partialReturnTimer);
+				partialReturnTimer = null;
+			}
+			for (const res of disposables) {
+				res.dispose();
+			}
+			disposables.length = 0;
+			if (partialRenderer) {
+				partialRenderer.dispose();
+				if (partialRenderer.domElement.parentElement === container) {
+					container.removeChild(partialRenderer.domElement);
+				}
+				partialRenderer = null;
+			}
+		};
 
 		(async () => {
 			try {
@@ -526,16 +563,11 @@
 				const reducedMq = window.matchMedia('(prefers-reduced-motion: reduce)');
 				isSmallScreen = smallMq.matches;
 
-				let renderer: ThreeTypes.WebGLRenderer;
-				try {
-					renderer = new THREE.WebGLRenderer({
-						antialias: true,
-						powerPreference: 'high-performance'
-					});
-				} catch {
-					onSwitchToGrid();
-					return;
-				}
+				const renderer = new THREE.WebGLRenderer({
+					antialias: true,
+					powerPreference: 'high-performance'
+				});
+				partialRenderer = renderer;
 
 				renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 				renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -561,7 +593,6 @@
 				const PY = 1.98;
 				const STEP = (Math.PI * 2) / OUTER_SLOTS;
 
-				const disposables: Array<{ dispose: () => void }> = [];
 				const track = <T extends { dispose: () => void }>(res: T): T => {
 					disposables.push(res);
 					return res;
@@ -887,6 +918,7 @@
 						showLoader = true;
 					}
 				}, 120);
+				partialLoaderTimer = loaderDelayTimer;
 
 				const countPriorityLoaded = () => {
 					let n = 0;
@@ -1306,6 +1338,7 @@
 				const failsafeTimer = setTimeout(() => {
 					startEntrance();
 				}, 6000);
+				partialFailsafeTimer = failsafeTimer;
 
 				const startGlideTo = (nextPose: CameraPose) => {
 					introActive = false;
@@ -1535,6 +1568,7 @@
 				const renderFrame = (now: number) => {
 					if (disposed) return;
 					rafId = requestAnimationFrame(renderFrame);
+				partialRafId = rafId;
 
 					const dt = Math.min(0.05, Math.max(0.001, (now - prevTime) / 1000));
 					prevTime = now;
@@ -1631,11 +1665,13 @@
 						finishReturnLand();
 					} else {
 						returnFailsafeTimer = setTimeout(finishReturnLand, 450);
+						partialReturnTimer = returnFailsafeTimer;
 					}
 				} else {
 					maybeStartEntrance();
 				}
 				rafId = requestAnimationFrame(renderFrame);
+				partialRafId = rafId;
 
 				cleanupScene = () => {
 					clearTimeout(loaderDelayTimer);
@@ -1663,15 +1699,38 @@
 					stepBackFn = null;
 					openFocusedFn = null;
 					rebuildLabelsFn = null;
+					partialRenderer = null;
+					partialRafId = 0;
+					partialLoaderTimer = null;
+					partialFailsafeTimer = null;
+					partialReturnTimer = null;
 				};
 			} catch {
-				onSwitchToGrid();
+				if (cleanupScene) {
+					cleanupScene();
+					cleanupScene = null;
+				} else {
+					disposePartial();
+				}
+				if (disposed) return;
+				if (artworkTransition.active?.direction === 'to-hall') {
+					artworkTransition.completeFlight();
+				}
+				if (onFallbackToGrid) {
+					onFallbackToGrid();
+				} else {
+					onSwitchToGrid();
+				}
 			}
 		})();
 
 		return () => {
 			disposed = true;
-			cleanupScene?.();
+			if (cleanupScene) {
+				cleanupScene();
+			} else {
+				disposePartial();
+			}
 		};
 	});
 </script>
