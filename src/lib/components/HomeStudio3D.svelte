@@ -15,6 +15,7 @@
 	import { studioLofi } from '$lib/stores/studioLofi.svelte';
 	import { artworkTransition, type FlyerRect } from '$lib/stores/artworkTransition.svelte';
 	import { isUntitledArtwork } from '$lib/utils/artwork';
+	import { hasStoredImageDimensions } from '$lib/studio3d/sizing';
 	import { buildStudioRoom } from '$lib/studio3d/room';
 	import { buildStudioProps } from '$lib/studio3d/props';
 	import {
@@ -555,6 +556,27 @@
 									// Warm muted multiplier so paintings sit naturally inside the dim lamp-lit studio
 									mat.color.setHex(0xded6ca);
 									mat.needsUpdate = true;
+								}
+								const texImg = tex.image as { width?: number; height?: number } | undefined;
+								if (texImg?.width && texImg?.height) {
+									const slot = slots.find((s) => s.artwork.id === artId);
+									if (slot) {
+										const stored = slot.artwork.images?.[0];
+										const missingStored = !hasStoredImageDimensions(stored?.width, stored?.height);
+										const trueRatio = texImg.width / texImg.height;
+										const currentRatio = slot.pw / Math.max(0.001, slot.ph);
+										if (missingStored || Math.abs(currentRatio - trueRatio) / trueRatio > 0.01) {
+											slot.resizeToDimensions(texImg.width, texImg.height);
+											if (focusedSlot && focusedSlot.artwork.id === artId) {
+												const pose = computeFocusPose(slot, camera.fov, camera.aspect);
+												nav.targetX = pose.x;
+												nav.targetY = pose.y;
+												nav.targetZ = pose.z;
+												nav.targetYaw = pose.yaw;
+												nav.targetPitch = pose.pitch;
+											}
+										}
+									}
 								}
 								onTexDone();
 							},

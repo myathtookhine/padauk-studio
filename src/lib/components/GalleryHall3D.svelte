@@ -15,6 +15,7 @@
 	import { galleryAudio } from '$lib/stores/galleryAudio.svelte';
 	import { artworkTransition, type FlyerRect } from '$lib/stores/artworkTransition.svelte';
 	import { isUntitledArtwork } from '$lib/utils/artwork';
+	import { fitPaintingSize, hasStoredImageDimensions } from '$lib/studio3d/sizing';
 	import type { Artwork, Locale } from '$types/studio';
 	import type * as ThreeTypes from 'three';
 
@@ -49,6 +50,7 @@
 		pw: number;
 		ph: number;
 		mesh: ThreeTypes.Mesh;
+		resizeToDimensions: (imgW: number, imgH: number) => void;
 	}
 
 	interface CameraPose {
@@ -488,24 +490,14 @@
 		}
 	}
 
-	function computeFrameSize(artwork: Artwork): { pw: number; ph: number } {
+	const HALL_MAX_W = 1.76;
+	const HALL_MAX_H = 1.76;
+
+	function computeFrameSize(artwork: Artwork, overrideW?: number, overrideH?: number) {
 		const img = artwork.images?.[0];
-		const rawAspect = img?.width && img?.height ? img.width / img.height : 4 / 5;
-		const aspect = Math.max(0.58, Math.min(1.75, rawAspect));
-
-		const MAX_W = 1.76;
-		const MAX_H = 1.76;
-		let pw: number;
-		let ph: number;
-
-		if (aspect >= 1) {
-			pw = MAX_W;
-			ph = Math.max(1.0, MAX_W / aspect);
-		} else {
-			ph = MAX_H;
-			pw = Math.max(1.0, MAX_H * aspect);
-		}
-		return { pw, ph };
+		const w = overrideW ?? img?.width;
+		const h = overrideH ?? img?.height;
+		return fitPaintingSize(w, h, HALL_MAX_W, HALL_MAX_H, 0.72);
 	}
 
 	$effect(() => {
@@ -877,6 +869,11 @@
 				);
 
 				// Unique artwork texture cache (loads each painting image only ONCE)
+				const slots: SlotMeta[] = [];
+				const raycastTargets: ThreeTypes.Mesh[] = [];
+				const loadedImageDims = new Map<string, { w: number; h: number }>();
+				let onArtworkResized: ((artworkId: string) => void) | null = null;
+
 				const textureLoader = new THREE.TextureLoader();
 				textureLoader.setCrossOrigin('anonymous');
 
@@ -980,6 +977,26 @@
 							mat.map = tex;
 							mat.color.set('#ffffff');
 							mat.needsUpdate = true;
+
+							const texImg = tex.image as { width?: number; height?: number } | undefined;
+							if (texImg?.width && texImg?.height) {
+								loadedImageDims.set(art.id, { w: texImg.width, h: texImg.height });
+								const stored = art.images?.[0];
+								const missingStored = !hasStoredImageDimensions(stored?.width, stored?.height);
+								const trueRatio = texImg.width / texImg.height;
+								let resizedAny = false;
+								for (const s of slots) {
+									if (s.artwork.id !== art.id) continue;
+									const currentRatio = s.pw / Math.max(0.001, s.ph);
+									if (missingStored || Math.abs(currentRatio - trueRatio) / trueRatio > 0.01) {
+										s.resizeToDimensions(texImg.width, texImg.height);
+										resizedAny = true;
+									}
+								}
+								if (resizedAny) {
+									onArtworkResized?.(art.id);
+								}
+							}
 							markTextureDone(art.id);
 						},
 						undefined,
@@ -1043,17 +1060,18 @@
 					});
 				}
 
-				const slots: SlotMeta[] = [];
-				const raycastTargets: ThreeTypes.Mesh[] = [];
-
 				const mountSlot = (
 					artwork: Artwork,
 					wall: 'outer' | 'inner',
 					angle: number
 				) => {
-					const { pw, ph } = computeFrameSize(artwork);
+					const knownDims = loadedImageDims.get(artwork.id);
+					const initSize = computeFrameSize(artwork, knownDims?.w, knownDims?.h);
+					let pw = initSize.pw;
+					let ph = initSize.ph;
 					const group = new THREE.Group();
 					const radius = wall === 'outer' ? R - 0.02 : RIN + 0.02;
+					const wallSign: 1 | -1 = wall === 'outer' ? 1 : -1;
 					const px = radius * Math.cos(angle);
 					const pz = radius * Math.sin(angle);
 					group.position.set(px, 0, pz);
@@ -1065,7 +1083,7 @@
 					}
 
 					// 1. Curved 3000K warm-white museum track-light wall wash
-					const glowGeo = createCurvedGlowGeo(pw, ph, radius, wall === 'outer' ? 1 : -1);
+					const glowGeo = createCurvedGlowGeo(pw, ph, radius, wallSign);
 					const glowMesh = new THREE.Mesh(glowGeo, glowMat);
 					glowMesh.position.set(0, PY + 0.3 * ph, 0.005);
 					group.add(glowMesh);
@@ -1114,14 +1132,65 @@
 					}
 
 					// 6. Forgiving invisible tap hitbox extending around frame for easier mobile tapping
-					const hitPadGeo = track(new THREE.PlaneGeometry(pw + 0.34, ph + 0.34));
+					const hitPadGeo = track(
+						new THREE.PlaneGeometry(Math.max(initSize.hitW, pw + 0.34), Math.max(initSize.hitH, ph + 0.34))
+					);
 					const hitPadMesh = new THREE.Mesh(hitPadGeo, hitPadMat);
 					hitPadMesh.position.set(0, PY, 0.084);
 					group.add(hitPadMesh);
 
 					scene.add(group);
 
-					const slot: SlotMeta = { artwork, wall, angle, pw, ph, mesh: printMesh };
+					const slot: SlotMeta = {
+						artwork,
+						wall,
+						angle,
+						pw,
+						ph,
+						mesh: printMesh,
+						resizeToDimensions(imgW: number, imgH: number) {
+							const next = computeFrameSize(artwork, imgW, imgH);
+							pw = next.pw;
+							ph = next.ph;
+							slot.pw = pw;
+							slot.ph = ph;
+
+							const nextFrameW = pw + 0.088;
+							const nextFrameH = ph + 0.088;
+
+							glowMesh.geometry.dispose();
+							glowMesh.geometry = createCurvedGlowGeo(pw, ph, radius, wallSign);
+							glowMesh.position.set(0, PY + 0.3 * ph, 0.005);
+
+							shadowMesh.geometry.dispose();
+							shadowMesh.geometry = track(new THREE.PlaneGeometry(pw * 1.24, ph * 1.18));
+
+							frameMesh.geometry.dispose();
+							frameMesh.geometry = track(new THREE.BoxGeometry(nextFrameW, nextFrameH, 0.064));
+
+							topBevelMesh.geometry.dispose();
+							topBevelMesh.geometry = track(new THREE.BoxGeometry(nextFrameW, 0.01, 0.066));
+							topBevelMesh.position.set(0, PY + nextFrameH / 2 - 0.005, 0.045);
+
+							matteMesh.geometry.dispose();
+							matteMesh.geometry = track(new THREE.BoxGeometry(pw + 0.026, ph + 0.026, 0.07));
+
+							printMesh.geometry.dispose();
+							printMesh.geometry = track(new THREE.PlaneGeometry(pw, ph));
+
+							hitPadMesh.geometry.dispose();
+							hitPadMesh.geometry = track(
+								new THREE.PlaneGeometry(
+									Math.max(next.hitW, pw + 0.34),
+									Math.max(next.hitH, ph + 0.34)
+								)
+							);
+
+							if (labelMesh) {
+								labelMesh.position.set(-pw / 2 + labelW / 2, PY - ph / 2 - 0.34, 0.022);
+							}
+						}
+					};
 					printMesh.userData.slot = slot;
 					hitPadMesh.userData.slot = slot;
 					slots.push(slot);
@@ -1361,6 +1430,12 @@
 					cursorPillVisible = false;
 					const targetPose = getFocusPose(slot, pose.th);
 					startGlideTo(targetPose);
+				};
+
+				onArtworkResized = (artworkId: string) => {
+					if (focusedSlot && focusedSlot.artwork.id === artworkId) {
+						startGlideTo(getFocusPose(focusedSlot, pose.th));
+					}
 				};
 
 				const stepBack = () => {

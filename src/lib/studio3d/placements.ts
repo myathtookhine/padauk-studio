@@ -1,6 +1,7 @@
 import type * as ThreeTypes from 'three';
 import type { Artwork } from '$types/studio';
 import { ROOM_BOUNDS } from './room';
+import { fitPaintingSize } from './sizing';
 
 type THREEModule = typeof ThreeTypes;
 
@@ -26,6 +27,7 @@ export interface StudioArtworkSlot {
 	ph: number;
 	worldCenter: ThreeTypes.Vector3;
 	worldNormal: ThreeTypes.Vector3;
+	resizeToDimensions: (imgW: number, imgH: number) => void;
 }
 
 /**
@@ -101,17 +103,6 @@ export function selectStudioArtworks(
 	return selected;
 }
 
-function computeCanvasSize(artwork: Artwork, maxDim: number): { pw: number; ph: number } {
-	const img = artwork.images?.[0];
-	const rawAspect = img?.width && img?.height ? img.width / img.height : 4 / 5;
-	const aspect = Math.max(0.58, Math.min(1.75, rawAspect));
-
-	if (aspect >= 1) {
-		return { pw: maxDim, ph: Math.max(maxDim * 0.56, maxDim / aspect) };
-	}
-	return { pw: Math.max(maxDim * 0.56, maxDim * aspect), ph: maxDim };
-}
-
 export interface BuiltArtworks {
 	group: ThreeTypes.Group;
 	slots: StudioArtworkSlot[];
@@ -149,13 +140,22 @@ export function buildStudioArtworks(
 		color: 0x3b2c20,
 		roughness: 0.88
 	});
+	const hitPadMat = new THREE.MeshBasicMaterial({
+		transparent: true,
+		opacity: 0,
+		depthWrite: false
+	});
 
 	const placedArtworks = selectStudioArtworks(artworks, pinnedArtworkId);
 
 	placedArtworks.forEach((artwork, index) => {
 		const anchor = STUDIO_ANCHORS[index];
-		const { pw, ph } = computeCanvasSize(artwork, anchor.maxDim);
+		const img = artwork.images?.[0];
+		const initialDims = fitPaintingSize(img?.width, img?.height, anchor.maxDim, anchor.maxDim);
+		let pw = initialDims.pw;
+		let ph = initialDims.ph;
 		const depth = anchor.framed ? 0.042 : 0.034;
+		const frameBorder = 0.042;
 
 		const artGroup = new THREE.Group();
 		artGroup.position.set(anchor.x, anchor.y, anchor.z);
@@ -165,25 +165,21 @@ export function buildStudioArtworks(
 		const tiltPivot = new THREE.Group();
 		tiltPivot.rotation.x = anchor.tiltX;
 
-		const localCenterY = anchor.kind === 'wall' ? 0 : ph / 2;
+		const getLocalCenterY = (h: number) => (anchor.kind === 'wall' ? 0 : h / 2);
+		const localCenterY = getLocalCenterY(ph);
 
 		// Stretched canvas body / slim studio frame
-		if (anchor.framed) {
-			const frameBorder = 0.042;
-			const frameMesh = new THREE.Mesh(
-				new THREE.BoxGeometry(pw + frameBorder * 2, ph + frameBorder * 2, depth),
-				woodFrameMat
-			);
-			frameMesh.position.set(0, localCenterY, depth / 2);
-			tiltPivot.add(frameMesh);
-		} else {
-			const canvasBox = new THREE.Mesh(
-				new THREE.BoxGeometry(pw, ph, depth),
-				[canvasEdgeMat, canvasEdgeMat, canvasEdgeMat, canvasEdgeMat, canvasEdgeMat, backingMat]
-			);
-			canvasBox.position.set(0, localCenterY, depth / 2);
-			tiltPivot.add(canvasBox);
-		}
+		const bodyMesh = anchor.framed
+			? new THREE.Mesh(
+					new THREE.BoxGeometry(pw + frameBorder * 2, ph + frameBorder * 2, depth),
+					woodFrameMat
+				)
+			: new THREE.Mesh(
+					new THREE.BoxGeometry(pw, ph, depth),
+					[canvasEdgeMat, canvasEdgeMat, canvasEdgeMat, canvasEdgeMat, canvasEdgeMat, backingMat]
+				);
+		bodyMesh.position.set(0, localCenterY, depth / 2);
+		tiltPivot.add(bodyMesh);
 
 		// Artwork image plane (MeshStandardMaterial responds naturally to the cozy lamp-lit room)
 		const artMat = new THREE.MeshStandardMaterial({
@@ -197,18 +193,30 @@ export function buildStudioArtworks(
 		artMesh.position.set(0, localCenterY, depth + 0.003);
 		tiltPivot.add(artMesh);
 
+		// Comfortable invisible tap target so thin panoramic/strip paintings stay easy to tap
+		const hitMesh = new THREE.Mesh(
+			new THREE.PlaneGeometry(initialDims.hitW, initialDims.hitH),
+			hitPadMat
+		);
+		hitMesh.position.set(0, localCenterY, depth + 0.005);
+		tiltPivot.add(hitMesh);
+
 		artGroup.add(tiltPivot);
 		group.add(artGroup);
 
 		// Compute exact world center & outward normal for perpendicular zoom-in focus
-		artGroup.updateMatrixWorld(true);
 		const worldCenter = new THREE.Vector3();
-		artMesh.getWorldPosition(worldCenter);
-
 		const worldNormal = new THREE.Vector3(0, 0, 1);
 		const worldQuat = new THREE.Quaternion();
-		artMesh.getWorldQuaternion(worldQuat);
-		worldNormal.applyQuaternion(worldQuat).normalize();
+
+		const syncWorldPose = () => {
+			artGroup.updateMatrixWorld(true);
+			artMesh.getWorldPosition(worldCenter);
+			worldNormal.set(0, 0, 1);
+			artMesh.getWorldQuaternion(worldQuat);
+			worldNormal.applyQuaternion(worldQuat).normalize();
+		};
+		syncWorldPose();
 
 		const slot: StudioArtworkSlot = {
 			artwork,
@@ -218,11 +226,37 @@ export function buildStudioArtworks(
 			pw,
 			ph,
 			worldCenter,
-			worldNormal
+			worldNormal,
+			resizeToDimensions(imgW: number, imgH: number) {
+				const next = fitPaintingSize(imgW, imgH, anchor.maxDim, anchor.maxDim);
+				pw = next.pw;
+				ph = next.ph;
+				slot.pw = pw;
+				slot.ph = ph;
+
+				const nextCenterY = getLocalCenterY(ph);
+
+				bodyMesh.geometry.dispose();
+				bodyMesh.geometry = anchor.framed
+					? new THREE.BoxGeometry(pw + frameBorder * 2, ph + frameBorder * 2, depth)
+					: new THREE.BoxGeometry(pw, ph, depth);
+				bodyMesh.position.y = nextCenterY;
+
+				artMesh.geometry.dispose();
+				artMesh.geometry = new THREE.PlaneGeometry(pw, ph);
+				artMesh.position.y = nextCenterY;
+
+				hitMesh.geometry.dispose();
+				hitMesh.geometry = new THREE.PlaneGeometry(next.hitW, next.hitH);
+				hitMesh.position.y = nextCenterY;
+
+				syncWorldPose();
+			}
 		};
 
 		artMesh.userData.slot = slot;
-		raycastTargets.push(artMesh);
+		hitMesh.userData.slot = slot;
+		raycastTargets.push(artMesh, hitMesh);
 		slots.push(slot);
 	});
 
