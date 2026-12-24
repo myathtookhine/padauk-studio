@@ -271,7 +271,7 @@
 
 		if (pendingDragId && !draggedId) {
 			const moved = Math.hypot(e.clientX - pressStartX, e.clientY - pressStartY);
-			if (moved > 8) {
+			if (moved > 12) {
 				clearHoldTimer();
 				detachPointerListeners();
 				activePointerId = null;
@@ -325,26 +325,19 @@
 		if (e.pointerType === 'mouse' && e.button !== 0) return;
 
 		e.stopPropagation();
-		if (e.pointerType === 'mouse') e.preventDefault();
+		e.preventDefault();
 
 		clearHoldTimer();
 		activePointerId = e.pointerId;
 		pressStartX = e.clientX;
 		pressStartY = e.clientY;
-		attachPointerListeners();
-
-		if (e.pointerType === 'mouse') {
-			activatePointerDrag(id, e.clientY);
-		} else {
-			pendingDragId = id;
-			const startY = e.clientY;
-			holdTimer = setTimeout(() => {
-				if (pendingDragId === id) {
-					pendingDragId = null;
-					activatePointerDrag(id, startY);
-				}
-			}, 140);
+		try {
+			(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+		} catch {
+			// Ignore if synthetic or unsupported
 		}
+		attachPointerListeners();
+		activatePointerDrag(id, e.clientY);
 	}
 
 	function startRowPointerDown(e: PointerEvent, id: string) {
@@ -354,6 +347,7 @@
 		const target = e.target as HTMLElement | null;
 		if (target?.closest('button')) return;
 
+		const rowEl = e.currentTarget as HTMLElement;
 		clearHoldTimer();
 		activePointerId = e.pointerId;
 		pressStartX = e.clientX;
@@ -365,9 +359,14 @@
 		holdTimer = setTimeout(() => {
 			if (pendingDragId === id) {
 				pendingDragId = null;
+				try {
+					rowEl.setPointerCapture(e.pointerId);
+				} catch {
+					// Ignore if pointer already ended
+				}
 				activatePointerDrag(id, startY);
 			}
-		}, 300);
+		}, 260);
 	}
 
 	function handleRowClickCapture(e: MouseEvent) {
@@ -413,14 +412,17 @@
 				style:min-height={draggedId === item.id ? `${floatingHeight}px` : undefined}
 				onpointerdown={(e) => startRowPointerDown(e, item.id)}
 				onclickcapture={handleRowClickCapture}
+				oncontextmenu={(e) => {
+					if (draggedId || pendingDragId) e.preventDefault();
+				}}
 			>
 				{#if draggedId === item.id}
 					<div class="ghost-slot" aria-hidden="true">
 						<span class="ghost-slot__badge">#{idx + 1}</span>
 						<span>Drop here</span>
 					</div>
-				{:else}
-					<div class="lab-row__main">
+				{/if}
+				<div class="lab-row__main">
 						{#if items.length > 1}
 							<span
 								class="drag-handle"
@@ -510,7 +512,6 @@
 							<PencilSimple size={15} />
 						</Button>
 					</div>
-				{/if}
 			</div>
 		{/each}
 	</div>
@@ -636,6 +637,7 @@
 	}
 
 	.lab-row {
+		position: relative;
 		display: flex;
 		flex-direction: column;
 		gap: 0.75rem;
@@ -643,6 +645,9 @@
 		border-radius: var(--radius-md);
 		background-color: var(--bg-surface);
 		border: 1px solid var(--border-subtle);
+		user-select: none;
+		-webkit-user-select: none;
+		-webkit-touch-callout: none;
 		transition: border-color var(--duration-fast) var(--ease-out);
 
 		&:hover {
@@ -662,12 +667,18 @@
 	.lab-row--ghost {
 		background-color: rgba(250, 179, 4, 0.05);
 		border: 1.5px dashed rgba(250, 179, 4, 0.5);
-		justify-content: center;
-		align-items: center;
+		touch-action: none;
+	}
+
+	.lab-row--ghost > .lab-row__main,
+	.lab-row--ghost > .lab-row__actions {
+		visibility: hidden;
 		pointer-events: none;
 	}
 
 	.ghost-slot {
+		position: absolute;
+		inset: 0;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -676,6 +687,7 @@
 		font-weight: 600;
 		color: var(--color-primary);
 		opacity: 0.9;
+		pointer-events: none;
 	}
 
 	.ghost-slot__badge {
@@ -711,15 +723,16 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		width: 28px;
+		width: 36px;
 		min-height: 44px;
 		color: var(--text-subtle);
 		cursor: grab;
 		flex-shrink: 0;
-		margin-left: -0.35rem;
+		margin-left: -0.45rem;
 		touch-action: none;
 		user-select: none;
 		-webkit-user-select: none;
+		-webkit-touch-callout: none;
 		transition: color var(--duration-fast) var(--ease-out);
 
 		&:hover {

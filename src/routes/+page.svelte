@@ -43,6 +43,42 @@
 		};
 	});
 
+	function sameArtworkList(a: Artwork[], b: Artwork[]): boolean {
+		if (a.length !== b.length) return false;
+		for (let i = 0; i < a.length; i++) {
+			const x = a[i];
+			const y = b[i];
+			if (
+				x.id !== y.id ||
+				x.updated_at !== y.updated_at ||
+				x.sort_order !== y.sort_order ||
+				x.featured !== y.featured ||
+				x.slug !== y.slug ||
+				x.title_en !== y.title_en ||
+				x.title_my !== y.title_my ||
+				x.images?.[0]?.url !== y.images?.[0]?.url
+			) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	function sameCategoryList(a: Category[], b: Category[]): boolean {
+		if (a.length !== b.length) return false;
+		for (let i = 0; i < a.length; i++) {
+			if (
+				a[i].id !== b[i].id ||
+				a[i].sort_order !== b[i].sort_order ||
+				a[i].name_en !== b[i].name_en ||
+				a[i].name_my !== b[i].name_my
+			) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	async function loadGallery() {
 		const supabase = getSupabase();
 		if (!supabase) {
@@ -66,8 +102,14 @@
 
 			const nextArtworks = (artRes.data as Artwork[]) ?? [];
 			const nextCategories = (catRes.data as Category[]) ?? [];
-			artworks = nextArtworks;
-			categories = nextCategories;
+			// Keep existing array references when unchanged so GalleryHall3D does not
+			// tear down and rebuild its WebGL scene & scroll listeners mid-interaction.
+			if (!sameArtworkList(artworks, nextArtworks)) {
+				artworks = nextArtworks;
+			}
+			if (!sameCategoryList(categories, nextCategories)) {
+				categories = nextCategories;
+			}
 			galleryView.setCache(nextArtworks, nextCategories);
 			if (activeCategory === 'all' && nextArtworks.some((a) => a.featured)) {
 				activeCategory = 'featured';

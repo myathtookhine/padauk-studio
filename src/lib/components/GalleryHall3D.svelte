@@ -1267,6 +1267,10 @@
 						stepBack();
 						return;
 					}
+					if (glideActive) {
+						glideActive = false;
+						targetTh = pose.th;
+					}
 					introActive = false;
 					const D = getWalkOffset();
 					targetTh = (Math.round((targetTh - D) / STEP) - dir) * STEP + D;
@@ -1310,6 +1314,10 @@
 						stepBack();
 						return;
 					}
+					if (glideActive) {
+						glideActive = false;
+						targetTh = pose.th;
+					}
 					introActive = false;
 					const delta = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
 					targetTh -= delta * 0.0016;
@@ -1341,6 +1349,11 @@
 								ptrStartX = e.clientX;
 								ptrStartY = e.clientY;
 								return;
+							}
+							if (glideActive) {
+								glideActive = false;
+								targetTh = pose.th;
+								ptrStartTh = pose.th;
 							}
 							introActive = false;
 						}
