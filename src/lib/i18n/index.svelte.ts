@@ -20,10 +20,26 @@ const dictionary = {
 			emptySubtitle: 'Paintings and visual works will appear here once published.',
 			openAdmin: 'Open Admin',
 			category: 'Category',
+			artist: 'Artist',
 			medium: 'Medium',
 			dimensions: 'Dimensions',
 			year: 'Year',
+			edition: 'Edition',
+			price: 'Price',
+			status: 'Status',
 			story: 'Notes',
+			availability: {
+				available: 'Available',
+				sold: 'Sold',
+				not_for_sale: 'Not For Sale',
+				reserved: 'Reserved'
+			},
+			inquire: 'Inquire about this artwork',
+			inquireTitle: 'Inquire about this artwork',
+			inquireSubtitle: 'Connect directly with the studio to ask about availability, framing, or shipping.',
+			inquireCopyRef: 'Copy artwork reference',
+			inquireRefCopied: 'Artwork title & link copied',
+			inquireNoContacts: 'No contact links have been added yet.',
 			viewFullscreen: 'View full screen',
 			closeFullscreen: 'Close full screen',
 			zoomIn: 'Zoom in',
@@ -64,12 +80,14 @@ const dictionary = {
 			status: {
 				live: 'Live',
 				experiment: 'Experiment',
-				archived: 'Archived'
+				archived: 'Archived',
+				draft: 'Draft'
 			}
 		},
 		about: {
 			title: `About ${studioConfig.name}`,
 			subtitle: 'Independent art studio and creative coding lab.',
+			artistLabel: 'Artist',
 			contact: 'Contact',
 			socials: 'Socials'
 		},
@@ -118,10 +136,26 @@ const dictionary = {
 			emptySubtitle: 'ပန်းချီကားများ တင်ပြီးပါက ဤနေရာတွင် ပြသပေးပါမည်။',
 			openAdmin: 'Admin ဖွင့်ရန်',
 			category: 'အမျိုးအစား',
+			artist: 'ပန်းချီဆရာ',
 			medium: 'အသုံးပြုပစ္စည်း',
 			dimensions: 'အရွယ်အစား',
 			year: 'ခုနှစ်',
+			edition: 'Edition',
+			price: 'ဈေးနှုန်း',
+			status: 'အခြေအနေ',
 			story: 'မှတ်စု',
+			availability: {
+				available: 'ဝယ်ယူနိုင်',
+				sold: 'ရောင်းပြီး',
+				not_for_sale: 'Not For Sale',
+				reserved: 'ကြိုတင်မှာထား'
+			},
+			inquire: 'ဤပန်းချီကားအကြောင်း မေးမြန်းရန်',
+			inquireTitle: 'ပန်းချီကားအကြောင်း မေးမြန်းရန်',
+			inquireSubtitle: 'ပန်းချီကားအခြေအနေ၊ ဘောင်ခတ်ခြင်းနှင့် ပို့ဆောင်ရေးအတွက် စတူဒီယိုသို့ တိုက်ရိုက်ဆက်သွယ်နိုင်ပါသည်။',
+			inquireCopyRef: 'ပန်းချီကားအမည်နှင့် လင့်ခ်ကူးယူရန်',
+			inquireRefCopied: 'ပန်းချီကားအမည်နှင့် လင့်ခ်ကို ကူးယူပြီးပါပြီ',
+			inquireNoContacts: 'ဆက်သွယ်ရန်လင့်ခ်များ မထည့်သွင်းရသေးပါ။',
 			viewFullscreen: 'အပြည့်ကြည့်ရန်',
 			closeFullscreen: 'အပြည့်ကြည့်မှု ပိတ်ရန်',
 			zoomIn: 'ချဲ့ကြည့်ရန်',
@@ -162,12 +196,14 @@ const dictionary = {
 			status: {
 				live: 'အသုံးပြုနိုင်',
 				experiment: 'စမ်းသပ်ချက်',
-				archived: 'သိမ်းဆည်းထား'
+				archived: 'သိမ်းဆည်းထား',
+				draft: 'မူကြမ်း'
 			}
 		},
 		about: {
 			title: 'ပိတောက်စတူဒီယို အကြောင်း',
 			subtitle: 'တစ်ကိုယ်တော် ပန်းချီစတူဒီယိုနှင့် ဖန်တီးမှုစမ်းသပ်ခန်း။',
+			artistLabel: 'ပန်းချီဆရာ',
 			contact: 'ဆက်သွယ်ရန်',
 			socials: 'လူမှုကွန်ရက်'
 		},

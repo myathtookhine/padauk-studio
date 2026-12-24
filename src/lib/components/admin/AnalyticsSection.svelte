@@ -611,7 +611,7 @@
 		<VisitorsChart points={chartPoints} />
 
 		<!-- Row 1: Top Artworks + Audience Snapshot (Collapsible) -->
-		<div class="detail-grid">
+		<div class={['detail-grid', !openCards.artworks && !openCards.audience && 'detail-grid--stretch']}>
 			<div class="panel">
 				<button
 					type="button"
@@ -711,7 +711,7 @@
 						<div class="panel__title-row">
 							<h3>Audience Snapshot</h3>
 						</div>
-						<p>New vs returning, devices, OS, browsers, language, and referrers.</p>
+						<p>Visitors, devices, browsers, and referrers.</p>
 					</div>
 					<span class={['panel__chevron', openCards.audience && 'panel__chevron--open']} aria-hidden="true">
 						<CaretDown size={16} weight="bold" />
@@ -911,7 +911,7 @@
 		</div>
 
 		<!-- Row 2: Category Interest + Lab Project Clicks (Collapsible) -->
-		<div class="detail-grid">
+		<div class={['detail-grid', !openCards.categories && !openCards.lab && 'detail-grid--stretch']}>
 			<div class="panel">
 				<button
 					type="button"
@@ -1266,6 +1266,14 @@
 		grid-template-columns: 1fr;
 		gap: 1rem;
 		align-items: start;
+	}
+
+	.detail-grid--stretch {
+		align-items: stretch;
+	}
+
+	.detail-grid--stretch .panel__trigger {
+		height: 100%;
 	}
 
 	@media (min-width: 768px) {

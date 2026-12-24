@@ -6,21 +6,26 @@
 	import ArrowUp from 'phosphor-svelte/lib/ArrowUp';
 	import ArrowDown from 'phosphor-svelte/lib/ArrowDown';
 	import Link from 'phosphor-svelte/lib/Link';
+	import UploadSimple from 'phosphor-svelte/lib/UploadSimple';
+	import User from 'phosphor-svelte/lib/User';
 	import Button from '$components/ui/Button.svelte';
 	import Input from '$components/ui/Input.svelte';
 	import Textarea from '$components/ui/Textarea.svelte';
+	import Select from '$components/ui/Select.svelte';
 	import Tabs from '$components/ui/Tabs.svelte';
 	import Switch from '$components/ui/Switch.svelte';
 	import Alert from '$components/ui/Alert.svelte';
 	import Modal from '$components/ui/Modal.svelte';
 	import Skeleton from '$components/ui/Skeleton.svelte';
 	import SocialIcon from '$components/SocialIcon.svelte';
+	import ImageCropModal from '$components/admin/ImageCropModal.svelte';
 	import { SOCIAL_ICON_OPTIONS, getSocialIcon } from '$lib/config/social-icons';
 	import { getSupabase } from '$lib/supabase';
 	import { studioConfig } from '$lib/config/studio.config';
+	import { uploadStudioImage, removeStudioMedia } from '$lib/utils/image';
 	import { toast } from '$lib/stores/toast.svelte';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
-	import type { StudioSettings, SocialLink } from '$types/studio';
+	import type { StudioSettings, SocialLink, CurrencyCode } from '$types/studio';
 
 	interface EditableSocial {
 		id: string;
@@ -35,6 +40,16 @@
 	let taglineMy = $state('');
 	let aboutEn = $state('');
 	let aboutMy = $state('');
+	let artistNameEn = $state('');
+	let artistNameMy = $state('');
+	let artistAvatarUrl = $state('');
+	let artistBioEn = $state('');
+	let artistBioMy = $state('');
+	let defaultCurrency = $state<CurrencyCode>('MMK');
+	let uploadedAvatars: string[] = [];
+	let avatarCropFile = $state<File | null>(null);
+	let avatarCropOpen = $state(false);
+	let avatarUploading = $state(false);
 	let email = $state('');
 	let socials = $state<EditableSocial[]>([]);
 	let enableProducts = $state(false);
@@ -54,8 +69,8 @@
 	let socialSubmitted = $state(false);
 	let socialUrlTouched = $state(false);
 
-	const enEmptyCount = $derived([taglineEn, aboutEn].filter((v) => !v.trim()).length);
-	const myEmptyCount = $derived([taglineMy, aboutMy].filter((v) => !v.trim()).length);
+	const enEmptyCount = $derived([taglineEn, aboutEn, artistNameEn, artistBioEn].filter((v) => !v.trim()).length);
+	const myEmptyCount = $derived([taglineMy, aboutMy, artistNameMy, artistBioMy].filter((v) => !v.trim()).length);
 
 	const langTabs = $derived([
 		{ id: 'en', label: enEmptyCount > 0 ? `English (${enEmptyCount} empty)` : 'English' },
@@ -117,6 +132,13 @@
 		taglineMy = row.tagline_my || '';
 		aboutEn = row.about_en || '';
 		aboutMy = row.about_my || '';
+		artistNameEn = row.artist_name_en || '';
+		artistNameMy = row.artist_name_my || '';
+		artistAvatarUrl = row.artist_avatar_url || '';
+		uploadedAvatars = artistAvatarUrl ? [artistAvatarUrl] : [];
+		artistBioEn = row.artist_bio_en || '';
+		artistBioMy = row.artist_bio_my || '';
+		defaultCurrency = row.default_currency === 'USD' ? 'USD' : 'MMK';
 		email = row.email || '';
 		enableProducts = Boolean(row.enable_products);
 
@@ -235,6 +257,45 @@
 		toast.info('Link removed — click Save Settings to save.');
 	}
 
+	function handleAvatarSelect(e: Event) {
+		const input = e.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		if (!file) return;
+		input.value = '';
+		if (!file.type.startsWith('image/')) {
+			toast.warning('Please select an image file.');
+			return;
+		}
+		avatarCropFile = file;
+		avatarCropOpen = true;
+	}
+
+	async function handleAvatarCropped(croppedFile: File) {
+		avatarUploading = true;
+		try {
+			const uploaded = await uploadStudioImage(croppedFile, 'misc', 800);
+			artistAvatarUrl = uploaded.url;
+			uploadedAvatars.push(uploaded.url);
+			avatarCropOpen = false;
+			avatarCropFile = null;
+			toast.info('Profile photo uploaded — click Save Settings to save.');
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : 'Upload failed');
+		} finally {
+			avatarUploading = false;
+		}
+	}
+
+	function handleAvatarCropCancel() {
+		avatarCropOpen = false;
+		avatarCropFile = null;
+	}
+
+	function removeAvatar() {
+		artistAvatarUrl = '';
+		toast.info('Profile photo removed — click Save Settings to save.');
+	}
+
 	async function handleSave(e: SubmitEvent) {
 		e.preventDefault();
 		formSubmitted = true;
@@ -265,6 +326,7 @@
 				};
 			});
 
+		const ownedAvatars = [...uploadedAvatars];
 		const { error } = await supabase.from('studio_settings').upsert({
 			id: 'default',
 			studio_name: studioName.trim() || studioConfig.name,
@@ -272,6 +334,12 @@
 			tagline_my: taglineMy.trim(),
 			about_en: aboutEn.trim(),
 			about_my: aboutMy.trim(),
+			artist_name_en: artistNameEn.trim(),
+			artist_name_my: artistNameMy.trim(),
+			artist_avatar_url: artistAvatarUrl.trim(),
+			artist_bio_en: artistBioEn.trim(),
+			artist_bio_my: artistBioMy.trim(),
+			default_currency: defaultCurrency,
 			email: email.trim(),
 			socials: cleanedSocials,
 			enable_products: enableProducts,
@@ -282,6 +350,11 @@
 		if (error) {
 			toast.error(error.message);
 			return;
+		}
+		uploadedAvatars = artistAvatarUrl ? [artistAvatarUrl] : [];
+		const staleAvatars = ownedAvatars.filter((u) => u && u !== artistAvatarUrl);
+		if (staleAvatars.length > 0) {
+			await removeStudioMedia(staleAvatars);
 		}
 		toast.success('Studio settings saved');
 	}
@@ -325,19 +398,62 @@
 						<EnvelopeSimple size={18} />
 					{/snippet}
 				</Input>
+
+				<Select
+					label="Default Currency"
+					bind:value={defaultCurrency}
+					options={[
+						{ value: 'MMK', label: 'MMK (Myanmar Kyat)' },
+						{ value: 'USD', label: 'USD (US Dollar)' }
+					]}
+				/>
 			</div>
+
+			<section class="artist-avatar-card">
+				<div class="artist-avatar-preview">
+					{#if artistAvatarUrl}
+						<img src={artistAvatarUrl} alt={artistNameEn || 'Artist profile'} />
+					{:else}
+						<User size={28} />
+					{/if}
+				</div>
+				<div class="artist-avatar-meta">
+					<h2>Artist Profile Photo</h2>
+					<p>1:1 square portrait shown on your About page.</p>
+					<div class="artist-avatar-actions">
+						<label class="avatar-upload-btn">
+							<UploadSimple size={15} weight="bold" />
+							<span>{artistAvatarUrl ? 'Change Photo' : 'Upload Photo'}</span>
+							<input
+								type="file"
+								accept="image/*"
+								class="sr-only-input"
+								disabled={avatarUploading}
+								onchange={handleAvatarSelect}
+							/>
+						</label>
+						{#if artistAvatarUrl}
+							<Button variant="ghost" size="sm" onclick={removeAvatar}>Remove</Button>
+						{/if}
+					</div>
+				</div>
+			</section>
 
 			<Tabs items={langTabs} bind:active={langTab} variant="underline" />
 
 			{#if langTab === 'en'}
 				<div class="lang-fields">
 					<Input label="Tagline" bind:value={taglineEn} placeholder="Independent art studio & creative lab" />
-					<Textarea label="About" bind:value={aboutEn} rows={4} maxlength={1000} showCount />
+					<Textarea label="About Studio" bind:value={aboutEn} rows={4} maxlength={1000} showCount />
+					<Input label="Artist Name" bind:value={artistNameEn} placeholder="Artist MHK" />
+					<Textarea label="Artist Bio" bind:value={artistBioEn} rows={3} maxlength={800} showCount />
 				</div>
 			{:else}
 				<div class="lang-fields" lang="my">
 					<Input label="စာတန်းတို (မြန်မာ)" bind:value={taglineMy} placeholder="တစ်ကိုယ်တော် ပန်းချီစတူဒီယို" />
-					<Textarea label="အကြောင်းအရာ (မြန်မာ)" bind:value={aboutMy} rows={4} maxlength={1000} showCount />
+					<Textarea label="စတူဒီယိုအကြောင်း (မြန်မာ)" bind:value={aboutMy} rows={4} maxlength={1000} showCount />
+					<Input label="ပန်းချီဆရာအမည် (မြန်မာ)" bind:value={artistNameMy} placeholder="Artist MHK" />
+					<Textarea label="ပန်းချီဆရာအကြောင်း (မြန်မာ)" bind:value={artistBioMy} rows={3} maxlength={800} showCount />
 				</div>
 			{/if}
 
@@ -507,6 +623,16 @@
 		</div>
 	{/snippet}
 </Modal>
+
+<ImageCropModal
+	bind:open={avatarCropOpen}
+	file={avatarCropFile}
+	lockedAspect="1:1"
+	confirmLabel="Crop & Upload"
+	busy={avatarUploading}
+	onconfirm={handleAvatarCropped}
+	oncancel={handleAvatarCropCancel}
+/>
 
 <style>
 	.settings-page {
@@ -777,5 +903,97 @@
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
+	}
+
+	.artist-avatar-card {
+		display: flex;
+		align-items: center;
+		gap: 1.15rem;
+		padding: 1rem 1.15rem;
+		border-radius: var(--radius-md);
+		background-color: var(--bg-base);
+		border: 1px solid var(--border-subtle);
+	}
+
+	.artist-avatar-preview {
+		width: 76px;
+		height: 76px;
+		border-radius: var(--radius-pill);
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-default);
+		overflow: hidden;
+		flex-shrink: 0;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		color: var(--text-muted);
+	}
+
+	.artist-avatar-preview img {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+		display: block;
+	}
+
+	.artist-avatar-meta {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+		min-width: 0;
+	}
+
+	.artist-avatar-meta h2 {
+		font-size: var(--text-sm);
+		font-weight: 600;
+		color: var(--text-primary);
+	}
+
+	.artist-avatar-meta p {
+		font-size: var(--text-xs);
+		color: var(--text-muted);
+	}
+
+	.artist-avatar-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem;
+		margin-top: 0.35rem;
+	}
+
+	.avatar-upload-btn {
+		position: relative;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4rem;
+		min-height: 34px;
+		padding: 0 0.85rem;
+		border-radius: var(--radius-sm);
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-default);
+		color: var(--text-primary);
+		font-size: var(--text-xs);
+		font-weight: 600;
+		cursor: pointer;
+		transition:
+			border-color var(--duration-fast) var(--ease-out),
+			background-color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			border-color: var(--color-primary);
+			background-color: var(--bg-elevated);
+		}
+	}
+
+	.sr-only-input {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip: rect(0, 0, 0, 0);
+		border: 0;
 	}
 </style>

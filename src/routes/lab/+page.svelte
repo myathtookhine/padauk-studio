@@ -43,6 +43,7 @@
 			const { data } = await supabase
 				.from('lab_items')
 				.select('*')
+				.neq('status', 'draft')
 				.order('sort_order', { ascending: true })
 				.order('created_at', { ascending: false });
 			labItems = (data as LabItem[]) ?? [];

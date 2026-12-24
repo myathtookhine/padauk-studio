@@ -47,6 +47,18 @@
 					`${studioConfig.name} သည် ကိုယ်ပိုင်ပန်းချီကားများ၊ အနုပညာဖန်တီးမှုများနှင့် အွန်လိုင်းပရောဂျက် စမ်းသပ်ချက်များကို စုစည်းပြသရာ တစ်ကိုယ်တော် စတူဒီယိုဖြစ်ပါသည်။`
 				)
 	);
+
+	const artistName = $derived(
+		settings ? i18n.pick(settings.artist_name_en, settings.artist_name_my) : ''
+	);
+
+	const artistBio = $derived(
+		settings ? i18n.pick(settings.artist_bio_en, settings.artist_bio_my) : ''
+	);
+
+	const hasArtistProfile = $derived(
+		Boolean(settings?.artist_avatar_url || artistName || artistBio)
+	);
 </script>
 
 <svelte:head>
@@ -65,6 +77,25 @@
 			<Skeleton height="112px" radius="var(--radius-md)" />
 		</div>
 	{:else}
+		{#if hasArtistProfile}
+			<section class="artist-card">
+				{#if settings?.artist_avatar_url}
+					<div class="artist-card__avatar">
+						<img src={settings.artist_avatar_url} alt={artistName || studioConfig.name} />
+					</div>
+				{/if}
+				<div class="artist-card__body">
+					<span class="artist-card__kicker">{i18n.t.about.artistLabel}</span>
+					{#if artistName}
+						<h2 class="artist-card__name">{artistName}</h2>
+					{/if}
+					{#if artistBio}
+						<p class="artist-card__bio">{artistBio}</p>
+					{/if}
+				</div>
+			</section>
+		{/if}
+
 		<section class="about__card">
 			<p>{aboutText}</p>
 		</section>
@@ -156,6 +187,73 @@
 		color: var(--text-secondary);
 		line-height: 1.75;
 		text-align: left;
+		white-space: pre-line;
+	}
+
+	.artist-card {
+		width: 100%;
+		padding: 1.5rem 1.75rem;
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-subtle);
+		border-radius: var(--radius-lg);
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		text-align: center;
+		gap: 1.15rem;
+	}
+
+	@media (min-width: 640px) {
+		.artist-card {
+			flex-direction: row;
+			align-items: center;
+			text-align: left;
+			gap: 1.4rem;
+		}
+	}
+
+	.artist-card__avatar {
+		width: 96px;
+		height: 96px;
+		border-radius: var(--radius-pill);
+		overflow: hidden;
+		flex-shrink: 0;
+		border: 1.5px solid var(--border-default);
+		background-color: var(--bg-elevated);
+	}
+
+	.artist-card__avatar img {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+		display: block;
+	}
+
+	.artist-card__body {
+		display: flex;
+		flex-direction: column;
+		gap: 0.35rem;
+		min-width: 0;
+	}
+
+	.artist-card__kicker {
+		font-size: 11px;
+		font-weight: 600;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		color: var(--color-primary);
+	}
+
+	.artist-card__name {
+		font-size: var(--text-lg);
+		font-weight: 700;
+		color: var(--text-primary);
+	}
+
+	.artist-card__bio {
+		font-size: var(--text-sm);
+		line-height: 1.7;
+		color: var(--text-secondary);
 		white-space: pre-line;
 	}
 

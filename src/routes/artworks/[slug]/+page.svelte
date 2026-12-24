@@ -10,9 +10,14 @@
 	import { page } from '$app/state';
 	import ArrowLeft from 'phosphor-svelte/lib/ArrowLeft';
 	import ArrowRight from 'phosphor-svelte/lib/ArrowRight';
+	import ArrowUpRight from 'phosphor-svelte/lib/ArrowUpRight';
 	import ArrowsOutSimple from 'phosphor-svelte/lib/ArrowsOutSimple';
 	import CaretLeft from 'phosphor-svelte/lib/CaretLeft';
 	import CaretRight from 'phosphor-svelte/lib/CaretRight';
+	import ChatCircleDots from 'phosphor-svelte/lib/ChatCircleDots';
+	import Check from 'phosphor-svelte/lib/Check';
+	import Copy from 'phosphor-svelte/lib/Copy';
+	import EnvelopeSimple from 'phosphor-svelte/lib/EnvelopeSimple';
 	import Images from 'phosphor-svelte/lib/Images';
 	import Minus from 'phosphor-svelte/lib/Minus';
 	import Plus from 'phosphor-svelte/lib/Plus';
@@ -21,16 +26,20 @@
 	import X from 'phosphor-svelte/lib/X';
 	import Button from '$components/ui/Button.svelte';
 	import EmptyState from '$components/ui/EmptyState.svelte';
+	import Modal from '$components/ui/Modal.svelte';
+	import SocialIcon from '$components/SocialIcon.svelte';
 	import ArtworkShareModal from '$components/ArtworkShareModal.svelte';
+	import { getSocialIcon } from '$lib/config/social-icons';
 	import { getSupabase } from '$lib/supabase';
 	import { network } from '$lib/stores/network.svelte';
 	import { galleryView } from '$lib/stores/galleryView.svelte';
 	import { artworkTransition } from '$lib/stores/artworkTransition.svelte';
+	import { toast } from '$lib/stores/toast.svelte';
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
 	import { isUntitledArtwork, getArtworkCategoryIds } from '$lib/utils/artwork';
 	import { trackArtworkView, trackArtworkLightbox } from '$lib/utils/analytics';
-	import type { Artwork, Category } from '$types/studio';
+	import type { Artwork, Category, StudioSettings } from '$types/studio';
 
 	type CategorySummary = Pick<Category, 'id' | 'slug' | 'name_en' | 'name_my'>;
 	type ArtworkWithCategory = Artwork & {
@@ -52,6 +61,7 @@
 
 	let artwork = $state<ArtworkWithCategory | null>(initialTransition?.artworkSnapshot ?? null);
 	let allCategories = $state<CategorySummary[]>(initialTransition?.categoriesSnapshot ?? []);
+	let studioSettings = $state<StudioSettings | null>(null);
 	let prevArtwork = $state<NeighbourArtwork | null>(null);
 	let nextArtwork = $state<NeighbourArtwork | null>(null);
 	let activeIndex = $state(0);
@@ -60,6 +70,8 @@
 	let artworkDirection = $state<SlideDirection>('none');
 	let imageDirection = $state<SlideDirection>('none');
 	let shareModalOpen = $state(false);
+	let inquireModalOpen = $state(false);
+	let refCopied = $state(false);
 
 	let dialogEl = $state<HTMLDialogElement | null>(null);
 	let viewportEl = $state<HTMLDivElement | null>(null);
@@ -84,8 +96,23 @@
 		void network.reconnectCount;
 		untrack(() => {
 			loadArtwork(currentSlug);
+			loadStudioSettings();
 		});
 	});
+
+	async function loadStudioSettings() {
+		if (studioSettings) return;
+		const supabase = getSupabase();
+		if (!supabase) return;
+		const { data } = await supabase
+			.from('studio_settings')
+			.select('*')
+			.eq('id', 'default')
+			.maybeSingle();
+		if (data) {
+			studioSettings = data as StudioSettings;
+		}
+	}
 
 	// Land the incoming 3D Hall flyer right onto the detail artwork image box
 	$effect(() => {
@@ -259,7 +286,7 @@
 	}
 
 	function handleWindowKeydown(e: KeyboardEvent) {
-		if (dialogEl?.open || shareModalOpen) return;
+		if (dialogEl?.open || shareModalOpen || inquireModalOpen) return;
 		const target = e.target as HTMLElement | null;
 		if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
 			return;
@@ -451,9 +478,64 @@
 		return artwork.category ? [i18n.pick(artwork.category.name_en, artwork.category.name_my)] : [];
 	});
 	const displayMedium = $derived(artwork ? i18n.pick(artwork.medium_en, artwork.medium_my) : '');
+	const displayArtist = $derived.by(() => {
+		if (!artwork) return '';
+		const override = i18n.pick(artwork.artist_name_en, artwork.artist_name_my);
+		if (override) return override;
+		if (!studioSettings) return '';
+		return i18n.pick(studioSettings.artist_name_en, studioSettings.artist_name_my);
+	});
+	const displayPrice = $derived.by(() => {
+		if (!artwork || !artwork.show_price || artwork.price_amount == null) return '';
+		if (artwork.availability === 'sold') return '';
+		const amount = Number(artwork.price_amount);
+		if (Number.isNaN(amount)) return '';
+		const currency = artwork.price_currency || studioSettings?.default_currency || 'MMK';
+		if (currency === 'USD') {
+			return `$${amount.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+		}
+		return `${amount.toLocaleString('en-US', { maximumFractionDigits: 0 })} MMK`;
+	});
+	const availabilityLabel = $derived(
+		artwork?.availability ? i18n.t.gallery.availability[artwork.availability] : ''
+	);
 	const displayStory = $derived(artwork ? i18n.pick(artwork.description_en, artwork.description_my) : '');
-	const hasMeta = $derived(Boolean(displayMedium || artwork?.dimensions || artwork?.year));
+	const hasMeta = $derived(
+		Boolean(
+			displayArtist ||
+				displayMedium ||
+				artwork?.dimensions ||
+				artwork?.year ||
+				artwork?.edition ||
+				displayPrice
+		)
+	);
+	const hasContactLinks = $derived(
+		Boolean(studioSettings?.email || (studioSettings?.socials && studioSettings.socials.length > 0))
+	);
+	const inquireMailHref = $derived.by(() => {
+		const email = studioSettings?.email?.trim();
+		if (!email) return '';
+		const subject = encodeURIComponent(`Artwork Inquiry: ${displayTitle}`);
+		const body = encodeURIComponent(`Hello,\n\nI would like to inquire about "${displayTitle}".\n${shareUrl}\n`);
+		return `mailto:${email}?subject=${subject}&body=${body}`;
+	});
 	const zoomPercent = $derived(`${Math.round(zoom * 100)}%`);
+
+	async function copyArtworkReference() {
+		if (!browser || !artwork) return;
+		const text = `${displayTitle} — ${shareUrl}`;
+		try {
+			await navigator.clipboard.writeText(text);
+			refCopied = true;
+			toast.success(i18n.t.gallery.inquireRefCopied);
+			setTimeout(() => {
+				refCopied = false;
+			}, 2000);
+		} catch {
+			toast.error(i18n.t.gallery.copyFailed);
+		}
+	}
 
 	const shareUrl = $derived(
 		artwork
@@ -650,10 +732,22 @@
 						<h1 class={[isUntitled && 'detail-title--untitled']} lang={isUntitled ? 'en' : undefined}>
 							{displayTitle}
 						</h1>
+						{#if artwork.availability && availabilityLabel}
+							<div class={['availability-badge', `availability-badge--${artwork.availability}`]}>
+								<span class="availability-badge__dot" aria-hidden="true"></span>
+								<span>{availabilityLabel}</span>
+							</div>
+						{/if}
 					</div>
 
 					{#if hasMeta}
 						<dl class="meta-list">
+							{#if displayArtist}
+								<div>
+									<dt>{i18n.t.gallery.artist}</dt>
+									<dd>{displayArtist}</dd>
+								</div>
+							{/if}
 							{#if displayMedium}
 								<div>
 									<dt>{i18n.t.gallery.medium}</dt>
@@ -672,7 +766,28 @@
 									<dd>{artwork.year}</dd>
 								</div>
 							{/if}
+							{#if artwork.edition}
+								<div>
+									<dt>{i18n.t.gallery.edition}</dt>
+									<dd>{artwork.edition}</dd>
+								</div>
+							{/if}
+							{#if displayPrice}
+								<div>
+									<dt>{i18n.t.gallery.price}</dt>
+									<dd class="meta-price">{displayPrice}</dd>
+								</div>
+							{/if}
 						</dl>
+					{/if}
+
+					{#if artwork.availability === 'available'}
+						<div class="detail-inquire">
+							<Button variant="primary" size="md" onclick={() => (inquireModalOpen = true)}>
+								<ChatCircleDots size={17} weight="bold" />
+								<span>{i18n.t.gallery.inquire}</span>
+							</Button>
+						</div>
 					{/if}
 
 					{#if displayStory}
@@ -845,6 +960,73 @@
 				triggerNativeShare();
 			}}
 		/>
+
+		<Modal
+			bind:open={inquireModalOpen}
+			size="sm"
+			title={i18n.t.gallery.inquireTitle}
+			subtitle={i18n.t.gallery.inquireSubtitle}
+		>
+			<div class="inquire-modal">
+				<div class="inquire-ref">
+					{#if activeImage?.url}
+						<img src={activeImage.url} alt="" class="inquire-ref__thumb" />
+					{/if}
+					<div class="inquire-ref__meta">
+						<strong>{displayTitle}</strong>
+						{#if displayPrice}
+							<span>{displayPrice}</span>
+						{:else if displayMedium}
+							<span>{displayMedium}</span>
+						{/if}
+					</div>
+					<Button variant="secondary" size="sm" onclick={copyArtworkReference}>
+						{#if refCopied}
+							<Check size={14} weight="bold" />
+							<span>{i18n.t.gallery.copied}</span>
+						{:else}
+							<Copy size={14} />
+							<span>{i18n.t.gallery.copyLink}</span>
+						{/if}
+					</Button>
+				</div>
+
+				{#if hasContactLinks}
+					<div class="inquire-links">
+						{#if studioSettings?.email}
+							<a href={inquireMailHref} class="inquire-link">
+								<span class="inquire-link__left">
+									<span class="inquire-link__icon" aria-hidden="true">
+										<EnvelopeSimple size={18} />
+									</span>
+									<strong>{studioSettings.email}</strong>
+								</span>
+								<ArrowUpRight size={16} />
+							</a>
+						{/if}
+
+						{#each studioSettings?.socials ?? [] as social (social.id ?? social.url)}
+							<a href={social.url} target="_blank" rel="noopener noreferrer" class="inquire-link">
+								<span class="inquire-link__left">
+									<span class="inquire-link__icon" aria-hidden="true">
+										<SocialIcon icon={social.icon || social.platform} size={18} />
+									</span>
+									<span class="inquire-link__text">
+										<strong>{social.label || getSocialIcon(social.icon || social.platform).name}</strong>
+										{#if social.handle}
+											<span class="inquire-link__handle">{social.handle}</span>
+										{/if}
+									</span>
+								</span>
+								<ArrowUpRight size={16} />
+							</a>
+						{/each}
+					</div>
+				{:else}
+					<p class="inquire-empty">{i18n.t.gallery.inquireNoContacts}</p>
+				{/if}
+			</div>
+		</Modal>
 	{:else}
 		<div class="detail-empty">
 			<EmptyState title="Artwork not found" subtitle="This piece may have been moved or unpublished.">
@@ -1502,5 +1684,185 @@
 	.detail-empty {
 		max-width: 440px;
 		margin: 3rem auto 0;
+	}
+
+	.availability-badge {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.45rem;
+		align-self: flex-start;
+		margin-top: 0.35rem;
+		padding: 0.25rem 0.65rem;
+		border-radius: var(--radius-pill);
+		font-size: var(--text-xs);
+		font-weight: 600;
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-subtle);
+		color: var(--text-secondary);
+	}
+
+	.availability-badge__dot {
+		width: 7px;
+		height: 7px;
+		border-radius: var(--radius-pill);
+		background-color: currentColor;
+		flex-shrink: 0;
+	}
+
+	.availability-badge--sold {
+		background-color: rgba(239, 68, 68, 0.1);
+		border-color: rgba(239, 68, 68, 0.28);
+		color: #f87171;
+	}
+
+	.availability-badge--sold .availability-badge__dot {
+		background-color: #ef4444;
+	}
+
+	.availability-badge--available {
+		background-color: rgba(250, 179, 4, 0.12);
+		border-color: rgba(250, 179, 4, 0.32);
+		color: var(--color-primary);
+	}
+
+	.availability-badge--reserved {
+		background-color: rgba(255, 255, 255, 0.06);
+		border-color: var(--border-default);
+		color: var(--text-secondary);
+	}
+
+	.availability-badge--not_for_sale {
+		background-color: rgba(255, 255, 255, 0.05);
+		border-color: var(--border-subtle);
+		color: var(--text-muted);
+	}
+
+	.meta-price {
+		color: var(--color-primary);
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.detail-inquire {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.65rem;
+	}
+
+	.inquire-modal {
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
+	}
+
+	.inquire-ref {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		padding: 0.75rem;
+		border-radius: var(--radius-md);
+		background-color: var(--bg-base);
+		border: 1px solid var(--border-subtle);
+	}
+
+	.inquire-ref__thumb {
+		width: 44px;
+		height: 44px;
+		border-radius: var(--radius-xs);
+		object-fit: cover;
+		flex-shrink: 0;
+		border: 1px solid var(--border-subtle);
+	}
+
+	.inquire-ref__meta {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 0.15rem;
+	}
+
+	.inquire-ref__meta strong {
+		font-size: var(--text-sm);
+		font-weight: 600;
+		color: var(--text-primary);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.inquire-ref__meta span {
+		font-size: var(--text-xs);
+		color: var(--text-muted);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.inquire-links {
+		display: flex;
+		flex-direction: column;
+		background-color: var(--bg-base);
+		border: 1px solid var(--border-subtle);
+		border-radius: var(--radius-md);
+		overflow: hidden;
+	}
+
+	.inquire-link {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+		padding: 0.85rem 1rem;
+		color: var(--text-primary);
+		font-size: var(--text-sm);
+		transition:
+			background-color var(--duration-fast) var(--ease-out),
+			color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			background-color: var(--bg-elevated);
+			color: var(--color-primary);
+		}
+	}
+
+	.inquire-link + .inquire-link {
+		border-top: 1px solid var(--border-subtle);
+	}
+
+	.inquire-link__left {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.65rem;
+		min-width: 0;
+	}
+
+	.inquire-link__icon {
+		display: inline-flex;
+		align-items: center;
+		color: var(--text-secondary);
+		flex-shrink: 0;
+	}
+
+	.inquire-link__text {
+		display: flex;
+		align-items: baseline;
+		gap: 0.45rem;
+		min-width: 0;
+	}
+
+	.inquire-link__handle {
+		font-size: var(--text-xs);
+		color: var(--text-muted);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.inquire-empty {
+		font-size: var(--text-sm);
+		color: var(--text-muted);
+		text-align: center;
+		padding: 1rem 0;
 	}
 </style>

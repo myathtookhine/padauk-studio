@@ -13,6 +13,7 @@ export interface StudioConfig {
 		lab: boolean;
 		products: boolean;
 		bilingual: boolean;
+		galleryMusic: boolean;
 	};
 	gallery: {
 		mobileColumns: number;
@@ -38,7 +39,8 @@ export const studioConfig: StudioConfig = {
 	features: {
 		lab: true,
 		products: false,
-		bilingual: true
+		bilingual: true,
+		galleryMusic: false
 	},
 	gallery: {
 		mobileColumns: 2,

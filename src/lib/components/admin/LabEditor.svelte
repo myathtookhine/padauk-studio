@@ -34,7 +34,7 @@
 	let liveUrl = $state('');
 	let repoUrl = $state('');
 	let tagsText = $state('');
-	let status = $state<'live' | 'experiment' | 'archived'>('live');
+	let status = $state<'live' | 'experiment' | 'archived' | 'draft'>('live');
 
 	let titleError = $state('');
 	let liveUrlError = $state('');
@@ -356,7 +356,8 @@
 				options={[
 					{ value: 'live', label: 'Live' },
 					{ value: 'experiment', label: 'Experiment' },
-					{ value: 'archived', label: 'Archived' }
+					{ value: 'archived', label: 'Archived' },
+					{ value: 'draft', label: 'Draft (Hidden)' }
 				]}
 			/>
 		</div>

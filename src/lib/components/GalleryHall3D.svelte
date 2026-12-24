@@ -75,6 +75,7 @@
 
 	// Play ambient background music while in Gallery mode and fade out when leaving
 	$effect(() => {
+		if (!studioConfig.features.galleryMusic) return;
 		galleryAudio.enterGallery();
 		return () => {
 			galleryAudio.leaveGallery();
@@ -391,21 +392,96 @@
 			return `${out.trimEnd()}…`;
 		};
 
+		const availability = artwork.availability ?? null;
+		const isSold = availability === 'sold';
+
 		ctx.textBaseline = 'alphabetic';
 		ctx.fillStyle = untitled ? 'rgba(245, 245, 245, 0.62)' : '#F5F5F5';
 		ctx.font = untitled
 			? 'italic 500 50px "Space Grotesk", "Myanmar Sagar", "Noto Sans Myanmar", sans-serif'
 			: '600 52px "Space Grotesk", "Myanmar Sagar", "Noto Sans Myanmar", sans-serif';
-		ctx.fillText(clipText(title, 580), 24, 92);
+		const renderedTitle = clipText(title, isSold ? 540 : 580);
+		ctx.fillText(renderedTitle, 24, 84);
+
+		// Classic gallery red dot beside title when artwork is Sold
+		if (isSold) {
+			const titleW = ctx.measureText(renderedTitle).width;
+			const dotX = Math.min(608, 24 + titleW + 24);
+			const dotY = 68;
+			ctx.save();
+			ctx.beginPath();
+			ctx.arc(dotX, dotY, 13, 0, Math.PI * 2);
+			ctx.fillStyle = 'rgba(239, 68, 68, 0.24)';
+			ctx.fill();
+			ctx.beginPath();
+			ctx.arc(dotX, dotY, 8.5, 0, Math.PI * 2);
+			ctx.fillStyle = '#EF4444';
+			ctx.fill();
+			ctx.restore();
+		}
 
 		ctx.fillStyle = 'rgba(250, 179, 4, 0.88)';
 		ctx.font = '500 30px "Inter", "Myanmar Sagar", "Noto Sans Myanmar", sans-serif';
-		ctx.fillText(clipText(metaLine, 580), 24, 154);
+		ctx.fillText(clipText(metaLine, 580), 24, 144);
 
 		if (artwork.dimensions) {
 			ctx.fillStyle = 'rgba(245, 245, 245, 0.45)';
 			ctx.font = '400 26px "Inter", "Myanmar Sagar", system-ui, sans-serif';
-			ctx.fillText(clipText(artwork.dimensions, 580), 24, 204);
+			ctx.fillText(clipText(artwork.dimensions, 580), 24, 192);
+		}
+
+		// Subtle pill for non-sold availability statuses (Available, Not for sale, Reserved)
+		if (availability && !isSold) {
+			const pillText =
+				availability === 'available'
+					? locale === 'my'
+						? 'ဝယ်ယူနိုင်'
+						: 'Available'
+					: availability === 'not_for_sale'
+						? 'Not For Sale'
+						: locale === 'my'
+							? 'ကြိုတင်မှာထား'
+							: 'Reserved';
+
+			ctx.save();
+			ctx.font = '500 22px "Inter", "Myanmar Sagar", "Noto Sans Myanmar", sans-serif';
+			const textW = ctx.measureText(pillText).width;
+			const padX = 18;
+			const pillW = textW + padX * 2;
+			const pillH = 38;
+			const pillX = 24;
+			const pillY = artwork.dimensions ? 214 : 176;
+			const r = pillH / 2;
+
+			ctx.beginPath();
+			ctx.moveTo(pillX + r, pillY);
+			ctx.lineTo(pillX + pillW - r, pillY);
+			ctx.arcTo(pillX + pillW, pillY, pillX + pillW, pillY + r, r);
+			ctx.arcTo(pillX + pillW, pillY + pillH, pillX + pillW - r, pillY + pillH, r);
+			ctx.lineTo(pillX + r, pillY + pillH);
+			ctx.arcTo(pillX, pillY + pillH, pillX, pillY + r, r);
+			ctx.arcTo(pillX, pillY, pillX + r, pillY, r);
+			ctx.closePath();
+
+			ctx.fillStyle =
+				availability === 'available'
+					? 'rgba(250, 179, 4, 0.14)'
+					: 'rgba(255, 255, 255, 0.08)';
+			ctx.fill();
+			ctx.strokeStyle =
+				availability === 'available'
+					? 'rgba(250, 179, 4, 0.36)'
+					: 'rgba(255, 255, 255, 0.2)';
+			ctx.lineWidth = 1.5;
+			ctx.stroke();
+
+			ctx.fillStyle =
+				availability === 'available'
+					? 'rgba(253, 214, 110, 0.92)'
+					: 'rgba(245, 245, 245, 0.68)';
+			ctx.textBaseline = 'middle';
+			ctx.fillText(pillText, pillX + padX, pillY + pillH / 2 + 1);
+			ctx.restore();
 		}
 	}
 
@@ -903,7 +979,7 @@
 				for (const art of currentArtworks) {
 					const canvas = document.createElement('canvas');
 					canvas.width = 640;
-					canvas.height = 240;
+					canvas.height = 268;
 					drawLabelCanvas(canvas, art, i18n.locale);
 					const tex = track(new THREE.CanvasTexture(canvas));
 					tex.colorSpace = THREE.SRGBColorSpace;
@@ -993,7 +1069,7 @@
 
 					// 5. Wall label aligned with painting's left edge
 					const labelW = 0.96;
-					const labelH = (labelW * 240) / 640;
+					const labelH = (labelW * 268) / 640;
 					const labelGeo = track(new THREE.PlaneGeometry(labelW, labelH));
 					const labelMat = labelMaterialMap.get(artwork.id);
 					let labelMesh: ThreeTypes.Mesh | null = null;
@@ -1621,27 +1697,29 @@
 
 	<!-- Glassmorphism HUD Overlay -->
 	<div class={['hall-hud', sceneReady && 'hall-hud--ready']}>
-		<!-- Top-Right Ambient Music Play / Pause Control -->
-		<button
-			type="button"
-			data-audio-toggle
-			class={['hall-audio-btn', galleryAudio.isPlaying && 'hall-audio-btn--playing']}
-			aria-label={galleryAudio.isPlaying ? i18n.t.gallery.musicPause : i18n.t.gallery.musicPlay}
-			aria-pressed={galleryAudio.isPlaying}
-			title={galleryAudio.isPlaying ? i18n.t.gallery.musicPause : i18n.t.gallery.musicPlay}
-			onclick={() => galleryAudio.toggle()}
-		>
-			{#if galleryAudio.isPlaying}
-				<Pause size={14} weight="fill" />
-			{:else}
-				<Play size={14} weight="fill" />
-			{/if}
-			<span class={['audio-eq', galleryAudio.isPlaying && 'audio-eq--playing']} aria-hidden="true">
-				<span></span>
-				<span></span>
-				<span></span>
-			</span>
-		</button>
+		{#if studioConfig.features.galleryMusic}
+			<!-- Top-Right Ambient Music Play / Pause Control -->
+			<button
+				type="button"
+				data-audio-toggle
+				class={['hall-audio-btn', galleryAudio.isPlaying && 'hall-audio-btn--playing']}
+				aria-label={galleryAudio.isPlaying ? i18n.t.gallery.musicPause : i18n.t.gallery.musicPlay}
+				aria-pressed={galleryAudio.isPlaying}
+				title={galleryAudio.isPlaying ? i18n.t.gallery.musicPause : i18n.t.gallery.musicPlay}
+				onclick={() => galleryAudio.toggle()}
+			>
+				{#if galleryAudio.isPlaying}
+					<Pause size={14} weight="fill" />
+				{:else}
+					<Play size={14} weight="fill" />
+				{/if}
+				<span class={['audio-eq', galleryAudio.isPlaying && 'audio-eq--playing']} aria-hidden="true">
+					<span></span>
+					<span></span>
+					<span></span>
+				</span>
+			</button>
+		{/if}
 
 		<!-- Bottom-Left above Arrows on Mobile, Bottom-Right above Toggle on Desktop -->
 		<div class={['hall-hud-hint', focusedArtwork && 'hall-hud-hint--focused']} aria-live="polite">

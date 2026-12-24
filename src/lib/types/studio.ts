@@ -1,4 +1,6 @@
 export type Locale = 'en' | 'my';
+export type CurrencyCode = 'MMK' | 'USD';
+export type ArtworkAvailability = 'available' | 'sold' | 'not_for_sale' | 'reserved';
 
 export interface ArtworkImage {
 	url: string;
@@ -29,6 +31,13 @@ export interface Artwork {
 	medium_my: string;
 	dimensions: string;
 	year: number | null;
+	availability?: ArtworkAvailability | null;
+	artist_name_en?: string;
+	artist_name_my?: string;
+	price_amount?: number | null;
+	price_currency?: CurrencyCode;
+	show_price?: boolean;
+	edition?: string;
 	images: ArtworkImage[];
 	featured: boolean;
 	status: 'published' | 'draft';
@@ -48,7 +57,7 @@ export interface LabItem {
 	live_url: string;
 	repo_url?: string;
 	tags: string[];
-	status: 'live' | 'experiment' | 'archived';
+	status: 'live' | 'experiment' | 'archived' | 'draft';
 	featured: boolean;
 	sort_order: number;
 	created_at?: string;
@@ -70,6 +79,12 @@ export interface StudioSettings {
 	tagline_my: string;
 	about_en: string;
 	about_my: string;
+	artist_name_en?: string;
+	artist_name_my?: string;
+	artist_avatar_url?: string;
+	artist_bio_en?: string;
+	artist_bio_my?: string;
+	default_currency?: CurrencyCode;
 	email: string;
 	socials: SocialLink[];
 	enable_products: boolean;

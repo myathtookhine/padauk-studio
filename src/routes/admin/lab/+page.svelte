@@ -70,13 +70,15 @@
 	function statusTone(status: LabItem['status']) {
 		if (status === 'live') return 'success';
 		if (status === 'experiment') return 'primary';
+		if (status === 'archived') return 'warning';
 		return 'draft';
 	}
 
 	function statusLabel(status: LabItem['status']) {
 		if (status === 'live') return 'Live';
 		if (status === 'experiment') return 'Experiment';
-		return 'Archived';
+		if (status === 'archived') return 'Archived';
+		return 'Draft';
 	}
 
 	function openPreview(item: LabItem) {

@@ -21,7 +21,7 @@
 	import { isUntitledArtwork, getArtworkCategoryIds } from '$lib/utils/artwork';
 	import { toast } from '$lib/stores/toast.svelte';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
-	import type { Artwork, ArtworkImage, Category } from '$types/studio';
+	import type { Artwork, ArtworkAvailability, ArtworkImage, Category, CurrencyCode } from '$types/studio';
 
 	interface Props {
 		artwork?: Artwork | null;
@@ -38,8 +38,15 @@
 	let savedTitleMy = '';
 	let mediumEn = $state('');
 	let mediumMy = $state('');
+	let artistNameEn = $state('');
+	let artistNameMy = $state('');
 	let dimensions = $state('');
 	let year = $state(String(new Date().getFullYear()));
+	let edition = $state('');
+	let availability = $state<ArtworkAvailability | ''>('');
+	let priceAmount = $state('');
+	let priceCurrency = $state<CurrencyCode>('MMK');
+	let showPrice = $state(false);
 	let categoryIds = $state<string[]>([]);
 	let descriptionEn = $state('');
 	let descriptionMy = $state('');
@@ -81,8 +88,15 @@
 			savedTitleMy = titleMy;
 			mediumEn = artwork.medium_en;
 			mediumMy = artwork.medium_my;
+			artistNameEn = artwork.artist_name_en ?? '';
+			artistNameMy = artwork.artist_name_my ?? '';
 			dimensions = artwork.dimensions;
 			year = artwork.year ? String(artwork.year) : '';
+			edition = artwork.edition ?? '';
+			availability = artwork.availability ?? '';
+			priceAmount = artwork.price_amount != null ? String(artwork.price_amount) : '';
+			priceCurrency = artwork.price_currency === 'USD' ? 'USD' : 'MMK';
+			showPrice = Boolean(artwork.show_price);
 			categoryIds = getArtworkCategoryIds(artwork);
 			descriptionEn = artwork.description_en;
 			descriptionMy = artwork.description_my;
@@ -95,6 +109,19 @@
 			categoryIds = [];
 			formMedia = [];
 			initialMedia = new Set();
+			const supabase = getSupabase();
+			if (supabase) {
+				supabase
+					.from('studio_settings')
+					.select('default_currency')
+					.eq('id', 'default')
+					.maybeSingle()
+					.then(({ data }) => {
+						if (data?.default_currency === 'USD' || data?.default_currency === 'MMK') {
+							priceCurrency = data.default_currency;
+						}
+					});
+			}
 		}
 	});
 
@@ -233,6 +260,7 @@
 		const finalTitleEn = untitled ? 'Untitled' : titleEn.trim();
 		const finalTitleMy = untitled ? '' : titleMy.trim();
 		const cleanCategoryIds = Array.from(new Set(categoryIds.filter(Boolean)));
+		const parsedPrice = priceAmount.trim() ? Number(priceAmount) : null;
 		const payload = {
 			category_id: cleanCategoryIds[0] ?? null,
 			category_ids: cleanCategoryIds,
@@ -240,8 +268,15 @@
 			title_my: finalTitleMy,
 			medium_en: mediumEn.trim(),
 			medium_my: mediumMy.trim(),
+			artist_name_en: artistNameEn.trim(),
+			artist_name_my: artistNameMy.trim(),
 			dimensions: dimensions.trim(),
 			year: year ? Number(year) : null,
+			edition: edition.trim(),
+			availability: availability || null,
+			price_amount: parsedPrice !== null && !Number.isNaN(parsedPrice) && parsedPrice >= 0 ? parsedPrice : null,
+			price_currency: priceCurrency,
+			show_price: showPrice,
 			description_en: descriptionEn.trim(),
 			description_my: descriptionMy.trim(),
 			images,
@@ -430,6 +465,11 @@
 					</Input>
 					<Input label="Medium" bind:value={mediumEn} placeholder="Acrylic on canvas" />
 				</div>
+				<Input
+					label="Artist Name (optional override)"
+					bind:value={artistNameEn}
+					placeholder="Defaults to Studio Settings artist name"
+				/>
 				<Textarea label="Story / Notes" bind:value={descriptionEn} rows={4} maxlength={600} showCount />
 			</div>
 		{:else}
@@ -461,6 +501,11 @@
 					</Input>
 					<Input label="အသုံးပြုပစ္စည်း (မြန်မာ)" bind:value={mediumMy} placeholder="ကင်းဗတ်ပေါ် အခရိုင်းလစ်" />
 				</div>
+				<Input
+					label="ပန်းချီဆရာအမည် (မထည့်ပါက Studio Settings အမည်သုံးမည်)"
+					bind:value={artistNameMy}
+					placeholder="Studio Settings မှ အမည်ကို အလိုအလျောက်သုံးမည်"
+				/>
 				<Textarea label="မှတ်စု (မြန်မာ)" bind:value={descriptionMy} rows={4} maxlength={600} showCount />
 			</div>
 		{/if}
@@ -483,14 +528,46 @@
 				options={categories.map((c) => ({ value: c.id, label: c.name_en }))}
 			/>
 			<Select
-				label="Status"
+				label="Visibility"
 				bind:value={status}
 				options={[
 					{ value: 'published', label: 'Published' },
 					{ value: 'draft', label: 'Draft' }
 				]}
 			/>
+			<Select
+				label="Availability"
+				bind:value={availability}
+				options={[
+					{ value: '', label: 'None (not shown)' },
+					{ value: 'available', label: 'Available' },
+					{ value: 'sold', label: 'Sold' },
+					{ value: 'not_for_sale', label: 'Not For Sale' },
+					{ value: 'reserved', label: 'Reserved' }
+				]}
+			/>
+			<Input label="Edition (optional)" bind:value={edition} placeholder="Original 1 of 1" />
+			<Input
+				label="Price (optional)"
+				type="number"
+				bind:value={priceAmount}
+				placeholder="250000"
+			/>
+			<Select
+				label="Currency"
+				bind:value={priceCurrency}
+				options={[
+					{ value: 'MMK', label: 'MMK' },
+					{ value: 'USD', label: 'USD' }
+				]}
+			/>
 		</div>
+
+		<Switch
+			label="Show price publicly"
+			description="Display the price on the artwork detail page (hidden when turned off or marked Sold)."
+			bind:checked={showPrice}
+		/>
 
 		<Switch
 			label="Show in Featured tab"

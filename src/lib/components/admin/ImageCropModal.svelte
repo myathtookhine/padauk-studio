@@ -41,6 +41,7 @@
 		open: boolean;
 		file: File | null;
 		defaultAspect?: AspectId;
+		lockedAspect?: AspectId;
 		queueLabel?: string;
 		confirmLabel?: string;
 		busy?: boolean;
@@ -53,6 +54,7 @@
 		open = $bindable(false),
 		file,
 		defaultAspect = 'free',
+		lockedAspect,
 		queueLabel = '',
 		confirmLabel = 'Crop & Upload',
 		busy = false,
@@ -60,6 +62,11 @@
 		onuseoriginal,
 		oncancel
 	}: Props = $props();
+
+	const initialAspect = $derived<AspectId>(lockedAspect ?? defaultAspect);
+	const visibleAspectOptions = $derived(
+		lockedAspect ? ASPECT_OPTIONS.filter((opt) => opt.id === lockedAspect) : ASPECT_OPTIONS
+	);
 
 	let sourceImg = $state<HTMLImageElement | null>(null);
 	let origW = $state(0);
@@ -148,10 +155,10 @@
 			fineAngle = 0;
 			flipH = false;
 			flipV = false;
-			aspect = defaultAspect;
+			aspect = initialAspect;
 			loadingImage = false;
 			await tick();
-			applyAspectCrop(defaultAspect, img.naturalWidth, img.naturalHeight);
+			applyAspectCrop(initialAspect, img.naturalWidth, img.naturalHeight);
 			URL.revokeObjectURL(objectUrl);
 		};
 
@@ -273,7 +280,7 @@
 		fineAngle = 0;
 		flipH = false;
 		flipV = false;
-		applyAspectCrop(defaultAspect, origW, origH);
+		applyAspectCrop(initialAspect, origW, origH);
 	}
 
 	function startDrag(mode: DragMode, e: PointerEvent) {
@@ -641,7 +648,7 @@
 			<div class="control-group">
 				<span class="control-label">Aspect Ratio</span>
 				<div class="ratio-pills" role="group" aria-label="Crop aspect ratio">
-					{#each ASPECT_OPTIONS as opt (opt.id)}
+					{#each visibleAspectOptions as opt (opt.id)}
 						<button
 							type="button"
 							class={['ratio-pill', aspect === opt.id && 'ratio-pill--active']}
@@ -730,9 +737,11 @@
 
 	{#snippet footer()}
 		<div class="footer-left">
-			<Button variant="ghost" size="sm" disabled={exporting || busy} onclick={handleUseOriginal}>
-				Skip Crop
-			</Button>
+			{#if !lockedAspect}
+				<Button variant="ghost" size="sm" disabled={exporting || busy} onclick={handleUseOriginal}>
+					Skip Crop
+				</Button>
+			{/if}
 		</div>
 		<div class="footer-right">
 			<Button variant="ghost" size="sm" disabled={exporting || busy} onclick={oncancel}>

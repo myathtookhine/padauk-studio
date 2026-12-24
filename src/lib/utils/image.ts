@@ -57,12 +57,13 @@ export async function compressToWebP(
  */
 export async function uploadStudioImage(
 	file: File,
-	folder: 'artworks' | 'lab' | 'misc' = 'artworks'
+	folder: 'artworks' | 'lab' | 'misc' = 'artworks',
+	maxDimension = 2000
 ): Promise<ArtworkImage> {
 	const supabase = getSupabase();
 	if (!supabase) throw new Error('Supabase is not configured');
 
-	const processed = await compressToWebP(file);
+	const processed = await compressToWebP(file, maxDimension);
 	const path = `${folder}/${processed.fileName}`;
 
 	const { error } = await supabase.storage.from('studio-media').upload(path, processed.blob, {
