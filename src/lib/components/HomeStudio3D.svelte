@@ -15,11 +15,13 @@
 	import { studioLofi } from '$lib/stores/studioLofi.svelte';
 	import { artworkTransition, type FlyerRect } from '$lib/stores/artworkTransition.svelte';
 	import { isUntitledArtwork } from '$lib/utils/artwork';
+	import { hasStoredImageDimensions } from '$lib/studio3d/sizing';
 	import { buildStudioRoom } from '$lib/studio3d/room';
 	import { buildStudioProps } from '$lib/studio3d/props';
 	import {
 		buildStudioArtworks,
 		computeFocusPose,
+		MAX_STUDIO_ARTWORKS,
 		type StudioArtworkSlot
 	} from '$lib/studio3d/placements';
 	import {
@@ -41,11 +43,13 @@
 
 	interface Props {
 		artworks: Artwork[];
+		showHallOption?: boolean;
 		onSwitchMode: (mode: GalleryViewMode) => void;
+		onFallbackToGrid?: () => void;
 		onReady?: () => void;
 	}
 
-	let { artworks, onSwitchMode, onReady }: Props = $props();
+	let { artworks, showHallOption = true, onSwitchMode, onFallbackToGrid, onReady }: Props = $props();
 
 	let mountEl = $state<HTMLDivElement | null>(null);
 	let veilHidden = $state(artworkTransition.active?.direction === 'to-hall');
@@ -166,6 +170,10 @@
 	let cursorPillY = $state(0);
 	let isSmallScreen = $state(false);
 
+	const hasOverflowArtworks = $derived(artworks.length > MAX_STUDIO_ARTWORKS);
+	const viewAllInGalleryLabel = $derived(
+		i18n.t.gallery.viewAllInGallery.replace('{count}', String(artworks.length))
+	);
 	let stepBackFn: (() => void) | null = null;
 	let openFocusedFn: (() => void) | null = null;
 
@@ -219,6 +227,48 @@
 		const currentArtworks = [...artworks];
 		let disposed = false;
 		let cleanupScene: (() => void) | null = null;
+		let partialScene: ThreeTypes.Scene | null = null;
+		let partialRenderer: ThreeTypes.WebGLRenderer | null = null;
+		let partialRafId = 0;
+		let partialLoaderTimer: ReturnType<typeof setTimeout> | null = null;
+		let partialSafetyTimer: ReturnType<typeof setTimeout> | null = null;
+
+		const disposePartial = () => {
+			if (partialRafId) {
+				cancelAnimationFrame(partialRafId);
+				partialRafId = 0;
+			}
+			if (partialLoaderTimer) {
+				clearTimeout(partialLoaderTimer);
+				partialLoaderTimer = null;
+			}
+			if (partialSafetyTimer) {
+				clearTimeout(partialSafetyTimer);
+				partialSafetyTimer = null;
+			}
+			if (partialScene) {
+				partialScene.traverse((obj) => {
+					const mesh = obj as ThreeTypes.Mesh;
+					if (mesh.geometry) mesh.geometry.dispose();
+					if (mesh.material) {
+						const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+						for (const m of mats) {
+							const std = m as ThreeTypes.MeshStandardMaterial;
+							if (std.map) std.map.dispose();
+							m.dispose();
+						}
+					}
+				});
+				partialScene = null;
+			}
+			if (partialRenderer) {
+				partialRenderer.dispose();
+				if (partialRenderer.domElement.parentNode === container) {
+					container.removeChild(partialRenderer.domElement);
+				}
+				partialRenderer = null;
+			}
+		};
 
 		(async () => {
 			try {
@@ -230,6 +280,7 @@
 				isSmallScreen = width < 768;
 
 				const scene = new THREE.Scene();
+				partialScene = scene;
 				scene.background = new THREE.Color(0xc5ced4);
 				scene.fog = new THREE.FogExp2(0xc9d0d4, 0.016);
 
@@ -241,6 +292,7 @@
 					antialias: true,
 					powerPreference: 'high-performance'
 				});
+				partialRenderer = renderer;
 				const maxDpr = width < 768 ? 1.5 : 2;
 				renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
 				renderer.setSize(width, height);
@@ -261,12 +313,16 @@
 				const { group: propsGroup, obstacles, blankCanvasMesh, updateProps } = buildStudioProps(THREE);
 				scene.add(propsGroup);
 
+				const incomingReturn =
+					artworkTransition.active?.direction === 'to-hall' ? artworkTransition.active : null;
+				const restoreId = incomingReturn?.artworkId ?? galleryView.lastArtworkId;
+
 				const {
 					group: artworksGroup,
 					slots,
 					raycastTargets,
 					materialsByArtworkId
-				} = buildStudioArtworks(THREE, currentArtworks);
+				} = buildStudioArtworks(THREE, currentArtworks, restoreId);
 				scene.add(artworksGroup);
 
 				// Subtle golden floor ripple ring for tap-to-walk feedback
@@ -288,11 +344,7 @@
 				let focusedSlot: StudioArtworkSlot | null = null;
 				let preFocusNav: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
 
-				const incomingReturn =
-					artworkTransition.active?.direction === 'to-hall' ? artworkTransition.active : null;
-
 				// Restore last viewed artwork position when returning from detail page
-				const restoreId = incomingReturn?.artworkId ?? galleryView.lastArtworkId;
 				if (restoreId) {
 					const matched = slots.find((s) => s.artwork.id === restoreId);
 					if (matched) {
@@ -427,13 +479,13 @@
 					openArtworkDetail(focusedSlot.artwork, rect);
 				};
 
-				// Progressive artwork texture loading
+				// Progressive artwork texture loading (only for artworks placed in Studio)
 				const loader = new THREE.TextureLoader();
 				loader.setCrossOrigin('anonymous');
 				const uniqueUrls = new Map<string, string>();
-				for (const art of currentArtworks) {
-					const url = art.images?.[0]?.url;
-					if (url) uniqueUrls.set(art.id, url);
+				for (const slot of slots) {
+					const url = slot.artwork.images?.[0]?.url;
+					if (url) uniqueUrls.set(slot.artwork.id, url);
 				}
 
 				totalTextures = uniqueUrls.size;
@@ -473,8 +525,10 @@
 				const loaderDelayTimer = setTimeout(() => {
 					if (!revealed && !disposed) showLoader = true;
 				}, 320);
+				partialLoaderTimer = loaderDelayTimer;
 
 				const safetyRevealTimer = setTimeout(revealScene, 2200);
+				partialSafetyTimer = safetyRevealTimer;
 
 				if (uniqueUrls.size === 0) {
 					revealScene();
@@ -503,6 +557,27 @@
 									// Warm muted multiplier so paintings sit naturally inside the dim lamp-lit studio
 									mat.color.setHex(0xded6ca);
 									mat.needsUpdate = true;
+								}
+								const texImg = tex.image as { width?: number; height?: number } | undefined;
+								if (texImg?.width && texImg?.height) {
+									const slot = slots.find((s) => s.artwork.id === artId);
+									if (slot) {
+										const stored = slot.artwork.images?.[0];
+										const missingStored = !hasStoredImageDimensions(stored?.width, stored?.height);
+										const trueRatio = texImg.width / texImg.height;
+										const currentRatio = slot.pw / Math.max(0.001, slot.ph);
+										if (missingStored || Math.abs(currentRatio - trueRatio) / trueRatio > 0.01) {
+											slot.resizeToDimensions(texImg.width, texImg.height);
+											if (focusedSlot && focusedSlot.artwork.id === artId) {
+												const pose = computeFocusPose(slot, camera.fov, camera.aspect);
+												nav.targetX = pose.x;
+												nav.targetY = pose.y;
+												nav.targetZ = pose.z;
+												nav.targetYaw = pose.yaw;
+												nav.targetPitch = pose.pitch;
+											}
+										}
+									}
 								}
 								onTexDone();
 							},
@@ -719,6 +794,7 @@
 				const animate = (now: number) => {
 					if (disposed) return;
 					rafId = requestAnimationFrame(animate);
+				partialRafId = rafId;
 
 					const dt = Math.min(0.05, Math.max(0.001, (now - prevTime) / 1000));
 					prevTime = now;
@@ -766,6 +842,7 @@
 				};
 
 				rafId = requestAnimationFrame(animate);
+				partialRafId = rafId;
 
 				cleanupScene = () => {
 					cancelAnimationFrame(rafId);
@@ -800,17 +877,38 @@
 					if (renderer.domElement.parentNode === container) {
 						container.removeChild(renderer.domElement);
 					}
+					partialScene = null;
+					partialRenderer = null;
+					partialRafId = 0;
+					partialLoaderTimer = null;
+					partialSafetyTimer = null;
 				};
 			} catch {
-				veilHidden = true;
-				sceneReady = true;
-				onReady?.();
+				if (cleanupScene) {
+					cleanupScene();
+					cleanupScene = null;
+				} else {
+					disposePartial();
+				}
+				if (disposed) return;
+				if (artworkTransition.active?.direction === 'to-hall') {
+					artworkTransition.completeFlight();
+				}
+				if (onFallbackToGrid) {
+					onFallbackToGrid();
+				} else {
+					onSwitchMode('grid');
+				}
 			}
 		})();
 
 		return () => {
 			disposed = true;
-			cleanupScene?.();
+			if (cleanupScene) {
+				cleanupScene();
+			} else {
+				disposePartial();
+			}
 		};
 	});
 </script>
@@ -911,8 +1009,18 @@
 			</div>
 		</div>
 
-		<!-- Bottom Left (Mobile) / Bottom Right (Desktop) 3-Mode View Switcher -->
+		<!-- Bottom Right 3-Mode View Switcher (+ Overflow Gallery Link when > 18 artworks) -->
 		<div class={['studio-controls-right', (focusedArtwork || peekingBalcony) && 'studio-mobile-hidden']}>
+			{#if hasOverflowArtworks && showHallOption}
+				<button
+					type="button"
+					class="studio-overflow-btn"
+					onclick={() => onSwitchMode('hall')}
+				>
+					<span>{viewAllInGalleryLabel}</span>
+					<ArrowUpRight size={13} weight="bold" />
+				</button>
+			{/if}
 			<div class="view-toggle" role="group" aria-label="Gallery view mode">
 				<button
 					type="button"
@@ -924,17 +1032,19 @@
 					<HouseLine size={16} weight="bold" />
 					<span>{i18n.t.gallery.viewStudio}</span>
 				</button>
-				<button
-					type="button"
-					class="view-toggle__btn"
-					aria-pressed="false"
-					aria-label={i18n.t.gallery.viewHall}
-					title={i18n.t.gallery.viewHall}
-					onclick={() => onSwitchMode('hall')}
-				>
-					<Cube size={16} weight="bold" />
-					<span>{i18n.t.gallery.viewHall}</span>
-				</button>
+				{#if showHallOption}
+					<button
+						type="button"
+						class="view-toggle__btn"
+						aria-pressed="false"
+						aria-label={i18n.t.gallery.viewHall}
+						title={i18n.t.gallery.viewHall}
+						onclick={() => onSwitchMode('hall')}
+					>
+						<Cube size={16} weight="bold" />
+						<span>{i18n.t.gallery.viewHall}</span>
+					</button>
+				{/if}
 				<button
 					type="button"
 					class="view-toggle__btn"
@@ -1490,7 +1600,39 @@
 		position: fixed;
 		right: 1rem;
 		bottom: calc(64px + env(safe-area-inset-bottom, 0px) + 0.9rem);
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		gap: 0.5rem;
 		pointer-events: auto;
+	}
+
+	.studio-overflow-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		height: 30px;
+		padding: 0 0.75rem;
+		border-radius: var(--radius-pill);
+		background-color: rgba(24, 20, 16, 0.76);
+		backdrop-filter: blur(16px);
+		-webkit-backdrop-filter: blur(16px);
+		border: 1px solid rgba(250, 179, 4, 0.36);
+		color: #f8f5ef;
+		font-size: 11px;
+		font-weight: 600;
+		white-space: nowrap;
+		box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+		transition:
+			background-color var(--duration-fast) var(--ease-out),
+			border-color var(--duration-fast) var(--ease-out),
+			color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			background-color: rgba(24, 20, 16, 0.92);
+			border-color: var(--color-primary);
+			color: var(--color-primary);
+		}
 	}
 
 	@media (min-width: 768px) {
@@ -1575,21 +1717,23 @@
 
 	.help-card {
 		width: 100%;
-		max-width: 100%;
-		padding: 1.5rem;
+		max-width: 480px;
+		margin: 0 auto;
+		padding: 1.4rem;
 		border-radius: var(--radius-xl, 18px);
 		background-color: rgba(28, 24, 20, 0.94);
 		border: 1px solid rgba(255, 255, 255, 0.14);
 		box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
 		display: flex;
 		flex-direction: column;
-		gap: 1.05rem;
+		gap: 1rem;
 		color: #f6f1e7;
 	}
 
 	@media (min-width: 768px) {
 		.help-card {
-			padding: 1.85rem 2.25rem;
+			max-width: 480px;
+			padding: 1.65rem 1.85rem;
 		}
 	}
 
@@ -1620,28 +1764,21 @@
 	}
 
 	.help-grid {
-		display: grid;
-		grid-template-columns: 1fr;
+		display: flex;
+		flex-direction: column;
 		gap: 0.65rem;
 	}
 
-	@media (min-width: 768px) {
-		.help-grid {
-			grid-template-columns: repeat(3, minmax(0, 1fr));
-			gap: 0.85rem;
-		}
-	}
-
 	.help-welcome {
-		min-height: 3.4rem;
+		min-height: 2.8rem;
 		font-family: var(--font-display);
-		font-size: clamp(1.75rem, 5.5vw, 2.75rem);
+		font-size: clamp(1.35rem, 4.2vw, 1.85rem);
 		font-weight: 700;
-		line-height: 1.18;
+		line-height: 1.2;
 		text-align: center;
 		color: #f8f5ef;
-		letter-spacing: -0.025em;
-		margin: 0.15rem auto 0.35rem;
+		letter-spacing: -0.02em;
+		margin: 0.1rem auto 0.25rem;
 	}
 
 	.help-cursor {

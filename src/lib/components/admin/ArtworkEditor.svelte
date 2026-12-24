@@ -153,11 +153,12 @@
 	]);
 
 	function validateYear() {
-		if (!year.trim()) {
+		const yearStr = String(year ?? '').trim();
+		if (!yearStr) {
 			yearWarning = '';
 			return;
 		}
-		const n = Number(year);
+		const n = Number(yearStr);
 		if (Number.isNaN(n) || n < 1900 || n > 2100) {
 			yearWarning = 'Check that the year is a valid 4-digit year.';
 		} else {
@@ -255,67 +256,75 @@
 		}
 
 		saving = true;
-		const targetId = artwork?.id ?? null;
-		const ownedMedia = [...formMedia];
-		const finalTitleEn = untitled ? 'Untitled' : titleEn.trim();
-		const finalTitleMy = untitled ? '' : titleMy.trim();
-		const cleanCategoryIds = Array.from(new Set(categoryIds.filter(Boolean)));
-		const parsedPrice = priceAmount.trim() ? Number(priceAmount) : null;
-		const payload = {
-			category_id: cleanCategoryIds[0] ?? null,
-			category_ids: cleanCategoryIds,
-			title_en: finalTitleEn,
-			title_my: finalTitleMy,
-			medium_en: mediumEn.trim(),
-			medium_my: mediumMy.trim(),
-			artist_name_en: artistNameEn.trim(),
-			artist_name_my: artistNameMy.trim(),
-			dimensions: dimensions.trim(),
-			year: year ? Number(year) : null,
-			edition: edition.trim(),
-			availability: availability || null,
-			price_amount: parsedPrice !== null && !Number.isNaN(parsedPrice) && parsedPrice >= 0 ? parsedPrice : null,
-			price_currency: priceCurrency,
-			show_price: showPrice,
-			description_en: descriptionEn.trim(),
-			description_my: descriptionMy.trim(),
-			images,
-			featured,
-			status,
-			updated_at: new Date().toISOString()
-		};
+		try {
+			const targetId = artwork?.id ?? null;
+			const ownedMedia = [...formMedia];
+			const finalTitleEn = untitled ? 'Untitled' : titleEn.trim();
+			const finalTitleMy = untitled ? '' : titleMy.trim();
+			const cleanCategoryIds = Array.from(new Set(categoryIds.filter(Boolean)));
+			const rawPriceStr = String(priceAmount ?? '').trim();
+			const parsedPrice = rawPriceStr ? Number(rawPriceStr) : null;
+			const rawYearStr = String(year ?? '').trim();
+			const parsedYear = rawYearStr ? Number(rawYearStr) : null;
+			const payload = {
+				category_id: cleanCategoryIds[0] ?? null,
+				category_ids: cleanCategoryIds,
+				title_en: finalTitleEn,
+				title_my: finalTitleMy,
+				medium_en: mediumEn.trim(),
+				medium_my: mediumMy.trim(),
+				artist_name_en: artistNameEn.trim(),
+				artist_name_my: artistNameMy.trim(),
+				dimensions: dimensions.trim(),
+				year: parsedYear !== null && !Number.isNaN(parsedYear) ? parsedYear : null,
+				edition: edition.trim(),
+				availability: availability || null,
+				price_amount:
+					parsedPrice !== null && !Number.isNaN(parsedPrice) && parsedPrice >= 0 ? parsedPrice : null,
+				price_currency: priceCurrency,
+				show_price: showPrice,
+				description_en: descriptionEn.trim(),
+				description_my: descriptionMy.trim(),
+				images,
+				featured,
+				status,
+				updated_at: new Date().toISOString()
+			};
 
-		let slug = '';
-		if (!targetId) {
-			try {
-				slug = await createUniqueSlug('artworks', finalTitleEn);
-			} catch (err) {
-				saving = false;
-				toast.error(err instanceof Error ? err.message : 'Could not create slug');
+			let slug = '';
+			if (!targetId) {
+				try {
+					slug = await createUniqueSlug('artworks', finalTitleEn);
+				} catch (err) {
+					toast.error(err instanceof Error ? err.message : 'Could not create slug');
+					return;
+				}
+			}
+
+			const { error } = targetId
+				? await supabase.from('artworks').update(payload).eq('id', targetId)
+				: await supabase.from('artworks').insert({ ...payload, slug });
+
+			if (error) {
+				if (error.message.includes('category_ids')) {
+					toast.error('Run the multi-category SQL migration in Supabase SQL Editor first.');
+				} else {
+					toast.error(error.message);
+				}
 				return;
 			}
-		}
 
-		const { error } = targetId
-			? await supabase.from('artworks').update(payload).eq('id', targetId)
-			: await supabase.from('artworks').insert({ ...payload, slug });
-
-		saving = false;
-		if (error) {
-			if (error.message.includes('category_ids')) {
-				toast.error('Run the multi-category SQL migration in Supabase SQL Editor first.');
-			} else {
-				toast.error(error.message);
+			toast.success(targetId ? 'Artwork updated' : 'Artwork published');
+			const kept = new Set(payload.images.map((img) => img.url));
+			if (!(await removeStudioMedia(ownedMedia.filter((url) => !kept.has(url))))) {
+				toast.warning('Saved, but removed images could not be deleted from storage.');
 			}
-			return;
+			goto('/admin/artworks');
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : 'Could not save artwork');
+		} finally {
+			saving = false;
 		}
-
-		toast.success(targetId ? 'Artwork updated' : 'Artwork published');
-		const kept = new Set(payload.images.map((img) => img.url));
-		if (!(await removeStudioMedia(ownedMedia.filter((url) => !kept.has(url))))) {
-			toast.warning('Saved, but removed images could not be deleted from storage.');
-		}
-		goto('/admin/artworks');
 	}
 
 	async function handleDelete() {

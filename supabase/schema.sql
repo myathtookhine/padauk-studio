@@ -10,6 +10,7 @@
 --   - 20261224000002_harden_analytics_referrers.sql
 --   - 20261224000003_unique_visitors.sql
 --   - 20261224000004_artist_profile_artwork_meta_lab_draft.sql
+--   - 20261224000005_studio_gallery_mode_toggles.sql
 --
 -- How to run (fresh project):
 -- 1. Open your Supabase project -> SQL Editor -> New query
@@ -1506,3 +1507,16 @@ create policy "Public can read lab items"
 	on public.lab_items
 	for select
 	using (status <> 'draft' or public.is_studio_owner());
+
+-- >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+-- 20261224000005_studio_gallery_mode_toggles.sql
+-- >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
+
+-- ============================================================================
+-- Padauk Studio — Studio & Gallery Mode Toggles
+-- Migration: 20261224000005_studio_gallery_mode_toggles.sql (Idempotent)
+-- ============================================================================
+
+alter table public.studio_settings
+	add column if not exists enable_studio boolean not null default true,
+	add column if not exists enable_gallery boolean not null default true;

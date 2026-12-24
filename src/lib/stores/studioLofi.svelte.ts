@@ -1,32 +1,19 @@
 import { browser } from '$app/environment';
 
 const AUDIO_SRC = '/audio/studio-lofi.mp3';
-const SESSION_PAUSED_KEY = 'padauk_studio_lofi_paused';
 const TARGET_VOLUME = 0.42;
 const FADE_IN_MS = 1000;
 const FADE_OUT_MS = 320;
 
 class StudioLofiStore {
 	isPlaying = $state(false);
-	userPaused = $state(false);
-	awaitingGesture = $state(false);
+	userPaused = $state(true);
 
 	private audio: HTMLAudioElement | null = null;
 	private inStudio = false;
 	private isFadingOut = false;
 	private fadeRafId: number | null = null;
-	private gestureBound = false;
 	private visibilityBound = false;
-
-	constructor() {
-		if (browser) {
-			try {
-				this.userPaused = sessionStorage.getItem(SESSION_PAUSED_KEY) === '1';
-			} catch {
-				this.userPaused = false;
-			}
-		}
-	}
 
 	private ensureAudio(): HTMLAudioElement | null {
 		if (!browser) return null;
@@ -34,7 +21,7 @@ class StudioLofiStore {
 
 		const el = new Audio(AUDIO_SRC);
 		el.loop = true;
-		el.preload = 'auto';
+		el.preload = 'none';
 		el.volume = 0;
 
 		el.addEventListener('play', () => {
@@ -92,42 +79,6 @@ class StudioLofiStore {
 		this.fadeRafId = requestAnimationFrame(step);
 	}
 
-	private handleFirstGesture = (event: Event) => {
-		if (!this.inStudio || this.userPaused) {
-			this.unbindGestureListeners();
-			return;
-		}
-
-		const target = event.target as HTMLElement | null;
-		if (target?.closest?.('[data-lofi-toggle]')) {
-			this.unbindGestureListeners();
-			return;
-		}
-
-		this.unbindGestureListeners();
-		void this.startPlayback(true);
-	};
-
-	private bindGestureListeners() {
-		if (!browser || this.gestureBound) return;
-		this.gestureBound = true;
-		this.awaitingGesture = true;
-		window.addEventListener('pointerdown', this.handleFirstGesture, { capture: true, passive: true });
-		window.addEventListener('touchend', this.handleFirstGesture, { capture: true, passive: true });
-		window.addEventListener('click', this.handleFirstGesture, { capture: true, passive: true });
-		window.addEventListener('keydown', this.handleFirstGesture, { capture: true, passive: true });
-	}
-
-	private unbindGestureListeners() {
-		if (!browser || !this.gestureBound) return;
-		this.gestureBound = false;
-		this.awaitingGesture = false;
-		window.removeEventListener('pointerdown', this.handleFirstGesture, { capture: true });
-		window.removeEventListener('touchend', this.handleFirstGesture, { capture: true });
-		window.removeEventListener('click', this.handleFirstGesture, { capture: true });
-		window.removeEventListener('keydown', this.handleFirstGesture, { capture: true });
-	}
-
 	private handleVisibilityChange = () => {
 		if (!browser || !this.audio) return;
 		if (document.hidden) {
@@ -135,7 +86,7 @@ class StudioLofiStore {
 				this.fadeOutAndPause();
 			}
 		} else if (this.inStudio && !this.userPaused) {
-			void this.startPlayback(true);
+			void this.startPlayback();
 		}
 	};
 
@@ -145,12 +96,11 @@ class StudioLofiStore {
 		document.addEventListener('visibilitychange', this.handleVisibilityChange);
 	}
 
-	private async startPlayback(allowGestureFallback: boolean) {
+	private async startPlayback() {
 		const el = this.ensureAudio();
 		if (!el || !this.inStudio) return;
 
 		this.cancelFade();
-		this.awaitingGesture = false;
 
 		try {
 			await el.play();
@@ -164,9 +114,6 @@ class StudioLofiStore {
 			this.fadeVolume(TARGET_VOLUME, FADE_IN_MS);
 		} catch {
 			this.isPlaying = false;
-			if (allowGestureFallback && this.inStudio && !this.userPaused) {
-				this.bindGestureListeners();
-			}
 		}
 	}
 
@@ -192,47 +139,30 @@ class StudioLofiStore {
 		});
 	}
 
-	private persistPaused(paused: boolean) {
-		if (!browser) return;
-		try {
-			if (paused) {
-				sessionStorage.setItem(SESSION_PAUSED_KEY, '1');
-			} else {
-				sessionStorage.removeItem(SESSION_PAUSED_KEY);
-			}
-		} catch {
-			// Ignore storage errors
-		}
-	}
-
+	/** Always start in paused state when entering the Studio room. */
 	enterStudio() {
 		if (!browser) return;
 		this.inStudio = true;
-		this.ensureAudio();
-		if (!this.userPaused && !document.hidden) {
-			void this.startPlayback(true);
-		}
+		this.userPaused = true;
+		this.fadeOutAndPause();
 	}
 
 	leaveStudio() {
 		if (!browser) return;
 		this.inStudio = false;
-		this.unbindGestureListeners();
+		this.userPaused = true;
 		this.fadeOutAndPause();
 	}
 
 	toggle() {
 		if (!browser) return;
-		this.unbindGestureListeners();
 		if (this.isPlaying) {
 			this.userPaused = true;
-			this.persistPaused(true);
 			this.fadeOutAndPause();
 		} else {
 			this.userPaused = false;
-			this.persistPaused(false);
 			this.inStudio = true;
-			void this.startPlayback(false);
+			void this.startPlayback();
 		}
 	}
 }

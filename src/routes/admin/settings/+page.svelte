@@ -52,6 +52,8 @@
 	let avatarUploading = $state(false);
 	let email = $state('');
 	let socials = $state<EditableSocial[]>([]);
+	let enableStudio = $state(true);
+	let enableGallery = $state(true);
 	let enableProducts = $state(false);
 	let saving = $state(false);
 	let loadState = $state<'loading' | 'ready' | 'error'>('loading');
@@ -140,6 +142,8 @@
 		artistBioMy = row.artist_bio_my || '';
 		defaultCurrency = row.default_currency === 'USD' ? 'USD' : 'MMK';
 		email = row.email || '';
+		enableStudio = row.enable_studio ?? true;
+		enableGallery = row.enable_gallery ?? true;
 		enableProducts = Boolean(row.enable_products);
 
 		socials = (row.socials ?? []).map((s) => {
@@ -342,6 +346,8 @@
 			default_currency: defaultCurrency,
 			email: email.trim(),
 			socials: cleanedSocials,
+			enable_studio: enableStudio,
+			enable_gallery: enableGallery,
 			enable_products: enableProducts,
 			updated_at: new Date().toISOString()
 		});
@@ -534,6 +540,16 @@
 			</section>
 
 			<div class="settings-toggle-card">
+				<Switch
+					label="Enable Home Studio (3D Room)"
+					description="Allow visitors to explore the interactive 3D Home Studio apartment."
+					bind:checked={enableStudio}
+				/>
+				<Switch
+					label="Enable 3D Gallery Hall"
+					description="Allow visitors to walk through the circular 3D Gallery Hall."
+					bind:checked={enableGallery}
+				/>
 				<Switch
 					label="Enable future Products section"
 					description="Reserve navigation and layout support for upcoming prints or digital products."
