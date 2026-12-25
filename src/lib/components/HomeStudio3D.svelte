@@ -642,6 +642,7 @@
 				const pressedKeys = new Set<string>();
 
 				let dragging = false;
+				let activePointerId: number | null = null;
 				let lastPointerX = 0;
 				let lastPointerY = 0;
 				let movedDistance = 0;
@@ -654,8 +655,10 @@
 
 				const handlePointerDown = (e: PointerEvent) => {
 					if (helpOpen || blankCanvasOpen) return;
+					if (!e.isPrimary || activePointerId !== null) return;
 					if (e.pointerType === 'mouse' && e.button !== 0) return;
 					dragging = true;
+					activePointerId = e.pointerId;
 					isDragging = true;
 					lastPointerX = e.clientX;
 					lastPointerY = e.clientY;
@@ -667,6 +670,7 @@
 					if (helpOpen || blankCanvasOpen) return;
 
 					if (dragging) {
+						if (e.pointerId !== activePointerId) return;
 						const dx = e.clientX - lastPointerX;
 						const dy = e.clientY - lastPointerY;
 						lastPointerX = e.clientX;
@@ -712,9 +716,21 @@
 					}
 				};
 
-				const handlePointerUp = (e: PointerEvent) => {
-					if (!dragging) return;
+				const handlePointerCancel = (e: PointerEvent) => {
+					if (!dragging || e.pointerId !== activePointerId) return;
 					dragging = false;
+					activePointerId = null;
+					isDragging = false;
+					movedDistance = 0;
+					if (renderer.domElement.hasPointerCapture(e.pointerId)) {
+						renderer.domElement.releasePointerCapture(e.pointerId);
+					}
+				};
+
+				const handlePointerUp = (e: PointerEvent) => {
+					if (!dragging || e.pointerId !== activePointerId) return;
+					dragging = false;
+					activePointerId = null;
 					isDragging = false;
 					if (renderer.domElement.hasPointerCapture(e.pointerId)) {
 						renderer.domElement.releasePointerCapture(e.pointerId);
@@ -826,7 +842,7 @@
 				renderer.domElement.addEventListener('pointerdown', handlePointerDown);
 				renderer.domElement.addEventListener('pointermove', handlePointerMove);
 				renderer.domElement.addEventListener('pointerup', handlePointerUp);
-				renderer.domElement.addEventListener('pointercancel', handlePointerUp);
+				renderer.domElement.addEventListener('pointercancel', handlePointerCancel);
 				renderer.domElement.addEventListener('wheel', handleWheel, { passive: false });
 				window.addEventListener('keydown', handleKeyDown);
 				window.addEventListener('keyup', handleKeyUp);
@@ -911,7 +927,7 @@
 					renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
 					renderer.domElement.removeEventListener('pointermove', handlePointerMove);
 					renderer.domElement.removeEventListener('pointerup', handlePointerUp);
-					renderer.domElement.removeEventListener('pointercancel', handlePointerUp);
+					renderer.domElement.removeEventListener('pointercancel', handlePointerCancel);
 					renderer.domElement.removeEventListener('wheel', handleWheel);
 					window.removeEventListener('keydown', handleKeyDown);
 					window.removeEventListener('keyup', handleKeyUp);

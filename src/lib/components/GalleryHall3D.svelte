@@ -1577,6 +1577,14 @@
 					}
 				};
 
+				const handlePointerCancel = (e: PointerEvent) => {
+					if (!ptrDown || e.pointerId !== activePtrId) return;
+					ptrDown = false;
+					activePtrId = null;
+					ptrMoved = false;
+					isDragging = false;
+				};
+
 				const handlePointerUp = (e: PointerEvent) => {
 					if (!ptrDown || e.pointerId !== activePtrId) return;
 					ptrDown = false;
@@ -1643,7 +1651,7 @@
 				dom.addEventListener('pointerdown', handlePointerDown);
 				dom.addEventListener('pointermove', handlePointerMove);
 				dom.addEventListener('pointerup', handlePointerUp);
-				dom.addEventListener('pointercancel', handlePointerUp);
+				dom.addEventListener('pointercancel', handlePointerCancel);
 				dom.addEventListener('pointerleave', handlePointerLeave);
 				window.addEventListener('keydown', handleKeydown);
 				window.addEventListener('resize', handleResize);
@@ -1770,7 +1778,7 @@
 					dom.removeEventListener('pointerdown', handlePointerDown);
 					dom.removeEventListener('pointermove', handlePointerMove);
 					dom.removeEventListener('pointerup', handlePointerUp);
-					dom.removeEventListener('pointercancel', handlePointerUp);
+					dom.removeEventListener('pointercancel', handlePointerCancel);
 					dom.removeEventListener('pointerleave', handlePointerLeave);
 					window.removeEventListener('keydown', handleKeydown);
 					window.removeEventListener('resize', handleResize);
