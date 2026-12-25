@@ -263,18 +263,6 @@
 		}
 	}
 
-	function handleFineAngleInput(e: Event) {
-		fineAngle = Number((e.currentTarget as HTMLInputElement).value);
-		if (aspect !== 'free') {
-			const nextRad = ((quarterTurns + fineAngle) * Math.PI) / 180;
-			const c = Math.abs(Math.cos(nextRad));
-			const s = Math.abs(Math.sin(nextRad));
-			const nextW = Math.max(1, Math.ceil(origW * c + origH * s));
-			const nextH = Math.max(1, Math.ceil(origW * s + origH * c));
-			applyAspectCrop(aspect, nextW, nextH);
-		}
-	}
-
 	function resetAll() {
 		quarterTurns = 0;
 		fineAngle = 0;
@@ -714,23 +702,6 @@
 						</button>
 					</div>
 				</div>
-
-				<div class="control-group control-group--grow">
-					<div class="straighten-head">
-						<label class="control-label" for="crop-straighten">Straighten</label>
-						<span class="angle-readout">{fineAngle > 0 ? `+${fineAngle}` : fineAngle}°</span>
-					</div>
-					<input
-						id="crop-straighten"
-						class="angle-slider"
-						type="range"
-						min="-45"
-						max="45"
-						step="1"
-						value={fineAngle}
-						oninput={handleFineAngleInput}
-					/>
-				</div>
 			</div>
 		</div>
 	</div>
@@ -813,8 +784,10 @@
 
 	.crop-box {
 		position: absolute;
-		border: 1.5px solid var(--color-primary);
-		box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.62);
+		border: 2px solid var(--color-primary);
+		box-shadow:
+			0 0 0 9999px rgba(0, 0, 0, 0.62),
+			inset 0 0 0 1px rgba(0, 0, 0, 0.55);
 		cursor: move;
 		touch-action: none;
 	}
@@ -861,69 +834,74 @@
 
 	.handle {
 		position: absolute;
-		width: 28px;
-		height: 28px;
+		width: 40px;
+		height: 40px;
 		padding: 0;
 		z-index: 3;
 		touch-action: none;
+		filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.92));
 	}
 
 	.handle::after {
 		content: '';
 		position: absolute;
-		width: 14px;
-		height: 14px;
+		width: 22px;
+		height: 22px;
 		border-color: var(--color-primary);
 		border-style: solid;
 		border-width: 0;
 	}
 
 	.handle--nw {
-		top: -8px;
-		left: -8px;
+		top: -4px;
+		left: -4px;
 		cursor: nwse-resize;
 	}
 	.handle--nw::after {
-		top: 6px;
-		left: 6px;
-		border-top-width: 3px;
-		border-left-width: 3px;
+		top: 2px;
+		left: 2px;
+		border-top-width: 4.5px;
+		border-left-width: 4.5px;
+		border-top-left-radius: 3px;
 	}
 
 	.handle--ne {
-		top: -8px;
-		right: -8px;
+		top: -4px;
+		right: -4px;
 		cursor: nesw-resize;
 	}
 	.handle--ne::after {
-		top: 6px;
-		right: 6px;
-		border-top-width: 3px;
-		border-right-width: 3px;
+		top: 2px;
+		right: 2px;
+		border-top-width: 4.5px;
+		border-right-width: 4.5px;
+		border-top-right-radius: 3px;
 	}
 
 	.handle--sw {
-		bottom: -8px;
-		left: -8px;
+		bottom: -4px;
+		left: -4px;
 		cursor: nesw-resize;
 	}
 	.handle--sw::after {
-		bottom: 6px;
-		left: 6px;
-		border-bottom-width: 3px;
-		border-left-width: 3px;
+		bottom: 2px;
+		left: 2px;
+		border-bottom-width: 4.5px;
+		border-left-width: 4.5px;
+		border-bottom-left-radius: 3px;
 	}
 
 	.handle--se {
-		bottom: -8px;
-		right: -8px;
+		bottom: -4px;
+		right: -4px;
 		cursor: nwse-resize;
 	}
 	.handle--se::after {
-		bottom: 6px;
-		right: 6px;
-		border-bottom-width: 3px;
-		border-right-width: 3px;
+		bottom: 2px;
+		right: 2px;
+		border-bottom-width: 4.5px;
+		border-right-width: 4.5px;
+		border-bottom-right-radius: 3px;
 	}
 
 	.handle-edge {
@@ -974,11 +952,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.4rem;
-	}
-
-	.control-group--grow {
-		flex: 1;
-		min-width: 180px;
 	}
 
 	.control-label {
@@ -1064,27 +1037,6 @@
 		background-color: var(--color-primary-soft);
 		border-color: var(--color-primary);
 		color: var(--color-primary);
-	}
-
-	.straighten-head {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 0.5rem;
-	}
-
-	.angle-readout {
-		font-size: var(--text-xs);
-		font-weight: 600;
-		font-variant-numeric: tabular-nums;
-		color: var(--color-primary);
-	}
-
-	.angle-slider {
-		width: 100%;
-		height: 38px;
-		accent-color: var(--color-primary);
-		cursor: pointer;
 	}
 
 	.footer-left,

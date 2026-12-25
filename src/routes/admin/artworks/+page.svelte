@@ -438,11 +438,17 @@
 		<h1>Artworks</h1>
 		<p>Hold and drag or use the arrows to set what appears at the top of your homepage.</p>
 	</div>
-	<Button href="/admin/artworks/new" variant="primary" size="sm">
-		<Plus size={16} weight="bold" />
-		<span>Add Artwork</span>
-	</Button>
+	<div class="section-head__desktop-action">
+		<Button href="/admin/artworks/new" variant="primary" size="sm">
+			<Plus size={16} weight="bold" />
+			<span>Add Artwork</span>
+		</Button>
+	</div>
 </section>
+
+<a href="/admin/artworks/new" class="admin-fab" aria-label="Add Artwork" title="Add Artwork">
+	<Plus size={24} weight="bold" />
+</a>
 
 {#if loading}
 	<div class="art-list">
@@ -1112,5 +1118,50 @@
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
+	}
+
+	.section-head__desktop-action {
+		display: none;
+	}
+
+	.admin-fab {
+		position: fixed;
+		right: 1.15rem;
+		bottom: calc(4.75rem + env(safe-area-inset-bottom));
+		z-index: 35;
+		width: 56px;
+		height: 56px;
+		border-radius: 9999px;
+		background-color: var(--color-primary);
+		color: var(--color-primary-ink);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		box-shadow:
+			0 8px 24px rgba(245, 180, 0, 0.34),
+			0 4px 12px rgba(0, 0, 0, 0.42);
+		transition:
+			transform var(--duration-fast) var(--ease-out),
+			background-color var(--duration-fast) var(--ease-out);
+
+		&:active {
+			transform: scale(0.94);
+		}
+	}
+
+	@media (max-width: 767px) {
+		.art-list {
+			padding-bottom: 4.75rem;
+		}
+	}
+
+	@media (min-width: 768px) {
+		.section-head__desktop-action {
+			display: block;
+		}
+
+		.admin-fab {
+			display: none;
+		}
 	}
 </style>

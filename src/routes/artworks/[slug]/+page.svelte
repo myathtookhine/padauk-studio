@@ -1,6 +1,7 @@
 <script module lang="ts">
 	type SlideDirection = 'prev' | 'next' | 'none';
 	let pendingArtworkDirection: SlideDirection = 'none';
+	let hasShownPinchGuide = false;
 </script>
 
 <script lang="ts">
@@ -350,19 +351,45 @@
 		}
 	}
 
+	let showPinchGuide = $state(false);
+	let pinchGuideTimer: ReturnType<typeof setTimeout> | null = null;
+
+	function dismissPinchGuide() {
+		if (pinchGuideTimer) {
+			clearTimeout(pinchGuideTimer);
+			pinchGuideTimer = null;
+		}
+		showPinchGuide = false;
+	}
+
 	function openLightbox() {
 		resetZoom();
 		dialogEl?.showModal();
+		if (
+			browser &&
+			!hasShownPinchGuide &&
+			window.matchMedia('(pointer: coarse), (max-width: 767px)').matches
+		) {
+			hasShownPinchGuide = true;
+			showPinchGuide = true;
+			if (pinchGuideTimer) clearTimeout(pinchGuideTimer);
+			pinchGuideTimer = setTimeout(() => {
+				showPinchGuide = false;
+				pinchGuideTimer = null;
+			}, 3400);
+		}
 		if (artwork && artwork.status === 'published') {
 			trackArtworkLightbox(artwork.id);
 		}
 	}
 
 	function closeLightbox() {
+		dismissPinchGuide();
 		dialogEl?.close();
 	}
 
 	function handleDialogClose() {
+		dismissPinchGuide();
 		resetZoom();
 		imageBtnEl?.focus();
 	}
@@ -413,8 +440,34 @@
 		setZoom(zoom + delta);
 	}
 
+	const activePointers = new Map<number, { x: number; y: number }>();
+	let pinching = false;
+	let pinchStartDist = 0;
+	let pinchStartZoom = 1;
+
 	function handlePointerDown(e: PointerEvent) {
-		if (!e.isPrimary) return;
+		if (showPinchGuide) dismissPinchGuide();
+		if (e.pointerType === 'mouse' && e.button !== 0) return;
+		activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		try {
+			(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+		} catch {
+			// Ignore if capture unsupported
+		}
+
+		if (activePointers.size === 2) {
+			// Start 2-finger pinch-to-zoom
+			const pts = Array.from(activePointers.values());
+			pinchStartDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+			pinchStartZoom = zoom;
+			pinching = true;
+			dragging = false;
+			swiping = false;
+			return;
+		}
+
+		if (activePointers.size > 2) return;
+
 		if (zoom <= 1) {
 			if (artwork && artwork.images.length > 1 && e.pointerType !== 'mouse') {
 				swiping = true;
@@ -423,16 +476,27 @@
 			}
 			return;
 		}
-		if (e.pointerType === 'mouse' && e.button !== 0) return;
 		dragging = true;
 		dragStartX = e.clientX;
 		dragStartY = e.clientY;
 		dragOriginX = panX;
 		dragOriginY = panY;
-		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 	}
 
 	function handlePointerMove(e: PointerEvent) {
+		if (activePointers.has(e.pointerId)) {
+			activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		}
+
+		if (pinching && activePointers.size >= 2) {
+			const pts = Array.from(activePointers.values());
+			const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+			if (pinchStartDist > 8) {
+				setZoom(pinchStartZoom * (dist / pinchStartDist));
+			}
+			return;
+		}
+
 		if (!dragging) return;
 		const nextX = dragOriginX + (e.clientX - dragStartX);
 		const nextY = dragOriginY + (e.clientY - dragStartY);
@@ -442,6 +506,27 @@
 	}
 
 	function handlePointerEnd(e: PointerEvent) {
+		activePointers.delete(e.pointerId);
+
+		if (pinching) {
+			if (activePointers.size < 2) {
+				pinching = false;
+				pinchStartDist = 0;
+				// If one finger remains while zoomed in, seamlessly continue panning
+				if (activePointers.size === 1 && zoom > 1) {
+					const [remaining] = Array.from(activePointers.values());
+					dragging = true;
+					dragStartX = remaining.x;
+					dragStartY = remaining.y;
+					dragOriginX = panX;
+					dragOriginY = panY;
+				} else {
+					dragging = false;
+				}
+			}
+			return;
+		}
+
 		if (swiping) {
 			swiping = false;
 			const dx = e.clientX - swipeStartX;
@@ -786,7 +871,7 @@
 
 					{#if artwork.availability === 'available'}
 						<div class="detail-inquire">
-							<Button variant="primary" size="md" onclick={() => (inquireModalOpen = true)}>
+							<Button variant="primary" size="md" fullWidth onclick={() => (inquireModalOpen = true)}>
 								<ChatCircleDots size={17} weight="bold" />
 								<span>{i18n.t.gallery.inquire}</span>
 							</Button>
@@ -936,6 +1021,49 @@
 							</div>
 						{/key}
 					</div>
+				{/if}
+
+				{#if showPinchGuide}
+					<div class="pinch-guide" aria-hidden="true">
+						<svg class="pinch-guide__svg" viewBox="0 0 96 96" fill="none">
+							<!-- Expanding / contracting circle -->
+							<circle
+								class="pinch-guide__ring"
+								cx="48"
+								cy="48"
+								r="24"
+								stroke="currentColor"
+								stroke-width="2.5"
+							/>
+							<!-- Two finger dots on opposite diagonals -->
+							<circle class="pinch-guide__dot pinch-guide__dot--ne" cx="57" cy="39" r="3.6" fill="currentColor" />
+							<circle class="pinch-guide__dot pinch-guide__dot--sw" cx="39" cy="57" r="3.6" fill="currentColor" />
+							<!-- Top-right outward arrow -->
+							<g class="pinch-guide__arrow pinch-guide__arrow--ne" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+								<line x1="68" y1="28" x2="80" y2="16" />
+								<polyline points="71,16 80,16 80,25" />
+							</g>
+							<!-- Bottom-left outward arrow -->
+							<g class="pinch-guide__arrow pinch-guide__arrow--sw" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+								<line x1="28" y1="68" x2="16" y2="80" />
+								<polyline points="16,71 16,80 25,80" />
+							</g>
+						</svg>
+						<span class="pinch-guide__label">
+							{i18n.pick('Pinch to zoom in/out', 'လက်နှစ်ချောင်းဖြင့် ချဲ့/ချုံ့ကြည့်ပါ')}
+						</span>
+					</div>
+				{/if}
+
+				{#if zoom > 1}
+					<button
+						type="button"
+						class="lightbox__zoom-pill"
+						aria-label={i18n.t.gallery.resetZoom}
+						onclick={resetZoom}
+					>
+						{zoomPercent}
+					</button>
 				{/if}
 
 				{#if artwork.images.length > 1}
@@ -1218,7 +1346,7 @@
 		height: 100%;
 	}
 
-	@media (min-width: 960px) {
+	@media (min-width: 1200px) {
 		.detail-layout {
 			grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.85fr);
 			gap: 2.75rem;
@@ -1689,24 +1817,27 @@
 		margin: 3rem auto 0;
 	}
 
-	.meta-status {
+	.meta-list dd.meta-status {
 		font-weight: 600;
 	}
 
-	.meta-status--available {
-		color: #4ade80;
+	.meta-list dd.meta-status--available {
+		color: #2dd4bf;
 	}
 
-	.meta-status--sold {
-		color: #f87171;
+	.meta-list dd.meta-status--sold {
+		color: #e53935;
 	}
 
-	.meta-status--reserved {
-		color: var(--color-primary);
-	}
-
-	.meta-status--not_for_sale {
+	.meta-list dd.meta-status--reserved,
+	.meta-list dd.meta-status--not_for_sale {
 		color: var(--text-muted);
+	}
+
+	@media (pointer: coarse), (max-width: 767px) {
+		.lightbox__zoom-group {
+			display: none;
+		}
 	}
 
 	.meta-price {
@@ -1851,5 +1982,174 @@
 		color: var(--text-muted);
 		text-align: center;
 		padding: 1rem 0;
+	}
+
+	/* Pinch-to-zoom animated guide (mobile/touch first load) */
+	.pinch-guide {
+		position: absolute;
+		left: 50%;
+		top: 50%;
+		transform: translate(-50%, -50%);
+		z-index: 6;
+		pointer-events: none;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.65rem;
+		padding: 1rem 1.35rem 0.95rem;
+		border-radius: var(--radius-lg);
+		background: rgba(15, 15, 16, 0.72);
+		backdrop-filter: blur(14px);
+		-webkit-backdrop-filter: blur(14px);
+		border: 1px solid rgba(255, 255, 255, 0.14);
+		box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+		color: var(--color-primary);
+		animation: pinchGuideIn 3.4s var(--ease-out) both;
+	}
+
+	.pinch-guide__svg {
+		width: 78px;
+		height: 78px;
+		overflow: visible;
+	}
+
+	.pinch-guide__ring {
+		transform-origin: 48px 48px;
+		animation: pinchRing 1.6s ease-in-out infinite;
+	}
+
+	.pinch-guide__dot--ne {
+		animation: pinchMoveNE 1.6s ease-in-out infinite;
+	}
+
+	.pinch-guide__dot--sw {
+		animation: pinchMoveSW 1.6s ease-in-out infinite;
+	}
+
+	.pinch-guide__arrow--ne {
+		animation: pinchArrowNE 1.6s ease-in-out infinite;
+	}
+
+	.pinch-guide__arrow--sw {
+		animation: pinchArrowSW 1.6s ease-in-out infinite;
+	}
+
+	.pinch-guide__label {
+		font-size: var(--text-xs);
+		font-weight: 500;
+		color: var(--text-primary);
+		letter-spacing: 0.01em;
+		white-space: nowrap;
+	}
+
+	.lightbox__zoom-pill {
+		position: absolute;
+		left: 50%;
+		bottom: max(1.25rem, env(safe-area-inset-bottom));
+		transform: translateX(-50%);
+		z-index: 6;
+		padding: 0.38rem 0.9rem;
+		border-radius: var(--radius-pill);
+		background: rgba(15, 15, 16, 0.72);
+		backdrop-filter: blur(12px);
+		-webkit-backdrop-filter: blur(12px);
+		border: 1px solid rgba(255, 255, 255, 0.14);
+		color: var(--text-primary);
+		font-size: var(--text-xs);
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+		letter-spacing: 0.02em;
+		box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+		transition:
+			background-color var(--duration-fast) var(--ease-out),
+			border-color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			background: rgba(24, 24, 27, 0.86);
+			border-color: rgba(255, 255, 255, 0.24);
+		}
+	}
+
+	@keyframes pinchGuideIn {
+		0% {
+			opacity: 0;
+			transform: translate(-50%, -50%) scale(0.92);
+		}
+		12%,
+		82% {
+			opacity: 1;
+			transform: translate(-50%, -50%) scale(1);
+		}
+		100% {
+			opacity: 0;
+			transform: translate(-50%, -50%) scale(0.95);
+		}
+	}
+
+	@keyframes pinchRing {
+		0%,
+		100% {
+			transform: scale(0.78);
+			opacity: 0.85;
+		}
+		50% {
+			transform: scale(1.1);
+			opacity: 1;
+		}
+	}
+
+	@keyframes pinchMoveNE {
+		0%,
+		100% {
+			transform: translate(-3px, 3px);
+		}
+		50% {
+			transform: translate(5px, -5px);
+		}
+	}
+
+	@keyframes pinchMoveSW {
+		0%,
+		100% {
+			transform: translate(3px, -3px);
+		}
+		50% {
+			transform: translate(-5px, 5px);
+		}
+	}
+
+	@keyframes pinchArrowNE {
+		0%,
+		100% {
+			transform: translate(-3px, 3px);
+			opacity: 0.45;
+		}
+		50% {
+			transform: translate(4px, -4px);
+			opacity: 1;
+		}
+	}
+
+	@keyframes pinchArrowSW {
+		0%,
+		100% {
+			transform: translate(3px, -3px);
+			opacity: 0.45;
+		}
+		50% {
+			transform: translate(-4px, 4px);
+			opacity: 1;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.pinch-guide,
+		.pinch-guide__ring,
+		.pinch-guide__dot--ne,
+		.pinch-guide__dot--sw,
+		.pinch-guide__arrow--ne,
+		.pinch-guide__arrow--sw {
+			animation: none;
+		}
 	}
 </style>

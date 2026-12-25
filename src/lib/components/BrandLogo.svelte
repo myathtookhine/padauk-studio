@@ -23,7 +23,7 @@
 	const wordmark = $derived(isMyanmar ? i18n.t.studioName : studioConfig.name);
 </script>
 
-<span class="brand brand--{size}">
+<span class={['brand', `brand--${size}`, isMyanmar && 'brand--my']}>
 	<svg
 		class="brand__mark"
 		xmlns="http://www.w3.org/2000/svg"
@@ -69,11 +69,16 @@
 		white-space: nowrap;
 	}
 
+	.brand--my {
+		align-items: flex-end;
+	}
+
 	.brand__title--my {
 		font-family: var(--font-logo-my);
 		font-weight: 400;
 		letter-spacing: 0;
-		line-height: 1.35;
+		line-height: 1;
+		transform: translateY(2px);
 	}
 
 	.brand__title--hide-mobile {

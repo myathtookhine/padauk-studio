@@ -582,26 +582,34 @@
 			{:else}
 				<div class="tab-panel">
 					<div class="settings-toggle-card">
-						<Switch
-							label="Enable Home Studio (3D Room)"
-							description="Allow visitors to explore the interactive 3D Home Studio apartment."
-							bind:checked={enableStudio}
-						/>
-						<Switch
-							label="Enable 3D Gallery Hall"
-							description="Allow visitors to walk through the curved 3D Gallery Hall."
-							bind:checked={enableGallery}
-						/>
-						<Switch
-							label="Enable Lab section"
-							description="Show or hide the Lab tab in Admin and public navigation."
-							bind:checked={enableLab}
-						/>
-						<Switch
-							label="Enable Products section"
-							description="Show or hide the Products tab and route in Admin and public navigation."
-							bind:checked={enableProducts}
-						/>
+						<div class="settings-toggle-item">
+							<Switch
+								label="Enable Home Studio (3D Room)"
+								description="Allow visitors to explore the interactive 3D Home Studio apartment."
+								bind:checked={enableStudio}
+							/>
+						</div>
+						<div class="settings-toggle-item">
+							<Switch
+								label="Enable 3D Gallery Hall"
+								description="Allow visitors to walk through the curved 3D Gallery Hall."
+								bind:checked={enableGallery}
+							/>
+						</div>
+						<div class="settings-toggle-item">
+							<Switch
+								label="Enable Lab section"
+								description="Show or hide the Lab tab in Admin and public navigation."
+								bind:checked={enableLab}
+							/>
+						</div>
+						<div class="settings-toggle-item">
+							<Switch
+								label="Enable Products section"
+								description="Show or hide the Products tab and route in Admin and public navigation."
+								bind:checked={enableProducts}
+							/>
+						</div>
 					</div>
 				</div>
 			{/if}
@@ -726,13 +734,22 @@
 
 	.settings-form {
 		width: 100%;
-		padding: 1.4rem;
-		border-radius: var(--radius-lg);
-		background-color: var(--bg-surface);
-		border: 1px solid var(--border-default);
+		padding: 0;
+		border-radius: 0;
+		background-color: transparent;
+		border: none;
 		display: flex;
 		flex-direction: column;
 		gap: 1.25rem;
+	}
+
+	@media (min-width: 768px) {
+		.settings-form {
+			padding: 1.4rem;
+			border-radius: var(--radius-lg);
+			background-color: var(--bg-surface);
+			border: 1px solid var(--border-default);
+		}
 	}
 
 	.grid-2 {
@@ -895,10 +912,28 @@
 	}
 
 	.settings-toggle-card {
-		padding: 0.75rem 1rem;
+		display: flex;
+		flex-direction: column;
+		padding: 0.25rem 0;
 		border-radius: var(--radius-md);
-		background-color: var(--bg-base);
-		border: 1px solid var(--border-subtle);
+		background-color: transparent;
+		border: none;
+	}
+
+	.settings-toggle-item {
+		padding: 1rem 0;
+	}
+
+	.settings-toggle-item + .settings-toggle-item {
+		border-top: 1px solid var(--border-subtle);
+	}
+
+	@media (min-width: 768px) {
+		.settings-toggle-card {
+			padding: 0.25rem 1.1rem;
+			background-color: var(--bg-base);
+			border: 1px solid var(--border-subtle);
+		}
 	}
 
 	.social-modal-form {

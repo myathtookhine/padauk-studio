@@ -20,6 +20,7 @@
 	const isStandaloneApp = browser && window.matchMedia('(display-mode: standalone)').matches;
 	const isLoginPage = $derived(page.url.pathname === '/admin/login');
 	const pathname = $derived(page.url.pathname);
+	const isFocusedEditor = $derived(/^\/admin\/(artworks|lab)\/(new|[^/]+)$/.test(pathname));
 	const navItems = $derived(getAdminNavItems());
 	let navEl = $state<HTMLElement | null>(null);
 
@@ -84,7 +85,7 @@
 		<p>Redirecting to sign in...</p>
 	</div>
 {:else}
-	<header class="admin-header">
+	<header class={['admin-header', isFocusedEditor && 'admin-header--hide-mobile']}>
 		<div class="admin-header__inner">
 			<div class="admin-header__row">
 				<div class="admin-header__left">
@@ -122,7 +123,7 @@
 		</div>
 	</header>
 
-	<div class="admin-shell">
+	<div class={['admin-shell', isFocusedEditor && 'admin-shell--focused-mobile']}>
 		{#if !configured}
 			<Alert tone="warning" title="Supabase not connected yet.">
 				Add <code class="inline-code">PUBLIC_SUPABASE_URL</code> and
@@ -136,7 +137,7 @@
 		</main>
 	</div>
 
-	<nav class="admin-bottom-nav" aria-label="Admin sections">
+	<nav class={['admin-bottom-nav', isFocusedEditor && 'admin-bottom-nav--hide-mobile']} aria-label="Admin sections">
 		{#each navItems as item (item.id)}
 			<a
 				href={item.href}
@@ -192,7 +193,24 @@
 		gap: 1.5rem;
 	}
 
+	.admin-header--hide-mobile,
+	.admin-bottom-nav--hide-mobile {
+		display: none;
+	}
+
+	.admin-shell--focused-mobile {
+		padding: 0 0 2.5rem;
+	}
+
 	@media (min-width: 768px) {
+		.admin-header--hide-mobile {
+			display: block;
+		}
+
+		.admin-shell--focused-mobile {
+			padding: 1.75rem 1.75rem 2.5rem;
+		}
+
 		.admin-header__inner {
 			padding: 1.05rem 1.75rem 0;
 		}

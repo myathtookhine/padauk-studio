@@ -30,7 +30,6 @@
 
 	let nameEn = $state('');
 	let nameMy = $state('');
-	let sortOrder = $state('0');
 	let touchedName = $state(false);
 	let submitted = $state(false);
 	let saving = $state(false);
@@ -101,7 +100,6 @@
 		editingCategory = null;
 		nameEn = '';
 		nameMy = '';
-		sortOrder = String(items.length);
 		touchedName = false;
 		submitted = false;
 		modalOpen = true;
@@ -111,7 +109,6 @@
 		editingCategory = cat;
 		nameEn = cat.name_en;
 		nameMy = cat.name_my;
-		sortOrder = String(cat.sort_order ?? 0);
 		touchedName = false;
 		submitted = false;
 		modalOpen = true;
@@ -144,7 +141,7 @@
 		const payload = {
 			name_en: nameEn.trim(),
 			name_my: nameMy.trim(),
-			sort_order: Number(sortOrder) || 0
+			sort_order: targetId ? (editingCategory?.sort_order ?? 0) : items.length
 		};
 
 		let slug = '';
@@ -513,11 +510,23 @@
 		<h1>Categories</h1>
 		<p>Hold and drag or use the arrows to order gallery filter tabs. Categories linked to artworks cannot be deleted.</p>
 	</div>
-	<Button variant="primary" size="sm" onclick={openCreateModal}>
-		<Plus size={16} weight="bold" />
-		<span>Add Category</span>
-	</Button>
+	<div class="section-head__desktop-action">
+		<Button variant="primary" size="sm" onclick={openCreateModal}>
+			<Plus size={16} weight="bold" />
+			<span>Add Category</span>
+		</Button>
+	</div>
 </section>
+
+<button
+	type="button"
+	class="admin-fab"
+	aria-label="Add Category"
+	title="Add Category"
+	onclick={openCreateModal}
+>
+	<Plus size={24} weight="bold" />
+</button>
 
 {#if loading}
 	<div class="skeleton-list">
@@ -682,13 +691,6 @@
 			bind:value={nameMy}
 			placeholder="ဆီဆေးပန်းချီ"
 			hint="Optional Myanmar label"
-		/>
-		<Input
-			label="Sort Order"
-			type="number"
-			bind:value={sortOrder}
-			placeholder="0"
-			hint="Lower appears first"
 		/>
 
 		{#if editingCategory && editingUsageCount > 0}
@@ -938,5 +940,50 @@
 		display: flex;
 		align-items: center;
 		gap: 0.5rem;
+	}
+
+	.section-head__desktop-action {
+		display: none;
+	}
+
+	.admin-fab {
+		position: fixed;
+		right: 1.15rem;
+		bottom: calc(4.75rem + env(safe-area-inset-bottom));
+		z-index: 35;
+		width: 56px;
+		height: 56px;
+		border-radius: 9999px;
+		background-color: var(--color-primary);
+		color: var(--color-primary-ink);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		box-shadow:
+			0 8px 24px rgba(245, 180, 0, 0.34),
+			0 4px 12px rgba(0, 0, 0, 0.42);
+		transition:
+			transform var(--duration-fast) var(--ease-out),
+			background-color var(--duration-fast) var(--ease-out);
+
+		&:active {
+			transform: scale(0.94);
+		}
+	}
+
+	@media (max-width: 767px) {
+		.item-list {
+			padding-bottom: 4.75rem;
+		}
+	}
+
+	@media (min-width: 768px) {
+		.section-head__desktop-action {
+			display: block;
+		}
+
+		.admin-fab {
+			display: none;
+		}
 	}
 </style>

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { getPublicNavItems } from '$lib/config/public-nav';
+	import { playUiClick } from '$lib/utils/sound';
 
 	interface Props {
 		glass?: boolean;
@@ -18,6 +19,9 @@
 			href={item.href}
 			class={['bottom-nav__item', item.match(pathname) && 'bottom-nav__item--active']}
 			aria-current={item.match(pathname) ? 'page' : undefined}
+			onclick={() => {
+				if (!item.match(pathname)) playUiClick();
+			}}
 		>
 			<span class="bottom-nav__icon" aria-hidden="true">
 				<item.icon size={22} weight={item.match(pathname) ? 'fill' : 'regular'} />

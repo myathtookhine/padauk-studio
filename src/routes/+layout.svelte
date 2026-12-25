@@ -1,7 +1,7 @@
 <script lang="ts">
 	import '$styles/tokens.css';
 	import '$styles/global.css';
-	import { goto } from '$app/navigation';
+	import { goto, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import StudioHeader from '$components/StudioHeader.svelte';
 	import StudioFooter from '$components/StudioFooter.svelte';
@@ -12,10 +12,36 @@
 	import ConfirmDialog from '$components/ui/ConfirmDialog.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
 	import { galleryView } from '$lib/stores/galleryView.svelte';
+	import { artworkTransition } from '$lib/stores/artworkTransition.svelte';
 	import { studioFeatures } from '$lib/stores/studioFeatures.svelte';
 	import { trackPageView } from '$lib/utils/analytics';
 
 	let { children } = $props();
+
+	onNavigate((navigation) => {
+		const fromPath = navigation.from?.url.pathname ?? '';
+		const toPath = navigation.to?.url.pathname ?? '';
+		const isBackFromDetail = fromPath.startsWith('/artworks/') && toPath === '/';
+		if (!isBackFromDetail) return;
+		if (artworkTransition.active) return;
+		if (typeof document === 'undefined' || !('startViewTransition' in document)) return;
+		if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+		return new Promise((resolve) => {
+			document.documentElement.dataset.navTransition = 'detail-back';
+			const transition = (
+				document as Document & {
+					startViewTransition: (cb: () => Promise<void>) => { finished: Promise<void> };
+				}
+			).startViewTransition(async () => {
+				resolve();
+				await navigation.complete;
+			});
+			transition.finished.finally(() => {
+				delete document.documentElement.dataset.navTransition;
+			});
+		});
+	});
 
 	const isAdmin = $derived(page.url.pathname.startsWith('/admin'));
 	const isHome = $derived(page.url.pathname === '/');
@@ -199,5 +225,52 @@
 
 	.app-shell__content {
 		flex: 1;
+	}
+
+	:global(html[data-nav-transition='detail-back']::view-transition-old(root)) {
+		animation: detailSlideOut 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+	}
+
+	:global(html[data-nav-transition='detail-back']::view-transition-new(root)) {
+		animation: detailRevealIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+	}
+
+	@media (max-width: 767px) {
+		:global(html[data-nav-transition='detail-back']::view-transition-old(root)) {
+			animation: detailSlideDown 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+		}
+	}
+
+	@keyframes detailSlideDown {
+		from {
+			opacity: 1;
+			transform: translate3d(0, 0, 0);
+		}
+		to {
+			opacity: 0;
+			transform: translate3d(0, 64px, 0);
+		}
+	}
+
+	@keyframes detailSlideOut {
+		from {
+			opacity: 1;
+			transform: translate3d(0, 0, 0);
+		}
+		to {
+			opacity: 0;
+			transform: translate3d(36px, 0, 0);
+		}
+	}
+
+	@keyframes detailRevealIn {
+		from {
+			opacity: 0.45;
+			transform: scale(0.985);
+		}
+		to {
+			opacity: 1;
+			transform: scale(1);
+		}
 	}
 </style>

@@ -17,6 +17,7 @@
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { galleryView, type GalleryViewMode } from '$lib/stores/galleryView.svelte';
 	import { studioLofi } from '$lib/stores/studioLofi.svelte';
+	import { playUiClick } from '$lib/utils/sound';
 	import { artworkTransition, type FlyerRect } from '$lib/stores/artworkTransition.svelte';
 	import { isUntitledArtwork } from '$lib/utils/artwork';
 	import { hasStoredImageDimensions } from '$lib/studio3d/sizing';
@@ -198,10 +199,9 @@
 		};
 	});
 
-	// Trigger glassmorphism tour overlay once per page load (replays on full page reload)
+	// Guide opens on demand via the top-right (i) button (no auto-popup on load)
 	function maybeStartFirstVisitTour() {
-		if (!browser || galleryView.studioTourShown) return;
-		openTour();
+		// Intentionally no-op
 	}
 
 	function openArtworkDetail(art: Artwork, fromRect?: FlyerRect | null) {
@@ -1096,7 +1096,10 @@
 			aria-label={studioLofi.isPlaying ? i18n.t.gallery.lofiPause : i18n.t.gallery.lofiPlay}
 			aria-pressed={studioLofi.isPlaying}
 			title={studioLofi.isPlaying ? i18n.t.gallery.lofiPause : i18n.t.gallery.lofiPlay}
-			onclick={() => studioLofi.toggle()}
+			onclick={() => {
+				playUiClick();
+				studioLofi.toggle();
+			}}
 		>
 			{#if studioLofi.isPlaying}
 				<AudioToneVisualizer audio={studioLofi.audioElement} active={studioLofi.isPlaying} bars={4} size={18} />
@@ -1111,7 +1114,10 @@
 			class="hud-help-btn"
 			aria-label={i18n.t.gallery.studioHelpTitle}
 			title={i18n.t.gallery.studioHelpTitle}
-			onclick={openTour}
+			onclick={() => {
+				playUiClick();
+				openTour();
+			}}
 		>
 			<Info size={18} weight="bold" />
 		</button>
@@ -1144,7 +1150,7 @@
 		{/if}
 
 		<!-- Bottom Left Studio Caption (Desktop) -->
-		<div class="studio-caption">
+		<div class={['studio-caption', (focusedArtwork || peekingBalcony) && 'studio-mobile-hidden']}>
 			<span class="studio-caption__kicker">{i18n.t.gallery.studioKicker}</span>
 			<div class="studio-caption__row">
 				<h1 class={[i18n.locale === 'my' && 'studio-caption__title--my']}>{i18n.t.studioName}</h1>
@@ -1780,12 +1786,14 @@
 		}
 	}
 
-	@media (max-width: 767px) {
+	@media (max-width: 1179px) {
 		.studio-mobile-hidden {
 			opacity: 0;
 			pointer-events: none;
 		}
+	}
 
+	@media (max-width: 767px) {
 		.view-toggle__btn {
 			width: 36px;
 			height: 36px;

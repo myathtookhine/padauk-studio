@@ -1,4 +1,7 @@
 <script lang="ts">
+	import ArrowsOutSimple from 'phosphor-svelte/lib/ArrowsOutSimple';
+	import ArrowsInSimple from 'phosphor-svelte/lib/ArrowsInSimple';
+
 	export type FieldState = 'default' | 'success' | 'warning' | 'danger';
 
 	interface Props {
@@ -9,6 +12,7 @@
 		rows?: number;
 		maxlength?: number;
 		showCount?: boolean;
+		expandable?: boolean;
 		error?: string;
 		state?: FieldState;
 		message?: string;
@@ -24,43 +28,92 @@
 		rows = 3,
 		maxlength,
 		showCount = false,
+		expandable = true,
 		error,
-		state = 'default',
+		state: fieldState = 'default',
 		message,
 		disabled = false,
 		oninput
 	}: Props = $props();
 
+	let textareaEl = $state<HTMLTextAreaElement | null>(null);
+	let expanded = $state(false);
+
 	const inputId = $derived(id ?? (label ? `textarea-${label.toLowerCase().replace(/\s+/g, '-')}` : undefined));
-	const resolvedState = $derived<FieldState>(error ? 'danger' : state);
+	const resolvedState = $derived<FieldState>(error ? 'danger' : fieldState);
 	const feedbackText = $derived(error || message || '');
 	const nearLimit = $derived(Boolean(maxlength && value.length >= maxlength * 0.9));
+
+	function syncHeight() {
+		const el = textareaEl;
+		if (!el) return;
+		el.style.height = 'auto';
+		const minPx = expanded ? 240 : Math.max(96, rows * 28);
+		const maxPx = expanded ? 520 : 320;
+		const next = Math.max(minPx, Math.min(maxPx, el.scrollHeight + 2));
+		el.style.height = `${next}px`;
+	}
+
+	$effect(() => {
+		void value;
+		void expanded;
+		syncHeight();
+	});
+
+	function handleInput(e: Event) {
+		syncHeight();
+		oninput?.(e);
+	}
 </script>
 
 <div class="field">
-	{#if label || (showCount && maxlength)}
+	{#if label || (showCount && maxlength) || expandable}
 		<div class="field__header">
 			{#if label}
 				<label class="field__label" for={inputId}>{label}</label>
+			{:else}
+				<span></span>
 			{/if}
-			{#if showCount && maxlength}
-				<span class={['field__count', nearLimit && 'field__count--warn']}>
-					{value.length}/{maxlength}
-				</span>
-			{/if}
+			<div class="field__tools">
+				{#if showCount && maxlength}
+					<span class={['field__count', nearLimit && 'field__count--warn']}>
+						{value.length}/{maxlength}
+					</span>
+				{/if}
+				{#if expandable}
+					<button
+						type="button"
+						class="field__expand"
+						aria-label={expanded ? 'Collapse text box' : 'Expand text box'}
+						title={expanded ? 'Collapse' : 'Expand'}
+						onclick={() => (expanded = !expanded)}
+					>
+						{#if expanded}
+							<ArrowsInSimple size={14} weight="bold" />
+						{:else}
+							<ArrowsOutSimple size={14} weight="bold" />
+						{/if}
+					</button>
+				{/if}
+			</div>
 		</div>
 	{/if}
 
 	<textarea
+		bind:this={textareaEl}
 		id={inputId}
 		{placeholder}
-		{rows}
+		rows={expanded ? Math.max(8, rows) : rows}
 		{maxlength}
 		{disabled}
 		aria-invalid={resolvedState === 'danger' ? 'true' : undefined}
 		bind:value
-		{oninput}
-		class={['field__textarea', resolvedState !== 'default' && `field__textarea--${resolvedState}`]}
+		oninput={handleInput}
+		class={[
+			'field__textarea',
+			expanded && 'field__textarea--expanded',
+			resolvedState !== 'default' && `field__textarea--${resolvedState}`
+		]}
 	></textarea>
 
 	{#if feedbackText}
@@ -85,6 +138,7 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
+		gap: 0.5rem;
 		padding: 0 0.15rem;
 	}
 
@@ -92,6 +146,12 @@
 		font-size: var(--text-sm);
 		font-weight: 500;
 		color: var(--text-muted);
+	}
+
+	.field__tools {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.45rem;
 	}
 
 	.field__count {
@@ -104,6 +164,24 @@
 		color: var(--color-warning);
 	}
 
+	.field__expand {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 26px;
+		height: 26px;
+		border-radius: var(--radius-xs);
+		color: var(--text-muted);
+		transition:
+			background-color var(--duration-fast) var(--ease-out),
+			color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			background-color: var(--bg-elevated);
+			color: var(--text-primary);
+		}
+	}
+
 	.field__textarea {
 		width: 100%;
 		padding: 0.9rem 1rem;
@@ -111,6 +189,7 @@
 		border: 1px solid var(--border-default);
 		border-radius: var(--radius-md);
 		font-size: var(--text-base);
+		line-height: 1.6;
 		color: var(--text-primary);
 		resize: vertical;
 		min-height: 96px;
@@ -133,6 +212,10 @@
 			border-color: var(--color-primary);
 			box-shadow: none;
 		}
+	}
+
+	.field__textarea--expanded {
+		min-height: 240px;
 	}
 
 	.field__textarea--success {

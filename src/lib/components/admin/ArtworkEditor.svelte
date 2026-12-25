@@ -2,7 +2,9 @@
 	import { tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import ArrowLeft from 'phosphor-svelte/lib/ArrowLeft';
+	import Camera from 'phosphor-svelte/lib/Camera';
 	import Check from 'phosphor-svelte/lib/Check';
+	import Translate from 'phosphor-svelte/lib/Translate';
 	import Trash from 'phosphor-svelte/lib/Trash';
 	import UploadSimple from 'phosphor-svelte/lib/UploadSimple';
 	import X from 'phosphor-svelte/lib/X';
@@ -30,6 +32,7 @@
 
 	let { artwork = null, categories }: Props = $props();
 
+	let bilingualMode = $state(false);
 	let langTab = $state<'en' | 'my'>('en');
 	let untitled = $state(false);
 	let titleEn = $state('');
@@ -88,6 +91,12 @@
 			savedTitleMy = titleMy;
 			mediumEn = artwork.medium_en;
 			mediumMy = artwork.medium_my;
+			bilingualMode = Boolean(
+				artwork.title_my?.trim() ||
+					artwork.medium_my?.trim() ||
+					artwork.artist_name_my?.trim() ||
+					artwork.description_my?.trim()
+			);
 			artistNameEn = artwork.artist_name_en ?? '';
 			artistNameMy = artwork.artist_name_my ?? '';
 			dimensions = artwork.dimensions;
@@ -375,167 +384,276 @@
 		<Button href="/admin/artworks" variant="icon" size="sm" ariaLabel="Back to artworks">
 			<ArrowLeft size={16} weight="bold" />
 		</Button>
-		<div>
+		<div class="editor-topbar__title">
 			<h1>{artwork ? 'Edit Artwork' : 'New Artwork'}</h1>
 			<p>Add your artworks. Images are resized for the web automatically.</p>
+		</div>
+		<div class="editor-topbar__save">
+			<Button
+				type="button"
+				variant="primary"
+				size="sm"
+				loading={saving}
+				onclick={() => formEl?.requestSubmit()}
+			>
+				{artwork ? 'Save' : 'Publish'}
+			</Button>
 		</div>
 	</div>
 
 	<form class="editor-form" bind:this={formEl} onsubmit={handleSubmit} novalidate>
-		<div class="upload-box">
-			<label
-				class={['upload-trigger', dragActive && 'upload-trigger--active']}
-				ondragover={(e) => {
-					e.preventDefault();
-					dragActive = true;
-				}}
-				ondragleave={() => (dragActive = false)}
-				ondrop={handleDrop}
-			>
-				<span class="upload-trigger__icon" aria-hidden="true">
-					<UploadSimple size={22} />
-				</span>
-				<span class="upload-trigger__title">
-					{uploading ? 'Uploading images...' : 'Click or drop artwork images here'}
-				</span>
-				<span class="upload-trigger__hint">
-					JPG, PNG, WebP · Crop, rotate &amp; auto-compress before upload
-				</span>
-				<input
-					class="sr-only-input"
-					type="file"
-					accept="image/*"
-					multiple
-					disabled={uploading}
-					onchange={handleFileSelect}
-				/>
-			</label>
+		<!-- Section 1: Photos -->
+		<section class="editor-section">
+			<div class="editor-section__head">
+				<h2>Photos</h2>
+				<p>Upload from gallery or capture directly with your camera.</p>
+			</div>
 
-			{#if images.length === 0}
-				<Alert tone="warning" title="No images uploaded yet">
-					Upload at least one painting photo so this piece appears properly in the gallery grid.
-				</Alert>
+			<div class="upload-box">
+				<label
+					class={['upload-trigger', dragActive && 'upload-trigger--active']}
+					ondragover={(e) => {
+						e.preventDefault();
+						dragActive = true;
+					}}
+					ondragleave={() => (dragActive = false)}
+					ondrop={handleDrop}
+				>
+					<span class="upload-trigger__icon" aria-hidden="true">
+						<UploadSimple size={22} />
+					</span>
+					<span class="upload-trigger__title">
+						{uploading ? 'Uploading images...' : 'Choose or drop artwork images'}
+					</span>
+					<span class="upload-trigger__hint">
+						JPG, PNG, WebP · Crop, rotate &amp; auto-compress
+					</span>
+					<input
+						class="sr-only-input"
+						type="file"
+						accept="image/*"
+						multiple
+						disabled={uploading}
+						onchange={handleFileSelect}
+					/>
+				</label>
+
+				<label class={['camera-trigger', uploading && 'camera-trigger--disabled']}>
+					<Camera size={18} weight="bold" />
+					<span>Take Photo with Camera</span>
+					<input
+						class="sr-only-input"
+						type="file"
+						accept="image/*"
+						capture="environment"
+						disabled={uploading}
+						onchange={handleFileSelect}
+					/>
+				</label>
+
+				{#if images.length === 0}
+					<Alert tone="warning" title="No images uploaded yet">
+						Upload or capture at least one painting photo so this piece appears properly in the gallery.
+					</Alert>
+				{:else}
+					<div class="thumb-grid">
+						{#each images as img, i (img.url)}
+							<div class="thumb">
+								<img src={img.url} alt="" />
+								<span class="thumb__dim">{img.width}×{img.height}</span>
+								<button
+									type="button"
+									class="thumb__remove"
+									aria-label="Remove image"
+									onclick={() => removeImage(i)}
+								>
+									<span class="thumb__remove-dot" aria-hidden="true">
+										<X size={12} weight="bold" />
+									</span>
+								</button>
+							</div>
+						{/each}
+					</div>
+				{/if}
+			</div>
+		</section>
+
+		<!-- Section 2: Artwork Details -->
+		<section class="editor-section">
+			<div class="editor-section__head editor-section__head--row">
+				<div>
+					<h2>Artwork Details</h2>
+					<p>Write in English or Myanmar, or enable bilingual mode to add both.</p>
+				</div>
+				<button
+					type="button"
+					class={['bilingual-toggle', bilingualMode && 'bilingual-toggle--active']}
+					aria-pressed={bilingualMode}
+					onclick={() => {
+						bilingualMode = !bilingualMode;
+						if (!bilingualMode) langTab = 'en';
+					}}
+				>
+					<Translate size={15} weight="bold" />
+					<span>{bilingualMode ? 'Bilingual On' : 'Add EN & MM'}</span>
+				</button>
+			</div>
+
+			{#if bilingualMode}
+				<Tabs items={langTabs} bind:active={langTab} variant="underline" />
+			{/if}
+
+			{#if !bilingualMode || langTab === 'en'}
+				<div class="lang-fields">
+					<div class="grid-2">
+						<Input
+							id="artwork-title-en"
+							label="Title"
+							bind:value={titleEn}
+							placeholder={untitled ? 'Untitled' : 'Golden Rain / ပိတောက်မိုး'}
+							required={!untitled}
+							disabled={untitled}
+							error={titleError}
+							state={!titleError && !untitled && titleEn.trim() ? 'success' : 'default'}
+							oninput={() => {
+								if (titleError && titleEn.trim()) titleError = '';
+							}}
+						>
+							{#snippet trailing()}
+								<button
+									type="button"
+									role="checkbox"
+									aria-checked={untitled}
+									class={['untitled-tick', untitled && 'untitled-tick--active']}
+									onclick={toggleUntitled}
+								>
+									<span class="untitled-tick__box" aria-hidden="true">
+										{#if untitled}
+											<Check size={11} weight="bold" />
+										{/if}
+									</span>
+									<span>Untitled</span>
+								</button>
+							{/snippet}
+						</Input>
+						<Input label="Medium" bind:value={mediumEn} placeholder="Acrylic on canvas" />
+					</div>
+					<Input
+						label="Artist Name (optional override)"
+						bind:value={artistNameEn}
+						placeholder="Defaults to Studio Settings artist name"
+					/>
+					<Textarea label="Story / Notes" bind:value={descriptionEn} rows={4} maxlength={1500} showCount />
+				</div>
 			{:else}
-				<div class="thumb-grid">
-					{#each images as img, i (img.url)}
-						<div class="thumb">
-							<img src={img.url} alt="" />
-							<span class="thumb__dim">{img.width}×{img.height}</span>
-							<button
-								type="button"
-								class="thumb__remove"
-								aria-label="Remove image"
-								onclick={() => removeImage(i)}
-							>
-								<span class="thumb__remove-dot" aria-hidden="true">
-									<X size={12} weight="bold" />
-								</span>
-							</button>
-						</div>
-					{/each}
+				<div class="lang-fields" lang="my">
+					<div class="grid-2">
+						<Input
+							id="artwork-title-my"
+							label="ခေါင်းစဉ် (မြန်မာ)"
+							bind:value={titleMy}
+							placeholder={untitled ? 'Untitled' : 'ပိတောက်မိုး'}
+							disabled={untitled}
+						>
+							{#snippet trailing()}
+								<button
+									type="button"
+									role="checkbox"
+									aria-checked={untitled}
+									class={['untitled-tick', untitled && 'untitled-tick--active']}
+									onclick={toggleUntitled}
+								>
+									<span class="untitled-tick__box" aria-hidden="true">
+										{#if untitled}
+											<Check size={11} weight="bold" />
+										{/if}
+									</span>
+									<span>Untitled</span>
+								</button>
+							{/snippet}
+						</Input>
+						<Input label="အသုံးပြုပစ္စည်း (မြန်မာ)" bind:value={mediumMy} placeholder="ကင်းဗတ်ပေါ် အခရိုင်းလစ်" />
+					</div>
+					<Input
+						label="Artist အမည် (မထည့်ပါက Studio Settings အမည်သုံးမည်)"
+						bind:value={artistNameMy}
+						placeholder="Studio Settings မှ အမည်ကို အလိုအလျောက်သုံးမည်"
+					/>
+					<Textarea label="မှတ်စု (မြန်မာ)" bind:value={descriptionMy} rows={4} maxlength={1500} showCount />
 				</div>
 			{/if}
-		</div>
+		</section>
 
-		<Tabs items={langTabs} bind:active={langTab} variant="underline" />
-
-		{#if langTab === 'en'}
-			<div class="lang-fields">
-				<div class="grid-2">
-					<Input
-						id="artwork-title-en"
-						label="Title"
-						bind:value={titleEn}
-						placeholder={untitled ? 'Untitled' : 'Golden Rain'}
-						required={!untitled}
-						disabled={untitled}
-						error={titleError}
-						state={!titleError && !untitled && titleEn.trim() ? 'success' : 'default'}
-						oninput={() => {
-							if (titleError && titleEn.trim()) titleError = '';
-						}}
-					>
-						{#snippet trailing()}
-							<button
-								type="button"
-								role="checkbox"
-								aria-checked={untitled}
-								class={['untitled-tick', untitled && 'untitled-tick--active']}
-								onclick={toggleUntitled}
-							>
-								<span class="untitled-tick__box" aria-hidden="true">
-									{#if untitled}
-										<Check size={11} weight="bold" />
-									{/if}
-								</span>
-								<span>Untitled</span>
-							</button>
-						{/snippet}
-					</Input>
-					<Input label="Medium" bind:value={mediumEn} placeholder="Acrylic on canvas" />
-				</div>
-				<Input
-					label="Artist Name (optional override)"
-					bind:value={artistNameEn}
-					placeholder="Defaults to Studio Settings artist name"
-				/>
-				<Textarea label="Story / Notes" bind:value={descriptionEn} rows={4} maxlength={600} showCount />
+		<!-- Section 3: Specifications -->
+		<section class="editor-section">
+			<div class="editor-section__head">
+				<h2>Specifications</h2>
 			</div>
-		{:else}
-			<div class="lang-fields" lang="my">
-				<div class="grid-2">
-					<Input
-						id="artwork-title-my"
-						label="ခေါင်းစဉ် (မြန်မာ)"
-						bind:value={titleMy}
-						placeholder={untitled ? 'Untitled' : 'ပိတောက်မိုး'}
-						disabled={untitled}
-					>
-						{#snippet trailing()}
-							<button
-								type="button"
-								role="checkbox"
-								aria-checked={untitled}
-								class={['untitled-tick', untitled && 'untitled-tick--active']}
-								onclick={toggleUntitled}
-							>
-								<span class="untitled-tick__box" aria-hidden="true">
-									{#if untitled}
-										<Check size={11} weight="bold" />
-									{/if}
-								</span>
-								<span>Untitled</span>
-							</button>
-						{/snippet}
-					</Input>
-					<Input label="အသုံးပြုပစ္စည်း (မြန်မာ)" bind:value={mediumMy} placeholder="ကင်းဗတ်ပေါ် အခရိုင်းလစ်" />
-				</div>
+			<div class="grid-2">
+				<Input label="Dimensions" bind:value={dimensions} placeholder="24 × 36 in" />
 				<Input
-					label="Artist အမည် (မထည့်ပါက Studio Settings အမည်သုံးမည်)"
-					bind:value={artistNameMy}
-					placeholder="Studio Settings မှ အမည်ကို အလိုအလျောက်သုံးမည်"
+					label="Year"
+					type="number"
+					bind:value={year}
+					placeholder="2026"
+					state={yearWarning ? 'warning' : 'default'}
+					message={yearWarning}
+					oninput={validateYear}
 				/>
-				<Textarea label="မှတ်စု (မြန်မာ)" bind:value={descriptionMy} rows={4} maxlength={600} showCount />
+				<MultiSelect
+					label="Categories"
+					bind:value={categoryIds}
+					placeholder="Uncategorized (select one or more)"
+					options={categories.map((c) => ({ value: c.id, label: c.name_en }))}
+				/>
+				<Input label="Edition (optional)" bind:value={edition} placeholder="Original 1 of 1" />
 			</div>
-		{/if}
+		</section>
 
-		<div class="grid-2">
-			<Input label="Dimensions" bind:value={dimensions} placeholder="24 × 36 in" />
-			<Input
-				label="Year"
-				type="number"
-				bind:value={year}
-				placeholder="2026"
-				state={yearWarning ? 'warning' : 'default'}
-				message={yearWarning}
-				oninput={validateYear}
+		<!-- Section 4: Availability & Pricing -->
+		<section class="editor-section">
+			<div class="editor-section__head">
+				<h2>Availability &amp; Pricing</h2>
+			</div>
+			<div class="grid-2">
+				<Select
+					label="Availability"
+					bind:value={availability}
+					options={[
+						{ value: '', label: 'None (not shown)' },
+						{ value: 'available', label: 'Available' },
+						{ value: 'sold', label: 'Sold' },
+						{ value: 'not_for_sale', label: 'Not For Sale' },
+						{ value: 'reserved', label: 'Reserved' }
+					]}
+				/>
+				<Select
+					label="Currency"
+					bind:value={priceCurrency}
+					options={[
+						{ value: 'MMK', label: 'MMK' },
+						{ value: 'USD', label: 'USD' }
+					]}
+				/>
+				<Input
+					label="Price (optional)"
+					type="number"
+					bind:value={priceAmount}
+					placeholder="250000"
+				/>
+			</div>
+			<Switch
+				label="Show price publicly"
+				description="Display the price on the artwork detail page (hidden when turned off or marked Sold)."
+				bind:checked={showPrice}
 			/>
-			<MultiSelect
-				label="Categories"
-				bind:value={categoryIds}
-				placeholder="Uncategorized (select one or more)"
-				options={categories.map((c) => ({ value: c.id, label: c.name_en }))}
-			/>
+		</section>
+
+		<!-- Section 5: Publishing -->
+		<section class="editor-section">
+			<div class="editor-section__head">
+				<h2>Publishing</h2>
+			</div>
 			<Select
 				label="Visibility"
 				bind:value={status}
@@ -544,45 +662,12 @@
 					{ value: 'draft', label: 'Draft' }
 				]}
 			/>
-			<Select
-				label="Availability"
-				bind:value={availability}
-				options={[
-					{ value: '', label: 'None (not shown)' },
-					{ value: 'available', label: 'Available' },
-					{ value: 'sold', label: 'Sold' },
-					{ value: 'not_for_sale', label: 'Not For Sale' },
-					{ value: 'reserved', label: 'Reserved' }
-				]}
+			<Switch
+				label="Show in Featured tab"
+				description="Highlights this work in the Featured gallery view."
+				bind:checked={featured}
 			/>
-			<Input label="Edition (optional)" bind:value={edition} placeholder="Original 1 of 1" />
-			<Input
-				label="Price (optional)"
-				type="number"
-				bind:value={priceAmount}
-				placeholder="250000"
-			/>
-			<Select
-				label="Currency"
-				bind:value={priceCurrency}
-				options={[
-					{ value: 'MMK', label: 'MMK' },
-					{ value: 'USD', label: 'USD' }
-				]}
-			/>
-		</div>
-
-		<Switch
-			label="Show price publicly"
-			description="Display the price on the artwork detail page (hidden when turned off or marked Sold)."
-			bind:checked={showPrice}
-		/>
-
-		<Switch
-			label="Show in Featured tab"
-			description="Highlights this work in the Featured gallery view."
-			bind:checked={featured}
-		/>
+		</section>
 
 		<div class="form-actions">
 			<div class="form-actions__primary">
@@ -624,34 +709,184 @@
 		width: 100%;
 		display: flex;
 		flex-direction: column;
-		gap: 1.5rem;
+		gap: 0;
 	}
 
 	.editor-topbar {
+		position: sticky;
+		top: 0;
+		z-index: 25;
 		display: flex;
-		align-items: flex-start;
-		gap: 0.9rem;
+		align-items: center;
+		gap: 0.75rem;
+		padding: calc(env(safe-area-inset-top, 0px) + 0.75rem) 1rem 0.75rem;
+		background-color: rgba(24, 24, 24, 0.94);
+		backdrop-filter: blur(14px);
+		-webkit-backdrop-filter: blur(14px);
+		border-bottom: 1px solid var(--border-subtle);
+	}
+
+	.editor-topbar__title {
+		flex: 1;
+		min-width: 0;
 	}
 
 	.editor-topbar h1 {
-		font-size: var(--text-2xl);
+		font-size: var(--text-lg);
 		font-weight: 700;
-		margin-bottom: 0.2rem;
+		margin: 0;
 	}
 
 	.editor-topbar p {
+		display: none;
 		font-size: var(--text-sm);
 		color: var(--text-muted);
 	}
 
+	.editor-topbar__save {
+		flex-shrink: 0;
+	}
+
 	.editor-form {
-		padding: 1.4rem;
-		border-radius: var(--radius-lg);
-		background-color: var(--bg-surface);
-		border: 1px solid var(--border-default);
+		padding: 1.15rem 1rem 2rem;
 		display: flex;
 		flex-direction: column;
-		gap: 1.25rem;
+		gap: 1.75rem;
+	}
+
+	@media (min-width: 768px) {
+		.editor-page {
+			gap: 1.5rem;
+		}
+
+		.editor-topbar {
+			position: static;
+			padding: 0;
+			background: transparent;
+			backdrop-filter: none;
+			-webkit-backdrop-filter: none;
+			border-bottom: none;
+			align-items: flex-start;
+		}
+
+		.editor-topbar h1 {
+			font-size: var(--text-2xl);
+			margin-bottom: 0.2rem;
+		}
+
+		.editor-topbar p {
+			display: block;
+		}
+
+		.editor-topbar__save {
+			display: none;
+		}
+
+		.editor-form {
+			padding: 1.5rem;
+			border-radius: var(--radius-lg);
+			background-color: var(--bg-surface);
+			border: 1px solid var(--border-default);
+		}
+	}
+
+	.editor-section {
+		display: flex;
+		flex-direction: column;
+		gap: 1rem;
+		padding-bottom: 1.5rem;
+		border-bottom: 1px solid var(--border-subtle);
+	}
+
+	.editor-section:last-of-type {
+		padding-bottom: 0;
+		border-bottom: none;
+	}
+
+	.editor-section__head {
+		display: flex;
+		flex-direction: column;
+		gap: 0.2rem;
+	}
+
+	.editor-section__head--row {
+		flex-direction: row;
+		flex-wrap: wrap;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: 0.75rem;
+	}
+
+	.editor-section__head h2 {
+		font-size: var(--text-base);
+		font-weight: 600;
+		color: var(--text-primary);
+	}
+
+	.editor-section__head p {
+		font-size: var(--text-xs);
+		color: var(--text-muted);
+		line-height: 1.45;
+	}
+
+	.bilingual-toggle {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		height: 32px;
+		padding: 0 0.75rem;
+		border-radius: var(--radius-pill);
+		font-size: var(--text-xs);
+		font-weight: 600;
+		color: var(--text-secondary);
+		background-color: var(--bg-elevated);
+		border: 1px solid var(--border-default);
+		white-space: nowrap;
+		transition:
+			background-color var(--duration-fast) var(--ease-out),
+			border-color var(--duration-fast) var(--ease-out),
+			color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			color: var(--text-primary);
+			border-color: var(--border-strong);
+		}
+	}
+
+	.bilingual-toggle--active {
+		background-color: var(--color-primary-soft);
+		border-color: var(--color-primary);
+		color: var(--color-primary);
+	}
+
+	.camera-trigger {
+		position: relative;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 0.5rem;
+		min-height: 44px;
+		padding: 0.6rem 1rem;
+		border-radius: var(--radius-md);
+		background-color: var(--bg-elevated);
+		border: 1px solid var(--border-default);
+		color: var(--text-primary);
+		font-size: var(--text-sm);
+		font-weight: 600;
+		cursor: pointer;
+		transition:
+			border-color var(--duration-fast) var(--ease-out),
+			background-color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			border-color: var(--color-primary);
+			color: var(--color-primary);
+		}
+	}
+
+	.camera-trigger--disabled {
+		opacity: 0.5;
+		pointer-events: none;
 	}
 
 	.upload-box {

@@ -16,6 +16,7 @@
 	import { galleryView, type GalleryViewMode } from '$lib/stores/galleryView.svelte';
 	import { getArtworkCategoryIds } from '$lib/utils/artwork';
 	import { trackCategoryClick } from '$lib/utils/analytics';
+	import { playUiClick } from '$lib/utils/sound';
 	import type { Artwork, Category } from '$types/studio';
 
 	let activeCategory = $state('all');
@@ -175,6 +176,8 @@
 		if (nextMode === 'hall' && !enableGallery) return;
 		if (galleryView.mode === nextMode || isSwitching) return;
 
+		playUiClick();
+
 		const reduced =
 			browser && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 		if (reduced) {
@@ -238,6 +241,7 @@
 	});
 
 	function handleCategoryChange(id: string) {
+		playUiClick();
 		if (id !== 'all' && id !== 'featured') {
 			trackCategoryClick(id);
 		}
@@ -445,14 +449,14 @@
 	}
 
 	.category-bar__inner {
-		max-width: var(--container-max);
+		max-width: none;
 		margin: 0 auto;
 		padding: 0.75rem 1rem;
 		display: flex;
 		justify-content: center;
 	}
 
-	@media (min-width: 1024px) {
+	@media (min-width: 768px) {
 		.category-bar__inner {
 			padding: 0.85rem 1.75rem;
 		}
@@ -526,7 +530,7 @@
 	}
 
 	.gallery-wrap {
-		max-width: var(--container-max);
+		max-width: none;
 		margin: 0 auto;
 		padding: 0.75rem 1rem calc(64px + env(safe-area-inset-bottom) + 4.5rem);
 	}
@@ -547,12 +551,6 @@
 	}
 
 	@media (min-width: 768px) {
-		.gallery-wrap {
-			padding: 0.75rem 1rem 5.5rem;
-		}
-	}
-
-	@media (min-width: 1024px) {
 		.gallery-wrap {
 			padding: 0.85rem 1.75rem 5.5rem;
 		}

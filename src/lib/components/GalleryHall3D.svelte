@@ -19,6 +19,7 @@
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { galleryView } from '$lib/stores/galleryView.svelte';
 	import { studioLofi } from '$lib/stores/studioLofi.svelte';
+	import { playUiClick } from '$lib/utils/sound';
 	import { artworkTransition, type FlyerRect } from '$lib/stores/artworkTransition.svelte';
 	import { isUntitledArtwork } from '$lib/utils/artwork';
 	import { hasStoredImageDimensions } from '$lib/studio3d/sizing';
@@ -92,8 +93,8 @@
 		});
 	}
 
-	const welcomeWords = $derived(splitWordsForFade(i18n.t.gallery.welcomeTitle, 0));
-	const greetingWords = $derived(splitWordsForFade(i18n.t.gallery.welcomeSubtitle, 10));
+	const welcomeLine1Words = splitWordsForFade('Warmly welcome to', 0);
+	const welcomeLine2Words = splitWordsForFade('Padauk Studio', 12);
 
 	// Hooks exposed from the WebGL effect so buttons/keys can drive the hall
 	let stepBackFn: (() => void) | null = null;
@@ -138,9 +139,6 @@
 		const hideAfterMs = reduced ? 3200 : 6800;
 		const hideTimer = setTimeout(() => {
 			showWelcome = false;
-			if (!untrack(() => galleryView.hallTourShown) && !untrack(() => focusedArtwork)) {
-				openTour();
-			}
 		}, hideAfterMs);
 
 		return () => {
@@ -1219,15 +1217,20 @@
 		<!-- One-time on-load Welcome Overlay (99 Dissolve fx-fade animation, runs once) -->
 		{#if showWelcome}
 			<div class="hall-welcome" aria-live="polite">
-				<div class="fx-fade" role="img" aria-label={i18n.t.gallery.welcomeTitle}>
-					{#each welcomeWords as word, wIdx (wIdx)}
-						<span class="fx-fade__word">{#each word as letter (letter.i)}<b aria-hidden="true" style:--i={letter.i}>{letter.ch}</b>{/each}</span>
-					{/each}
+				<div class="hall-welcome__title" role="img" aria-label="Warmly welcome to Padauk Studio">
+					<div class="fx-fade">
+						{#each welcomeLine1Words as word, wIdx (wIdx)}
+							<span class="fx-fade__word">{#each word as letter (letter.i)}<b aria-hidden="true" style:--i={letter.i}>{letter.ch}</b>{/each}</span>
+						{/each}
+					</div>
+					<div class="fx-fade fx-fade--brand">
+						{#each welcomeLine2Words as word, wIdx (wIdx)}
+							<span class="fx-fade__word">{#each word as letter (letter.i)}<b aria-hidden="true" style:--i={letter.i}>{letter.ch}</b>{/each}</span>
+						{/each}
+					</div>
 				</div>
-				<p class="fx-fade fx-fade--sub" role="img" aria-label={i18n.t.gallery.welcomeSubtitle}>
-					{#each greetingWords as word, wIdx (wIdx)}
-						<span class="fx-fade__word">{#each word as letter (letter.i)}<b aria-hidden="true" style:--i={letter.i}>{letter.ch}</b>{/each}</span>
-					{/each}
+				<p class="fx-fade--sub" aria-label="Greetings from MHK">
+					Greetings from MHK
 				</p>
 			</div>
 		{/if}
@@ -1238,7 +1241,10 @@
 			class="hud-help-btn"
 			aria-label={i18n.t.gallery.studioHelpTitle}
 			title={i18n.t.gallery.studioHelpTitle}
-			onclick={openTour}
+			onclick={() => {
+				playUiClick();
+				openTour();
+			}}
 		>
 			<Info size={18} weight="bold" />
 		</button>
@@ -1284,7 +1290,10 @@
 			aria-label={studioLofi.isPlaying ? i18n.t.gallery.lofiPause : i18n.t.gallery.lofiPlay}
 			aria-pressed={studioLofi.isPlaying}
 			title={studioLofi.isPlaying ? i18n.t.gallery.lofiPause : i18n.t.gallery.lofiPlay}
-			onclick={() => studioLofi.toggle()}
+			onclick={() => {
+				playUiClick();
+				studioLofi.toggle();
+			}}
 		>
 			{#if studioLofi.isPlaying}
 				<AudioToneVisualizer audio={studioLofi.audioElement} active={studioLofi.isPlaying} bars={4} size={18} />
@@ -1339,7 +1348,7 @@
 		{/if}
 
 		<!-- Bottom Left Studio Caption (Desktop) -->
-		<div class="hall-caption">
+		<div class={['hall-caption', focusedArtwork && 'hall-mobile-hidden']}>
 			<span class="hall-caption__kicker">{i18n.t.gallery.hallKicker}</span>
 			<div class="hall-caption__row">
 				<h1 class={[i18n.locale === 'my' && 'hall-caption__title--my']}>{i18n.t.studioName}</h1>
@@ -1544,9 +1553,16 @@
 		flex-direction: column;
 		align-items: center;
 		justify-content: flex-end;
-		gap: 0.55rem;
+		gap: 1.45rem;
 		padding: 1.5rem 1.5rem calc(64px + env(safe-area-inset-bottom) + 5.75rem);
 		text-align: center;
+	}
+
+	.hall-welcome__title {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.15rem;
 	}
 
 	@media (min-width: 768px) {
@@ -1558,28 +1574,35 @@
 	.fx-fade {
 		--ink: #f8f5ef;
 		font-family: var(--font-display);
-		font-size: clamp(1.65rem, 4.8vw, 2.85rem);
+		font-size: clamp(1.55rem, 4.5vw, 2.65rem);
 		font-weight: 600;
 		line-height: 1.18;
 		letter-spacing: normal;
 		color: var(--ink);
 		text-shadow: 0 6px 28px rgba(0, 0, 0, 0.72);
 		display: inline-flex;
-		flex-wrap: wrap;
+		flex-wrap: nowrap;
 		justify-content: center;
 		column-gap: 0.28em;
-		row-gap: 0.08em;
-		max-width: 22ch;
+	}
+
+	.fx-fade--brand {
+		color: var(--color-primary);
+		font-size: clamp(1.85rem, 5.2vw, 3.1rem);
 	}
 
 	.fx-fade--sub {
-		font-size: 11px;
+		font-family: var(--font-body);
+		font-size: clamp(0.8rem, 2.2vw, 0.95rem);
 		font-weight: 500;
-		letter-spacing: 0.14em;
-		text-transform: uppercase;
-		color: rgba(248, 245, 239, 0.8);
-		text-shadow: 0 2px 12px rgba(0, 0, 0, 0.75);
-		max-width: none;
+		line-height: 1.4;
+		letter-spacing: 0.04em;
+		text-transform: capitalize;
+		color: rgba(248, 245, 239, 0.84);
+		text-shadow: 0 2px 14px rgba(0, 0, 0, 0.78);
+		opacity: 0;
+		animation: fx-fade 5.4s ease-in-out 1 forwards;
+		animation-delay: 0.65s;
 	}
 
 	.fx-fade__word {
@@ -1710,7 +1733,13 @@
 		}
 	}
 
-	@media (min-width: 768px) {
+	@media (min-width: 768px) and (max-width: 1179px) {
+		.focus-nav {
+			bottom: 5.5rem;
+		}
+	}
+
+	@media (min-width: 1180px) {
 		.focus-nav {
 			inset: 0;
 			left: 0;
@@ -1918,6 +1947,13 @@
 		.hall-controls-right {
 			right: 1.75rem;
 			bottom: 1.75rem;
+		}
+	}
+
+	@media (max-width: 1179px) {
+		.hall-mobile-hidden {
+			opacity: 0;
+			pointer-events: none;
 		}
 	}
 

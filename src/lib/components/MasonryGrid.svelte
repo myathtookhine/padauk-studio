@@ -1,8 +1,11 @@
 <script lang="ts">
 	import { browser } from '$app/environment';
+	import { goto } from '$app/navigation';
 	import Stack from 'phosphor-svelte/lib/Stack';
 	import type { Artwork } from '$types/studio';
 	import { i18n } from '$lib/i18n/index.svelte';
+	import { galleryView } from '$lib/stores/galleryView.svelte';
+	import { artworkTransition } from '$lib/stores/artworkTransition.svelte';
 	import { isUntitledArtwork } from '$lib/utils/artwork';
 
 	interface Props {
@@ -22,8 +25,8 @@
 		return () => window.removeEventListener('resize', onResize);
 	});
 
-	// Mobile: 2 cols, Tablet & Desktop: 3 cols
-	const columnCount = $derived(width >= 768 ? 3 : 2);
+	// Mobile: 2 cols, Small tablet: 3 cols, Large tablet & Desktop: 4 cols
+	const columnCount = $derived(width >= 1024 ? 4 : width >= 768 ? 3 : 2);
 
 	// Distribute left-to-right into shortest column using stored aspect ratio.
 	// A small height tolerance keeps near-equal rows filling cleanly from left to right.
@@ -46,6 +49,39 @@
 		}
 		return cols;
 	});
+
+	function handleCardClick(e: MouseEvent, item: Artwork) {
+		if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+		const cover = item.images[0];
+		const reduced =
+			browser && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		if (!cover?.url || reduced) return;
+
+		const anchor = e.currentTarget as HTMLElement | null;
+		const imgEl = anchor?.querySelector('img');
+		const rect = imgEl?.getBoundingClientRect();
+		if (!rect || rect.width <= 10 || rect.height <= 10) return;
+
+		e.preventDefault();
+		galleryView.setLastArtworkId(item.id);
+		artworkTransition.startToDetail({
+			artwork: item,
+			categories: galleryView.cachedCategories,
+			imageUrl: cover.url,
+			alt:
+				cover.alt ||
+				(isUntitledArtwork(item)
+					? i18n.t.gallery.untitled
+					: i18n.pick(item.title_en, item.title_my)),
+			fromRect: {
+				left: rect.left,
+				top: rect.top,
+				width: rect.width,
+				height: rect.height
+			}
+		});
+		goto(`/artworks/${item.slug}`);
+	}
 </script>
 
 <div class="masonry" style:--cols={columnCount}>
@@ -58,6 +94,7 @@
 					aria-label={isUntitledArtwork(item)
 						? i18n.t.gallery.untitled
 						: i18n.pick(item.title_en, item.title_my)}
+					onclick={(e) => handleCardClick(e, item)}
 				>
 					<div
 						class="art-card__media"

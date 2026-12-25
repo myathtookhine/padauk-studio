@@ -5,6 +5,7 @@
 	import { studioConfig } from '$lib/config/studio.config';
 	import { getPublicNavItems } from '$lib/config/public-nav';
 	import { i18n } from '$lib/i18n/index.svelte';
+	import { playUiClick } from '$lib/utils/sound';
 
 	interface Props {
 		hideOnMobile?: boolean;
@@ -38,6 +39,9 @@
 						href={item.href}
 						class={['header-nav__link', item.match(pathname) && 'header-nav__link--active']}
 						aria-current={item.match(pathname) ? 'page' : undefined}
+						onclick={() => {
+							if (!item.match(pathname)) playUiClick();
+						}}
 					>
 						{item.label}
 					</a>
@@ -49,7 +53,10 @@
 					type="button"
 					class="lang-btn"
 					aria-label="Switch language to {nextLocaleLabel}"
-					onclick={() => i18n.toggle()}
+					onclick={() => {
+						playUiClick();
+						i18n.toggle();
+					}}
 				>
 					<Translate size={17} weight="regular" />
 					<span lang={nextLocale}>{nextLocaleLabel}</span>
@@ -74,9 +81,9 @@
 		position: fixed;
 		left: 0;
 		right: 0;
-		background: rgba(20, 20, 20, 0.44);
-		backdrop-filter: blur(22px) saturate(170%);
-		-webkit-backdrop-filter: blur(22px) saturate(170%);
+		background: transparent;
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
 	}
 
 	.site-header--glass .lang-btn {
@@ -99,7 +106,7 @@
 	}
 
 	.site-header__inner {
-		max-width: var(--container-max);
+		max-width: none;
 		margin: 0 auto;
 		height: var(--nav-height);
 		padding: 0 1rem;
@@ -109,17 +116,7 @@
 		gap: 1rem;
 	}
 
-	.site-header--glass .site-header__inner {
-		max-width: none;
-	}
-
 	@media (min-width: 768px) {
-		.site-header--glass .site-header__inner {
-			padding: 0 1.75rem;
-		}
-	}
-
-	@media (min-width: 1024px) {
 		.site-header__inner {
 			padding: 0 1.75rem;
 		}
@@ -186,7 +183,7 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		gap: 0.4rem;
+		gap: 0.45rem;
 		min-width: 44px;
 		min-height: 44px;
 		padding: 0 0.85rem;
@@ -205,5 +202,11 @@
 			color: var(--text-primary);
 			border-color: var(--border-strong);
 		}
+	}
+
+	.lang-btn span[lang='my'] {
+		font-family: var(--font-body);
+		letter-spacing: 0;
+		line-height: 1.4;
 	}
 </style>
