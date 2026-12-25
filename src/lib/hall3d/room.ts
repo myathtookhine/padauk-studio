@@ -175,7 +175,7 @@ export function buildHallRoom(
 	scene: ThreeTypes.Scene,
 	cfg: HallRoomConfig,
 	track: <T extends { dispose: () => void }>(res: T) => T
-): { innerWall: ThreeTypes.Mesh; trackRailY: number } {
+): { innerWall: ThreeTypes.Mesh; trackRailY: number; benchTargets: ThreeTypes.Mesh[] } {
 	const { path, H, PY, outerUs, innerUs, maxAniso } = cfg;
 	const hw = path.halfWidth;
 	const SEG = 240;
@@ -435,6 +435,7 @@ export function buildHallRoom(
 	const benchShadowGeo = track(new THREE.PlaneGeometry(2.7, 1.15));
 	benchShadowGeo.rotateX(-Math.PI / 2);
 
+	const benchTargets: ThreeTypes.Mesh[] = [];
 	for (let b = 0; b < benchCount; b++) {
 		const u = (b + 0.5) / benchCount;
 		const s = path.sampleAtU(u);
@@ -449,7 +450,9 @@ export function buildHallRoom(
 
 		const seat = new THREE.Mesh(benchTopGeo, benchTopMat);
 		seat.position.y = 0.394;
+		seat.userData.benchU = u;
 		benchGroup.add(seat);
+		benchTargets.push(seat);
 
 		const seatRim = new THREE.Mesh(benchBevelGeo, benchEdgeMat);
 		seatRim.position.y = 0.358;
@@ -466,5 +469,5 @@ export function buildHallRoom(
 		scene.add(benchGroup);
 	}
 
-	return { innerWall, trackRailY };
+	return { innerWall, trackRailY, benchTargets };
 }

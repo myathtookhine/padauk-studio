@@ -1,6 +1,9 @@
 <script lang="ts">
+	import { browser } from '$app/environment';
 	import { page } from '$app/state';
 	import Translate from 'phosphor-svelte/lib/Translate';
+	import CornersOut from 'phosphor-svelte/lib/CornersOut';
+	import CornersIn from 'phosphor-svelte/lib/CornersIn';
 	import BrandLogo from '$components/BrandLogo.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
 	import { getPublicNavItems } from '$lib/config/public-nav';
@@ -18,6 +21,52 @@
 	const navItems = $derived(getPublicNavItems());
 	const nextLocale = $derived(i18n.locale === 'en' ? 'my' : 'en');
 	const nextLocaleLabel = $derived(i18n.locale === 'en' ? 'မြန်မာ' : 'English');
+
+	let canFullscreen = $state(false);
+	let isFullscreen = $state(false);
+
+	$effect(() => {
+		if (!browser) return;
+		const doc = document as Document & { webkitFullscreenEnabled?: boolean; webkitFullscreenElement?: Element | null };
+		canFullscreen = Boolean(document.fullscreenEnabled || doc.webkitFullscreenEnabled);
+		const sync = () => {
+			isFullscreen = Boolean(document.fullscreenElement || doc.webkitFullscreenElement);
+		};
+		sync();
+		document.addEventListener('fullscreenchange', sync);
+		document.addEventListener('webkitfullscreenchange', sync);
+		return () => {
+			document.removeEventListener('fullscreenchange', sync);
+			document.removeEventListener('webkitfullscreenchange', sync);
+		};
+	});
+
+	async function toggleFullscreen() {
+		if (!browser || !canFullscreen) return;
+		playUiClick();
+		const doc = document as Document & {
+			webkitExitFullscreen?: () => Promise<void>;
+			webkitFullscreenElement?: Element | null;
+		};
+		const root = document.documentElement as HTMLElement & {
+			webkitRequestFullscreen?: () => Promise<void>;
+		};
+		try {
+			if (document.fullscreenElement || doc.webkitFullscreenElement) {
+				if (document.exitFullscreen) {
+					await document.exitFullscreen();
+				} else if (doc.webkitExitFullscreen) {
+					await doc.webkitExitFullscreen();
+				}
+			} else if (root.requestFullscreen) {
+				await root.requestFullscreen();
+			} else if (root.webkitRequestFullscreen) {
+				await root.webkitRequestFullscreen();
+			}
+		} catch {
+			// Ignore fullscreen rejection
+		}
+	}
 </script>
 
 <header
@@ -47,6 +96,23 @@
 					</a>
 				{/each}
 			</nav>
+
+			{#if canFullscreen}
+				<button
+					type="button"
+					class="fullscreen-btn"
+					aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+					aria-pressed={isFullscreen}
+					title={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+					onclick={toggleFullscreen}
+				>
+					{#if isFullscreen}
+						<CornersIn size={18} weight="regular" />
+					{:else}
+						<CornersOut size={18} weight="regular" />
+					{/if}
+				</button>
+			{/if}
 
 			{#if studioConfig.features.bilingual}
 				<button
@@ -86,7 +152,8 @@
 		-webkit-backdrop-filter: none;
 	}
 
-	.site-header--glass .lang-btn {
+	.site-header--glass .lang-btn,
+	.site-header--glass .fullscreen-btn {
 		background: rgba(255, 255, 255, 0.09);
 		backdrop-filter: blur(14px);
 		-webkit-backdrop-filter: blur(14px);
@@ -177,6 +244,27 @@
 		height: 2px;
 		background-color: var(--color-primary);
 		border-radius: 2px;
+	}
+
+	.fullscreen-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 44px;
+		height: 44px;
+		border-radius: 9999px;
+		background-color: var(--bg-surface);
+		border: 1px solid var(--border-default);
+		color: var(--text-secondary);
+		flex-shrink: 0;
+		transition:
+			border-color var(--duration-fast) var(--ease-out),
+			color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			color: var(--text-primary);
+			border-color: var(--border-strong);
+		}
 	}
 
 	.lang-btn {

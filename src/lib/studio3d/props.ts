@@ -3,13 +3,16 @@ import {
 	createBlankCanvasTexture,
 	createContactShadowTexture,
 	createDrawingPadTexture,
+	createFabricWeaveTexture,
+	createFurnitureWoodTexture,
 	createSeikaiSketchbookTexture,
 	createStudioTableTexture,
 	createWovenRugTexture,
 	createYellowComicBookTexture,
 	createZenBookTexture
 } from './textures';
-import { ROOM_BOUNDS } from './room';
+import { createPadaukDroid } from './droid';
+import { ROOM_BOUNDS, ROOM_D, ROOM_W } from './room';
 import { mergeStaticMeshes } from './merge';
 
 type THREEModule = typeof ThreeTypes;
@@ -25,7 +28,10 @@ export interface BuiltStudioProps {
 	group: ThreeTypes.Group;
 	obstacles: ObstacleAABB[];
 	blankCanvasMesh: ThreeTypes.Mesh;
-	updateProps: (elapsedSec: number, dt: number) => void;
+	droidHitTarget: ThreeTypes.Mesh;
+	toggleDroidDance: () => boolean;
+	setPendantLightOn: (on: boolean) => void;
+	updateProps: (elapsedSec: number, dt: number, beatLevel?: number, isMusicPlaying?: boolean) => void;
 }
 
 /**
@@ -43,29 +49,77 @@ export function buildStudioProps(THREE: THREEModule): BuiltStudioProps {
 	const tableTex = createStudioTableTexture(THREE);
 	const blankCanvasTex = createBlankCanvasTexture(THREE);
 	const rugTex = createWovenRugTexture(THREE);
+	const furnitureWoodTex = createFurnitureWoodTexture(THREE);
+	const fabricWeaveTex = createFabricWeaveTexture(THREE, 8);
+	const rugWeaveTex = createFabricWeaveTexture(THREE, 12);
 
 	const woodMat = new THREE.MeshStandardMaterial({
-		color: 0x8b623e,
-		roughness: 0.74,
+		map: furnitureWoodTex,
+		bumpMap: furnitureWoodTex,
+		bumpScale: 0.009,
+		color: 0xa6794f,
+		roughness: 0.68,
 		metalness: 0.04
 	});
 	const darkWoodMat = new THREE.MeshStandardMaterial({
-		color: 0x5c3f26,
-		roughness: 0.78,
+		map: furnitureWoodTex,
+		bumpMap: furnitureWoodTex,
+		bumpScale: 0.009,
+		color: 0x735032,
+		roughness: 0.72,
 		metalness: 0.05
 	});
-	const shadowMat = new THREE.MeshBasicMaterial({
+	const contactShadowMat = new THREE.MeshBasicMaterial({
 		map: shadowTex,
 		transparent: true,
+		opacity: 0.55,
+		depthWrite: false
+	});
+	const pendantCastShadowMat = new THREE.MeshBasicMaterial({
+		map: shadowTex,
+		transparent: true,
+		opacity: 0.75,
 		depthWrite: false
 	});
 
-	const addShadow = (x: number, z: number, w: number, d: number, rotY = 0) => {
-		const s = new THREE.Mesh(new THREE.PlaneGeometry(w, d), shadowMat);
-		s.rotation.x = -Math.PI / 2;
-		s.rotation.z = rotY;
-		s.position.set(x, 0.005, z);
-		group.add(s);
+	// Center ceiling pendant bulb XZ position & height (cast shadows project radially outward from here)
+	const BULB_X = 0;
+	const BULB_Z = 0.25;
+	const BULB_Y = 2.63;
+
+	const addShadow = (x: number, z: number, w: number, d: number, rotY = 0, height = 0.75) => {
+		// 1. Soft ambient contact shadow directly underneath the furniture footprint
+		const contact = new THREE.Mesh(new THREE.PlaneGeometry(w, d), contactShadowMat);
+		contact.rotation.x = -Math.PI / 2;
+		contact.rotation.z = rotY;
+		contact.position.set(x, 0.0045, z);
+		group.add(contact);
+
+		// 2. Directional cast shadow projected radially outward away from the center ceiling bulb
+		const dx = x - BULB_X;
+		const dz = z - BULB_Z;
+		const dist = Math.hypot(dx, dz);
+		if (dist > 0.12) {
+			const ux = dx / dist;
+			const uz = dz / dist;
+			const rawShift = ((dist * height) / Math.max(0.85, BULB_Y - height)) * 0.42;
+			const shift = Math.min(0.68, rawShift);
+			const halfW = Math.min(w, d) * 0.32;
+			const sx = Math.max(-ROOM_W / 2 + halfW, Math.min(ROOM_W / 2 - halfW, x + ux * shift));
+			const sz = Math.max(-ROOM_D / 2 + halfW, Math.min(ROOM_D / 2 - halfW, z + uz * shift));
+
+			const castW = w * 1.08;
+			const castD = d * 1.08;
+			const cast = new THREE.Mesh(new THREE.PlaneGeometry(castW, castD), pendantCastShadowMat);
+			cast.rotation.x = -Math.PI / 2;
+			cast.rotation.z = rotY;
+			cast.position.set(sx, 0.004, sz);
+			group.add(cast);
+		}
+	};
+
+	const setPendantLightOn = (on: boolean) => {
+		pendantCastShadowMat.opacity = on ? 0.75 : 0.14;
 	};
 
 	// -------------------------------------------------------------------------
@@ -73,7 +127,13 @@ export function buildStudioProps(THREE: THREEModule): BuiltStudioProps {
 	// -------------------------------------------------------------------------
 	const rug = new THREE.Mesh(
 		new THREE.PlaneGeometry(3.6, 2.55),
-		new THREE.MeshStandardMaterial({ map: rugTex, roughness: 0.95, metalness: 0 })
+		new THREE.MeshStandardMaterial({
+			map: rugTex,
+			bumpMap: rugWeaveTex,
+			bumpScale: 0.016,
+			roughness: 0.94,
+			metalness: 0
+		})
 	);
 	rug.rotation.x = -Math.PI / 2;
 	rug.position.set(-0.25, 0.006, 0.45);
@@ -131,7 +191,7 @@ export function buildStudioProps(THREE: THREEModule): BuiltStudioProps {
 	easel.add(easelRag);
 
 	group.add(easel);
-	addShadow(-0.95, -2.35, 1.35, 1.25, 0.28);
+	addShadow(-0.95, -2.35, 1.35, 1.25, 0.28, 1.65);
 	obstacles.push({ minX: -1.6, maxX: -0.3, minZ: -3.0, maxZ: -1.7 });
 
 	// -------------------------------------------------------------------------
@@ -387,7 +447,7 @@ export function buildStudioProps(THREE: THREEModule): BuiltStudioProps {
 	tableGroup.add(sketchbook);
 
 	group.add(tableGroup);
-	addShadow(tableX, tableZ, tableW + 0.35, tableL + 0.35);
+	addShadow(tableX, tableZ, tableW + 0.35, tableL + 0.35, 0, 0.82);
 	obstacles.push({
 		minX: tableX - tableW / 2 - 0.25,
 		maxX: tableX + tableW / 2 + 0.25,
@@ -433,7 +493,7 @@ export function buildStudioProps(THREE: THREEModule): BuiltStudioProps {
 	}
 
 	group.add(chair);
-	addShadow(chairX, chairZ, 0.85, 0.85, chairRot);
+	addShadow(chairX, chairZ, 0.85, 0.85, chairRot, 0.85);
 	obstacles.push({
 		minX: chairX - 0.42,
 		maxX: chairX + 0.42,
@@ -462,7 +522,7 @@ export function buildStudioProps(THREE: THREEModule): BuiltStudioProps {
 		stool.add(sLeg);
 	}
 	group.add(stool);
-	addShadow(stoolX, stoolZ, 0.72, 0.72);
+	addShadow(stoolX, stoolZ, 0.72, 0.72, 0, 0.55);
 	obstacles.push({
 		minX: stoolX - 0.35,
 		maxX: stoolX + 0.35,
@@ -520,7 +580,7 @@ export function buildStudioProps(THREE: THREEModule): BuiltStudioProps {
 		plant.add(branch);
 	}
 	group.add(plant);
-	addShadow(plantX, plantZ, 0.85, 0.85);
+	addShadow(plantX, plantZ, 0.85, 0.85, 0, 1.05);
 	obstacles.push({
 		minX: plantX - 0.42,
 		maxX: plantX + 0.42,
@@ -598,20 +658,28 @@ export function buildStudioProps(THREE: THREEModule): BuiltStudioProps {
 
 	const fabricMat = new THREE.MeshStandardMaterial({
 		color: 0x6b5644, // warm muted cocoa-taupe linen
+		bumpMap: fabricWeaveTex,
+		bumpScale: 0.016,
 		roughness: 0.92,
 		metalness: 0
 	});
 	const cushionMat = new THREE.MeshStandardMaterial({
 		color: 0x7a634f,
+		bumpMap: fabricWeaveTex,
+		bumpScale: 0.015,
 		roughness: 0.9,
 		metalness: 0
 	});
 	const pillowGoldMat = new THREE.MeshStandardMaterial({
 		color: 0xc88d3a,
+		bumpMap: fabricWeaveTex,
+		bumpScale: 0.012,
 		roughness: 0.88
 	});
 	const pillowSageMat = new THREE.MeshStandardMaterial({
 		color: 0x5d7260,
+		bumpMap: fabricWeaveTex,
+		bumpScale: 0.012,
 		roughness: 0.88
 	});
 
@@ -672,7 +740,7 @@ export function buildStudioProps(THREE: THREEModule): BuiltStudioProps {
 	sofa.add(pillowR);
 
 	group.add(sofa);
-	addShadow(sofaX, sofaZ, 2.25, 1.15);
+	addShadow(sofaX, sofaZ, 2.25, 1.15, 0, 0.78);
 	obstacles.push({
 		minX: sofaX - 1.18,
 		maxX: sofaX + 1.18,
@@ -854,7 +922,7 @@ export function buildStudioProps(THREE: THREEModule): BuiltStudioProps {
 
 	deskGroup.add(speaker);
 	group.add(deskGroup);
-	addShadow(deskX, deskZ, deskW + 0.28, deskD + 0.28, deskRot);
+	addShadow(deskX, deskZ, deskW + 0.28, deskD + 0.28, deskRot, 0.76);
 	obstacles.push({
 		minX: deskX - 0.72,
 		maxX: deskX + 0.72,
@@ -1178,7 +1246,7 @@ export function buildStudioProps(THREE: THREEModule): BuiltStudioProps {
 	coffeeTable.add(yellowBook);
 
 	group.add(coffeeTable);
-	addShadow(ctX, ctZ, ctW + 0.25, ctD + 0.25);
+	addShadow(ctX, ctZ, ctW + 0.25, ctD + 0.25, 0, 0.44);
 	obstacles.push({
 		minX: ctX - ctW / 2 - 0.18,
 		maxX: ctX + ctW / 2 + 0.18,
@@ -1237,12 +1305,61 @@ export function buildStudioProps(THREE: THREEModule): BuiltStudioProps {
 	vac.add(sideBrush);
 
 	// Soft shadow disc that travels with the robot vacuum
-	const vacShadow = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.48), shadowMat);
+	const vacShadow = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.48), contactShadowMat);
 	vacShadow.rotation.x = -Math.PI / 2;
 	vacShadow.position.y = 0.005;
 	vac.add(vacShadow);
 
 	group.add(vac);
+
+	// -------------------------------------------------------------------------
+	// 14. Padauk Studio Rolling Companion Droid (reusable component)
+	// -------------------------------------------------------------------------
+	const droidCtrl = createPadaukDroid(THREE, { radius: 0.24, shadowMaterial: contactShadowMat });
+	const droid = droidCtrl.group;
+	droid.position.set(-0.35, 0, -0.75);
+	group.add(droid);
+
+	// Autonomous rolling droid navigation & lively head-tracking state
+	let droidX = -0.35;
+	let droidZ = -0.75;
+	let droidAngle = 0.4;
+	let droidTargetAngle = 0.4;
+	let droidTurnCooldown = 0;
+	let droidPauseTimer = 0;
+	let droidNextPauseAt = 5.5;
+	let droidHeadLookOffset = 0;
+	let droidHeadLookTarget = 0;
+	let droidSpeed = 0;
+	let droidDancing = false;
+
+	const toggleDroidDance = (): boolean => {
+		droidDancing = !droidDancing;
+		droidCtrl.triggerExcitedHop();
+		return droidDancing;
+	};
+
+	const isBlockedForDroid = (nx: number, nz: number) => {
+		const pad = 0.32;
+		if (
+			nx < ROOM_BOUNDS.minX + pad ||
+			nx > ROOM_BOUNDS.maxX - pad ||
+			nz < ROOM_BOUNDS.minZ + pad ||
+			nz > ROOM_BOUNDS.maxZ - pad
+		) {
+			return true;
+		}
+		for (const b of obstacles) {
+			if (nx > b.minX - 0.24 && nx < b.maxX + 0.24 && nz > b.minZ - 0.24 && nz < b.maxZ + 0.24) {
+				return true;
+			}
+		}
+		// Keep polite clearance from the robot vacuum
+		if (Math.hypot(nx - vacX, nz - vacZ) < 0.56) {
+			return true;
+		}
+		return false;
+	};
 
 	// Autonomous vacuum wandering state
 	let vacX = 1.2;
@@ -1269,7 +1386,7 @@ export function buildStudioProps(THREE: THREEModule): BuiltStudioProps {
 		return false;
 	};
 
-	const updateProps = (elapsedSec: number, dt: number) => {
+	const updateProps = (elapsedSec: number, dt: number, beatLevel = 0, isMusicPlaying = false) => {
 		// Spin side brush & smoothly roam around the studio floor
 		sideBrush.rotation.y += dt * 9.5;
 
@@ -1296,6 +1413,67 @@ export function buildStudioProps(THREE: THREEModule): BuiltStudioProps {
 		vac.position.set(vacX, 0, vacZ);
 		vac.rotation.y = vacAngle;
 
+		// Padauk Rolling Droid: either Lofi Beat Dancing or autonomous studio roaming
+		droidTurnCooldown = Math.max(0, droidTurnCooldown - dt);
+		const activelyDancing = droidDancing && isMusicPlaying;
+		if (activelyDancing) {
+			droidSpeed += (0 - droidSpeed) * Math.min(1, dt * 6);
+			// Face cheerfully toward the center/viewer while grooving to the Lofi beat
+			droidTargetAngle = Math.atan2(0 - droidX, 1.5 - droidZ);
+			droidHeadLookTarget = 0;
+		} else if (droidPauseTimer > 0) {
+			droidPauseTimer -= dt;
+			droidSpeed += (0 - droidSpeed) * Math.min(1, dt * 6);
+			// Look curiously left and right while paused
+			if (Math.floor((elapsedSec - dt) * 1.4) !== Math.floor(elapsedSec * 1.4)) {
+				droidHeadLookTarget = (Math.random() - 0.5) * 1.3;
+			}
+			if (droidPauseTimer <= 0) {
+				droidTargetAngle = droidAngle + (Math.random() - 0.5) * 2.1;
+				droidHeadLookTarget = 0;
+				droidNextPauseAt = elapsedSec + 5 + Math.random() * 5;
+			}
+		} else {
+			if (elapsedSec > droidNextPauseAt) {
+				droidPauseTimer = 1.4 + Math.random() * 1.2;
+			} else {
+				const targetSpeed = 0.52;
+				droidSpeed += (targetSpeed - droidSpeed) * Math.min(1, dt * 3.5);
+				const nextDX = droidX + Math.sin(droidAngle) * droidSpeed * dt;
+				const nextDZ = droidZ + Math.cos(droidAngle) * droidSpeed * dt;
+				if (isBlockedForDroid(nextDX, nextDZ)) {
+					droidSpeed *= 0.25;
+					if (droidTurnCooldown <= 0) {
+						droidTargetAngle = droidAngle + 1.55 + Math.random() * 1.5;
+						droidTurnCooldown = 0.55;
+					}
+				} else {
+					droidX = nextDX;
+					droidZ = nextDZ;
+				}
+			}
+		}
+
+		// Smooth steering yaw
+		let dDiff = ((droidTargetAngle - droidAngle + Math.PI) % (Math.PI * 2)) - Math.PI;
+		if (dDiff < -Math.PI) dDiff += Math.PI * 2;
+		droidAngle += dDiff * Math.min(1, dt * 4.2);
+
+		// Expressive magnetic head & no-slip sphere rolling via reusable droid controller
+		droidHeadLookOffset += (droidHeadLookTarget - droidHeadLookOffset) * Math.min(1, dt * 5);
+		droidCtrl.update({
+			x: droidX,
+			z: droidZ,
+			headingAngle: droidAngle,
+			speed: droidSpeed,
+			turnDelta: dDiff,
+			headLookOffset: droidHeadLookOffset,
+			danceBeat: beatLevel,
+			isDancing: activelyDancing,
+			elapsedSec,
+			dt
+		});
+
 		// Subtle JBL passive bass radiator pulse (powered-on look)
 		const bass = Math.sin(elapsedSec * 7.5) * 0.0022;
 		for (const rad of jblRadiators) {
@@ -1305,7 +1483,15 @@ export function buildStudioProps(THREE: THREEModule): BuiltStudioProps {
 	};
 
 	// Merge static furniture & prop meshes that share a material (keeping interactive/animated objects separate)
-	mergeStaticMeshes(THREE, group, [blankCanvas, vac, ...jblRadiators]);
+	mergeStaticMeshes(THREE, group, [blankCanvas, vac, droid, ...jblRadiators]);
 
-	return { group, obstacles, blankCanvasMesh: blankCanvas, updateProps };
+	return {
+		group,
+		obstacles,
+		blankCanvasMesh: blankCanvas,
+		droidHitTarget: droidCtrl.hitTarget,
+		toggleDroidDance,
+		setPendantLightOn,
+		updateProps
+	};
 }

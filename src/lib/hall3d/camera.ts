@@ -14,9 +14,10 @@ export function getHallWalkPose(
 ): HallCameraPose {
 	const hw = path.halfWidth;
 	if (portraitSmall) {
-		return { u, offset: hw - 2.3, yaw: -0.1, y: 1.94, pitch: -0.04 };
+		// Center-weighted stance angled smoothly into the sweeping curved corridor
+		return { u, offset: hw - 2.85, yaw: -0.22, y: 1.92, pitch: -0.06 };
 	}
-	return { u, offset: hw - 2.4, yaw: -0.22, y: 1.92, pitch: -0.1 };
+	return { u, offset: hw - 2.45, yaw: -0.24, y: 1.92, pitch: -0.1 };
 }
 
 export function getHallFocusPose(

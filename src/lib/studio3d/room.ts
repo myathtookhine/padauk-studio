@@ -1,10 +1,19 @@
 import type * as ThreeTypes from 'three';
 import {
+	createBuildingWallTexture,
+	createFabricWeaveTexture,
+	createFurnitureWoodTexture,
+	createHillsideTerrainTexture,
 	createKalawMountainsTexture,
 	createMistTexture,
+	createPineFoliageTexture,
+	createPlasterBumpTexture,
 	createPlasterWallTexture,
+	createRoofTileTexture,
 	createSnowflakeTexture,
 	createSteamTexture,
+	createUniversePortalTexture,
+	createWoodFloorBumpTexture,
 	createWoodFloorTexture
 } from './textures';
 import { mergeStaticMeshes } from './merge';
@@ -22,10 +31,18 @@ export const ROOM_BOUNDS = {
 	maxZ: ROOM_D / 2 - 0.65
 };
 
+export type LightSwitchType = 'pendant' | 'cove';
+
 export interface BuiltRoom {
 	group: ThreeTypes.Group;
 	floorMesh: ThreeTypes.Mesh;
 	balconyTarget: ThreeTypes.Mesh;
+	doorTarget: ThreeTypes.Mesh;
+	portalTarget: ThreeTypes.Mesh;
+	switchTargets: ThreeTypes.Mesh[];
+	toggleLightSwitch: (type: LightSwitchType) => boolean;
+	toggleDoorPortal: () => boolean;
+	isPortalOpen: () => boolean;
 	updateEnvironment: (elapsedSec: number) => void;
 }
 
@@ -42,27 +59,36 @@ export function buildStudioRoom(THREE: THREEModule, maxAniso: number): BuiltRoom
 	group.name = 'HomeStudioRoom';
 
 	const floorTex = createWoodFloorTexture(THREE, maxAniso);
+	const floorBumpTex = createWoodFloorBumpTexture(THREE, maxAniso);
 	const wallTex = createPlasterWallTexture(THREE);
+	const wallBumpTex = createPlasterBumpTexture(THREE);
+	const furnitureWoodTex = createFurnitureWoodTexture(THREE);
+	const curtainWeaveTex = createFabricWeaveTexture(THREE, 10);
 	const mountainsTex = createKalawMountainsTexture(THREE);
 	const mistTex = createMistTexture(THREE);
 	const steamTex = createSteamTexture(THREE);
 	const snowTex = createSnowflakeTexture(THREE);
 
-	// 1. Floor (richer darker teak for cozy warm lamp-lit studio)
+	// 1. Floor (richer darker teak with plank seam & grain bump relief for warm lamp sheen)
 	const floorMat = new THREE.MeshStandardMaterial({
 		map: floorTex,
+		bumpMap: floorBumpTex,
+		bumpScale: 0.018,
 		color: 0xc2ab94,
-		roughness: 0.78,
-		metalness: 0.04
+		roughness: 0.68,
+		metalness: 0.05
 	});
 	const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_W, ROOM_D), floorMat);
 	floorMesh.rotation.x = -Math.PI / 2;
 	floorMesh.name = 'StudioFloor';
 	group.add(floorMesh);
 
-	// 2. Ceiling (dimmed warm plaster so ceiling feels intimate and cozy)
+	// 2. Main Ceiling (recessed upper plaster ceiling above the floating drop-ceiling cove)
 	const ceilingMat = new THREE.MeshStandardMaterial({
-		color: 0xc7beb0,
+		map: wallTex,
+		bumpMap: wallBumpTex,
+		bumpScale: 0.008,
+		color: 0xbcb2a4,
 		roughness: 0.95,
 		metalness: 0
 	});
@@ -71,17 +97,81 @@ export function buildStudioRoom(THREE: THREEModule, maxAniso: number): BuiltRoom
 	ceiling.position.y = ROOM_H;
 	group.add(ceiling);
 
-	// 3. Walls (warmer, toned-down plaster for cozy lamp-lit mood)
+	// 2b. Floating Dropped Square Ceiling Tray with Recessed White Cove Lighting (all ON)
+	const coveInset = 0.58; // architectural gap from all 4 walls
+	const dropW = ROOM_W - coveInset * 2;
+	const dropD = ROOM_D - coveInset * 2;
+	const dropThick = 0.11;
+	const dropBottomY = ROOM_H - 0.21;
+	const dropCenterY = dropBottomY + dropThick / 2;
+
+	const dropCeilingMat = new THREE.MeshStandardMaterial({
+		map: wallTex,
+		bumpMap: wallBumpTex,
+		bumpScale: 0.006,
+		color: 0xafa699,
+		roughness: 0.94,
+		metalness: 0
+	});
+	const dropCeiling = new THREE.Mesh(new THREE.BoxGeometry(dropW, dropThick, dropD), dropCeilingMat);
+	dropCeiling.position.set(0, dropCenterY, 0);
+	group.add(dropCeiling);
+
+	// Soft white LED cove light strips tucked along all 4 perimeter edges of the dropped ceiling
+	const coveStripMat = new THREE.MeshBasicMaterial({ color: 0xf4f7ff });
+	const stripY = dropBottomY + dropThick - 0.012;
+	const stripH = 0.022;
+	const stripDepth = 0.024;
+
+	const northCoveStrip = new THREE.Mesh(new THREE.BoxGeometry(dropW - 0.08, stripH, stripDepth), coveStripMat);
+	northCoveStrip.position.set(0, stripY, -dropD / 2 - stripDepth / 2 + 0.004);
+	group.add(northCoveStrip);
+
+	const southCoveStrip = new THREE.Mesh(new THREE.BoxGeometry(dropW - 0.08, stripH, stripDepth), coveStripMat);
+	southCoveStrip.position.set(0, stripY, dropD / 2 + stripDepth / 2 - 0.004);
+	group.add(southCoveStrip);
+
+	const westCoveStrip = new THREE.Mesh(new THREE.BoxGeometry(stripDepth, stripH, dropD - 0.08), coveStripMat);
+	westCoveStrip.position.set(-dropW / 2 - stripDepth / 2 + 0.004, stripY, 0);
+	group.add(westCoveStrip);
+
+	const eastCoveStrip = new THREE.Mesh(new THREE.BoxGeometry(stripDepth, stripH, dropD - 0.08), coveStripMat);
+	eastCoveStrip.position.set(dropW / 2 + stripDepth / 2 - 0.004, stripY, 0);
+	group.add(eastCoveStrip);
+
+	// Soft indirect white cove wash lights tucked inside the 4 perimeter ceiling gaps (all ON, not too bright)
+	const coveLightY = ROOM_H - 0.08;
+	const coveLightPositions: Array<[number, number]> = [
+		[0, -ROOM_D / 2 + coveInset * 0.48], // North perimeter cove
+		[0, ROOM_D / 2 - coveInset * 0.48], // South perimeter cove
+		[-ROOM_W / 2 + coveInset * 0.48, 0], // West perimeter cove
+		[ROOM_W / 2 - coveInset * 0.48, 0] // East perimeter cove
+	];
+	const coveLights: ThreeTypes.PointLight[] = [];
+	const COVE_LIGHT_INTENSITY = 0.58;
+	for (const [cx, cz] of coveLightPositions) {
+		const coveLight = new THREE.PointLight(0xf2f6ff, COVE_LIGHT_INTENSITY, 6.2, 1.85);
+		coveLight.position.set(cx, coveLightY, cz);
+		group.add(coveLight);
+		coveLights.push(coveLight);
+	}
+
+	// 3. Walls (Venetian limewash plaster with subtle trowel bump relief)
 	const wallMat = new THREE.MeshStandardMaterial({
 		map: wallTex,
+		bumpMap: wallBumpTex,
+		bumpScale: 0.014,
 		color: 0xd0c6b8,
-		roughness: 0.92,
+		roughness: 0.9,
 		metalness: 0
 	});
 
 	const frameWoodMat = new THREE.MeshStandardMaterial({
-		color: 0x4e3725,
-		roughness: 0.65,
+		map: furnitureWoodTex,
+		bumpMap: furnitureWoodTex,
+		bumpScale: 0.008,
+		color: 0x6b4b32,
+		roughness: 0.62,
 		metalness: 0.05
 	});
 
@@ -169,19 +259,31 @@ export function buildStudioRoom(THREE: THREEModule, maxAniso: number): BuiltRoom
 	lintel.position.set(0, doorH + 0.025, -0.01);
 	doorAlcove.add(lintel);
 
-	// Hinged wooden door leaf — slightly ajar (~22 degrees inward)
+	// Hinged wooden door leaf — starts slightly ajar (~22°), swings slowly open (~84°) when clicked
+	// to reveal a swirling cosmic universe portal leading to the 3D Gallery Hallway!
+	const DOOR_CLOSED_ANGLE = 0.38;
+	const DOOR_OPEN_ANGLE = 1.46;
+	let doorPortalOpen = false;
+	let doorCurrentAngle = DOOR_CLOSED_ANGLE;
+
 	const doorPivot = new THREE.Group();
 	doorPivot.position.set(doorW / 2 - 0.02, 0, 0.01);
-	doorPivot.rotation.y = 0.38; // swings slightly inward toward the room
+	doorPivot.rotation.y = DOOR_CLOSED_ANGLE;
 
 	const doorWoodMat = new THREE.MeshStandardMaterial({
-		color: 0x6f4a2d,
-		roughness: 0.68,
+		map: furnitureWoodTex,
+		bumpMap: furnitureWoodTex,
+		bumpScale: 0.01,
+		color: 0x7d5535,
+		roughness: 0.64,
 		metalness: 0.05
 	});
 	const doorPanelMat = new THREE.MeshStandardMaterial({
-		color: 0x613f25,
-		roughness: 0.72,
+		map: furnitureWoodTex,
+		bumpMap: furnitureWoodTex,
+		bumpScale: 0.008,
+		color: 0x69452a,
+		roughness: 0.7,
 		metalness: 0.04
 	});
 	const brassMat = new THREE.MeshStandardMaterial({
@@ -195,27 +297,103 @@ export function buildStudioRoom(THREE: THREEModule, maxAniso: number): BuiltRoom
 	doorPivot.add(leaf);
 
 	// Decorative recessed wood panels on interior face
+	const doorPanels: ThreeTypes.Mesh[] = [];
 	for (const py of [0.58, 1.54]) {
 		const panel = new THREE.Mesh(new THREE.BoxGeometry(doorW * 0.68, 0.68, 0.054), doorPanelMat);
 		panel.position.set(-(doorW - 0.03) / 2, py, 0);
 		doorPivot.add(panel);
+		doorPanels.push(panel);
 	}
 
-	// Brass doorknob & plate
-	const knobPlate = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.13, 0.055), brassMat);
+	// Brass doorknob, backplate & keyhole lock
+	const knobPlate = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.145, 0.055), brassMat);
 	knobPlate.position.set(-doorW + 0.14, 1.02, 0);
 	doorPivot.add(knobPlate);
 
-	const knob = new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 10), brassMat);
-	knob.position.set(-doorW + 0.14, 1.02, -0.052);
+	const knob = new THREE.Mesh(new THREE.SphereGeometry(0.028, 14, 12), brassMat);
+	knob.position.set(-doorW + 0.14, 1.04, -0.052);
 	doorPivot.add(knob);
+
+	const keyhole = new THREE.Mesh(
+		new THREE.CircleGeometry(0.006, 10),
+		new THREE.MeshBasicMaterial({ color: 0x161210 })
+	);
+	keyhole.rotation.y = Math.PI;
+	keyhole.position.set(-doorW + 0.14, 0.975, -0.029);
+	doorPivot.add(keyhole);
+
+	// Interactive click/tap hit target covering the door leaf & brass lock/handle
+	const doorTarget = new THREE.Mesh(
+		new THREE.PlaneGeometry(doorW, doorH),
+		new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide })
+	);
+	doorTarget.position.set(-(doorW - 0.03) / 2, doorH / 2, -0.06);
+	doorPivot.add(doorTarget);
 
 	doorAlcove.add(doorPivot);
 
-	// Subtle warm hallway light glow peeking through the slightly open door crack
-	const doorGlow = new THREE.PointLight(0xffcf88, 0.45, 3.2, 1.8);
-	doorGlow.position.set(-0.22, 1.45, 0.35);
+	// Swirling Interdimensional Universe Gate tucked inside the doorway behind the opening door
+	const portalTex = createUniversePortalTexture(THREE);
+	const portalBackMat = new THREE.MeshBasicMaterial({
+		map: portalTex,
+		transparent: true,
+		opacity: 0.08,
+		side: THREE.DoubleSide
+	});
+	const portalBackMesh = new THREE.Mesh(new THREE.PlaneGeometry(doorW + 0.06, doorH + 0.04), portalBackMat);
+	portalBackMesh.rotation.y = Math.PI;
+	portalBackMesh.position.set(0, doorH / 2, 0.48);
+	doorAlcove.add(portalBackMesh);
+
+	const portalVortexMat = new THREE.MeshBasicMaterial({
+		map: portalTex,
+		transparent: true,
+		opacity: 0,
+		blending: THREE.AdditiveBlending,
+		depthWrite: false,
+		side: THREE.DoubleSide
+	});
+	const portalVortexMesh = new THREE.Mesh(new THREE.CircleGeometry(doorW * 0.92, 32), portalVortexMat);
+	portalVortexMesh.rotation.y = Math.PI;
+	portalVortexMesh.position.set(0, doorH * 0.52, 0.34);
+	doorAlcove.add(portalVortexMesh);
+
+	// Luminous golden-violet portal event-horizon inner rim
+	const portalRimMat = new THREE.MeshBasicMaterial({
+		color: 0xfab304,
+		transparent: true,
+		opacity: 0,
+		depthWrite: false
+	});
+	const portalRimTop = new THREE.Mesh(new THREE.BoxGeometry(doorW, 0.022, 0.022), portalRimMat);
+	portalRimTop.position.set(0, doorH - 0.01, 0.08);
+	doorAlcove.add(portalRimTop);
+	const portalRimLeft = new THREE.Mesh(new THREE.BoxGeometry(0.022, doorH, 0.022), portalRimMat);
+	portalRimLeft.position.set(-doorW / 2 + 0.01, doorH / 2, 0.08);
+	doorAlcove.add(portalRimLeft);
+	const portalRimRight = new THREE.Mesh(new THREE.BoxGeometry(0.022, doorH, 0.022), portalRimMat);
+	portalRimRight.position.set(doorW / 2 - 0.01, doorH / 2, 0.08);
+	doorAlcove.add(portalRimRight);
+
+	// Clickable portal gateway hit plane (active once door is open -> redirects to Hallway!)
+	const portalTarget = new THREE.Mesh(
+		new THREE.PlaneGeometry(doorW - 0.06, doorH - 0.06),
+		new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide })
+	);
+	portalTarget.rotation.y = Math.PI;
+	portalTarget.position.set(0, doorH / 2, 0.14);
+	doorAlcove.add(portalTarget);
+
+	// Subtle warm hallway light glow -> blooms into a cosmic indigo-gold portal light when opened
+	const doorGlow = new THREE.PointLight(0xffcf88, 0.45, 4.6, 1.7);
+	doorGlow.position.set(-0.18, 1.4, 0.25);
 	doorAlcove.add(doorGlow);
+
+	const toggleDoorPortal = (): boolean => {
+		doorPortalOpen = !doorPortalOpen;
+		return doorPortalOpen;
+	};
+	const isPortalOpen = (): boolean => doorPortalOpen && doorCurrentAngle > 0.72;
 
 	group.add(doorAlcove);
 
@@ -414,7 +592,9 @@ export function buildStudioRoom(THREE: THREEModule, maxAniso: number): BuiltRoom
 	// Parted sheer linen curtains with smooth pleated folds, natural drape curve & rod rings
 	const curtainMat = new THREE.MeshStandardMaterial({
 		color: 0xfbf4e8,
-		roughness: 0.9,
+		bumpMap: curtainWeaveTex,
+		bumpScale: 0.008,
+		roughness: 0.88,
 		metalness: 0.02,
 		transparent: true,
 		opacity: 0.78,
@@ -512,51 +692,82 @@ export function buildStudioRoom(THREE: THREEModule, maxAniso: number): BuiltRoom
 		addBar(outside, 0.035, 0.72, 0.035, rx, railY - 0.36, railZ);
 	}
 
-	// Curved distant Shan highland mountain range & foggy golden sky backdrop
-	const vistaGeo = new THREE.CylinderGeometry(34, 34, 24, 32, 1, true, Math.PI * 0.68, Math.PI * 0.64);
+	// Full 360° seamless panoramic Kalaw Shan highland mountain range & sky backdrop (zero left/right/top gaps!)
+	const vistaGeo = new THREE.CylinderGeometry(36, 36, 46, 64, 1, true);
 	const vistaMat = new THREE.MeshBasicMaterial({
 		map: mountainsTex,
 		side: THREE.BackSide,
 		fog: false
 	});
 	const vistaBackdrop = new THREE.Mesh(vistaGeo, vistaMat);
-	vistaBackdrop.position.set(0, 1.5, -2.5);
+	vistaBackdrop.position.set(0, 3.5, -2.5);
 	outside.add(vistaBackdrop);
 
-	// Sloped hillside terrain descending down into the misty valley below
+	// Matching overcast sky ceiling cap so looking steeply upward through the window never shows a seam
+	const skyCap = new THREE.Mesh(
+		new THREE.CircleGeometry(37, 32),
+		new THREE.MeshBasicMaterial({ color: 0x7c92a4, side: THREE.DoubleSide, fog: false })
+	);
+	skyCap.rotation.x = Math.PI / 2;
+	skyCap.position.set(0, 26, -2.5);
+	outside.add(skyCap);
+
+	// Wide sloped hillside terrain descending down into the misty valley below (no side gaps!)
+	const hillsideTex = createHillsideTerrainTexture(THREE, maxAniso);
 	const hillMat = new THREE.MeshStandardMaterial({
-		color: 0x4b634d,
-		roughness: 0.95,
+		map: hillsideTex,
+		roughness: 0.94,
 		metalness: 0
 	});
-	const valleyFloor = new THREE.Mesh(new THREE.PlaneGeometry(44, 28), hillMat);
+	const valleyFloor = new THREE.Mesh(new THREE.PlaneGeometry(88, 46), hillMat);
 	valleyFloor.rotation.x = -Math.PI / 2 + 0.22; // slopes down away from the house
-	valleyFloor.position.set(0, -4.6, -15.5);
+	valleyFloor.position.set(0, -4.6, -18.5);
 	outside.add(valleyFloor);
 
-	// Kalaw Highland Pine Trees descending the hillside
-	const pineTrunkMat = new THREE.MeshStandardMaterial({ color: 0x4c3726, roughness: 0.9 });
-	const pineLeafMatA = new THREE.MeshStandardMaterial({ color: 0x2f4f38, roughness: 0.88 });
-	const pineLeafMatB = new THREE.MeshStandardMaterial({ color: 0x3b5e44, roughness: 0.88 });
+	// Detailed Kalaw Highland Pine Trees with layered frost-dusted needle texture & 5 organic branch tiers
+	const pineFoliageTex = createPineFoliageTexture(THREE);
+	const pineTrunkMat = new THREE.MeshStandardMaterial({
+		map: furnitureWoodTex,
+		color: 0x4c3726,
+		roughness: 0.92
+	});
+	const pineLeafMatA = new THREE.MeshStandardMaterial({
+		map: pineFoliageTex,
+		bumpMap: pineFoliageTex,
+		bumpScale: 0.04,
+		color: 0xd0dfd2,
+		roughness: 0.9
+	});
+	const pineLeafMatB = new THREE.MeshStandardMaterial({
+		map: pineFoliageTex,
+		bumpMap: pineFoliageTex,
+		bumpScale: 0.04,
+		color: 0xb9ceb9,
+		roughness: 0.9
+	});
 
 	const addPineTree = (px: number, py: number, pz: number, scale: number, alt: boolean) => {
 		const tree = new THREE.Group();
 		tree.position.set(px, py, pz);
 		tree.scale.setScalar(scale);
 
-		const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.13, 1.2, 6), pineTrunkMat);
-		trunk.position.y = 0.6;
+		const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.14, 1.35, 8), pineTrunkMat);
+		trunk.position.y = 0.675;
 		tree.add(trunk);
 
 		const mat = alt ? pineLeafMatA : pineLeafMatB;
 		const tiers: Array<[number, number, number]> = [
-			[1.05, 1.45, 1.2],
-			[0.82, 1.25, 1.95],
-			[0.54, 1.05, 2.6]
+			[1.15, 1.15, 1.05],
+			[0.98, 1.1, 1.58],
+			[0.78, 1.02, 2.08],
+			[0.56, 0.92, 2.55],
+			[0.34, 0.78, 2.98]
 		];
-		for (const [r, h, y] of tiers) {
-			const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), mat);
+		for (let t = 0; t < tiers.length; t++) {
+			const [r, h, y] = tiers[t];
+			const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 11), mat);
 			cone.position.y = y;
+			cone.rotation.y = t * 0.55;
 			tree.add(cone);
 		}
 		outside.add(tree);
@@ -579,18 +790,63 @@ export function buildStudioRoom(THREE: THREEModule, maxAniso: number): BuiltRoom
 	pinePlacements.forEach(([x, y, z, s], idx) => addPineTree(x, y, z, s, idx % 2 === 0));
 
 	// -------------------------------------------------------------------------
-	// Kalaw Valley Town: 1-story cottages, 2-story & 3-story buildings,
+	// Kalaw Valley Town: textured 1-story cottages, 2-story & 3-story apartments,
 	// colonial bungalows, and highland hotels nestled in the winter valley
 	// -------------------------------------------------------------------------
-	const wallCreamMat = new THREE.MeshStandardMaterial({ color: 0xe7ddd0, roughness: 0.9 });
-	const wallWarmStoneMat = new THREE.MeshStandardMaterial({ color: 0xd9cbb8, roughness: 0.9 });
-	const wallTimberMat = new THREE.MeshStandardMaterial({ color: 0x7a593d, roughness: 0.88 });
-	const roofRedMat = new THREE.MeshStandardMaterial({ color: 0x9c4b37, roughness: 0.85 });
-	const roofTealMat = new THREE.MeshStandardMaterial({ color: 0x466664, roughness: 0.85 });
-	const roofOchreMat = new THREE.MeshStandardMaterial({ color: 0xab773f, roughness: 0.85 });
-	const roofSlateMat = new THREE.MeshStandardMaterial({ color: 0x4b535c, roughness: 0.85 });
+	const wallCreamTex = createBuildingWallTexture(THREE, '#e4dacd', '#6e523a');
+	const wallStoneTex = createBuildingWallTexture(THREE, '#d5c7b4', '#5c4635');
+	const wallTimberTex = createBuildingWallTexture(THREE, '#7c5b40', '#483220');
+	const roofRedTex = createRoofTileTexture(THREE, '#984734');
+	const roofTealTex = createRoofTileTexture(THREE, '#42615f');
+	const roofOchreTex = createRoofTileTexture(THREE, '#a8743c');
+	const roofSlateTex = createRoofTileTexture(THREE, '#464e58');
+
+	const wallCreamMat = new THREE.MeshStandardMaterial({
+		map: wallCreamTex,
+		bumpMap: wallCreamTex,
+		bumpScale: 0.015,
+		roughness: 0.9
+	});
+	const wallWarmStoneMat = new THREE.MeshStandardMaterial({
+		map: wallStoneTex,
+		bumpMap: wallStoneTex,
+		bumpScale: 0.018,
+		roughness: 0.9
+	});
+	const wallTimberMat = new THREE.MeshStandardMaterial({
+		map: wallTimberTex,
+		bumpMap: wallTimberTex,
+		bumpScale: 0.02,
+		roughness: 0.88
+	});
+	const roofRedMat = new THREE.MeshStandardMaterial({
+		map: roofRedTex,
+		bumpMap: roofRedTex,
+		bumpScale: 0.025,
+		roughness: 0.84
+	});
+	const roofTealMat = new THREE.MeshStandardMaterial({
+		map: roofTealTex,
+		bumpMap: roofTealTex,
+		bumpScale: 0.025,
+		roughness: 0.84
+	});
+	const roofOchreMat = new THREE.MeshStandardMaterial({
+		map: roofOchreTex,
+		bumpMap: roofOchreTex,
+		bumpScale: 0.025,
+		roughness: 0.84
+	});
+	const roofSlateMat = new THREE.MeshStandardMaterial({
+		map: roofSlateTex,
+		bumpMap: roofSlateTex,
+		bumpScale: 0.025,
+		roughness: 0.84
+	});
+	const winFrameMat = new THREE.MeshStandardMaterial({ color: 0x352920, roughness: 0.75 });
 	const warmWinMat = new THREE.MeshBasicMaterial({ color: 0xffd57a });
 	const softWinMat = new THREE.MeshBasicMaterial({ color: 0xffe4a8 });
+	const darkWinMat = new THREE.MeshStandardMaterial({ color: 0x26323c, roughness: 0.35, metalness: 0.2 });
 
 	const roofMats = [roofRedMat, roofTealMat, roofOchreMat, roofSlateMat];
 	const wallMats = [wallCreamMat, wallWarmStoneMat, wallTimberMat];
@@ -609,9 +865,18 @@ export function buildStudioRoom(THREE: THREEModule, maxAniso: number): BuiltRoom
 			const wy = (f + 0.52) * (h / floors);
 			for (let c = 0; c < cols; c++) {
 				const wx = cols === 1 ? 0 : -w * 0.3 + (c / (cols - 1)) * (w * 0.6);
-				const mat = (f + c) % 3 === 0 ? softWinMat : warmWinMat;
+				// Recessed dark timber window frame around each pane
+				const frame = new THREE.Mesh(
+					new THREE.PlaneGeometry(winW + 0.04, winH + 0.04),
+					winFrameMat
+				);
+				frame.position.set(wx, wy, d / 2 + 0.008);
+				parent.add(frame);
+
+				// Mix of warm lit rooms and natural unlit morning glass panes
+				const mat = (f * 3 + c) % 4 === 1 ? darkWinMat : (f + c) % 3 === 0 ? softWinMat : warmWinMat;
 				const pane = new THREE.Mesh(new THREE.PlaneGeometry(winW, winH), mat);
-				pane.position.set(wx, wy, d / 2 + 0.012);
+				pane.position.set(wx, wy, d / 2 + 0.013);
 				parent.add(pane);
 			}
 		}
@@ -880,16 +1145,23 @@ export function buildStudioRoom(THREE: THREEModule, maxAniso: number): BuiltRoom
 	addBaseboard(ROOM_D, ROOM_W / 2 - baseD / 2, 0, Math.PI / 2);
 
 	// -------------------------------------------------------------------------
-	// 7. Ceiling Pendant Lamp
+	// 7. Ceiling Pendant Lamp (mounted to the floating drop ceiling; casts light DOWNWARD only)
 	// -------------------------------------------------------------------------
 	const pendantGroup = new THREE.Group();
-	pendantGroup.position.set(0, ROOM_H, 0.25);
+	pendantGroup.position.set(0, dropBottomY, 0.25);
+
+	const canopy = new THREE.Mesh(
+		new THREE.CylinderGeometry(0.055, 0.065, 0.025, 16),
+		new THREE.MeshStandardMaterial({ color: 0x2a241f, roughness: 0.6, metalness: 0.2 })
+	);
+	canopy.position.y = -0.012;
+	pendantGroup.add(canopy);
 
 	const cord = new THREE.Mesh(
-		new THREE.CylinderGeometry(0.008, 0.008, 0.65, 8),
+		new THREE.CylinderGeometry(0.008, 0.008, 0.46, 8),
 		new THREE.MeshStandardMaterial({ color: 0x2a241f, roughness: 0.7 })
 	);
-	cord.position.y = -0.325;
+	cord.position.y = -0.23;
 	pendantGroup.add(cord);
 
 	const shade = new THREE.Mesh(
@@ -901,40 +1173,184 @@ export function buildStudioRoom(THREE: THREEModule, maxAniso: number): BuiltRoom
 			side: THREE.DoubleSide
 		})
 	);
-	shade.position.y = -0.68;
+	shade.position.y = -0.49;
 	pendantGroup.add(shade);
 
-	const bulb = new THREE.Mesh(
-		new THREE.SphereGeometry(0.055, 14, 12),
-		new THREE.MeshBasicMaterial({ color: 0xffe4b3 })
-	);
-	bulb.position.y = -0.74;
+	const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffe4b3 });
+	const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.055, 14, 12), bulbMat);
+	bulb.position.y = -0.55;
 	pendantGroup.add(bulb);
 	group.add(pendantGroup);
+
+	// -------------------------------------------------------------------------
+	// 7b. Interactive Modern Rounded-Square Wall Light Switches beside the South Door
+	//     Upper switch: middle ceiling pendant bulb
+	//     Lower switch: all 4 square drop-ceiling white cove lights
+	// -------------------------------------------------------------------------
+	const makeRoundedRectShape = (w: number, h: number, r: number) => {
+		const shape = new THREE.Shape();
+		const hw = w / 2;
+		const hh = h / 2;
+		const cr = Math.min(r, hw, hh);
+		shape.moveTo(-hw + cr, -hh);
+		shape.lineTo(hw - cr, -hh);
+		shape.quadraticCurveTo(hw, -hh, hw, -hh + cr);
+		shape.lineTo(hw, hh - cr);
+		shape.quadraticCurveTo(hw, hh, hw - cr, hh);
+		shape.lineTo(-hw + cr, hh);
+		shape.quadraticCurveTo(-hw, hh, -hw, hh - cr);
+		shape.lineTo(-hw, -hh + cr);
+		shape.quadraticCurveTo(-hw, -hh, -hw + cr, -hh);
+		return shape;
+	};
+
+	const switchPlateGroup = new THREE.Group();
+	switchPlateGroup.position.set(doorLeftX - 0.19, 1.42, ROOM_D / 2 - 0.006);
+	switchPlateGroup.rotation.y = Math.PI; // face into room (-Z)
+
+	const outerHousingGeo = new THREE.ExtrudeGeometry(makeRoundedRectShape(0.094, 0.094, 0.022), {
+		depth: 0.006,
+		bevelEnabled: true,
+		bevelThickness: 0.003,
+		bevelSize: 0.003,
+		bevelSegments: 4
+	});
+	const recessGeo = new THREE.ExtrudeGeometry(makeRoundedRectShape(0.078, 0.078, 0.018), {
+		depth: 0.003,
+		bevelEnabled: false
+	});
+	const rockerGeo = new THREE.ExtrudeGeometry(makeRoundedRectShape(0.07, 0.07, 0.016), {
+		depth: 0.012,
+		bevelEnabled: true,
+		bevelThickness: 0.004,
+		bevelSize: 0.0035,
+		bevelSegments: 4
+	});
+
+	const outerHousingMat = new THREE.MeshStandardMaterial({
+		color: 0xdce0e6,
+		roughness: 0.36,
+		metalness: 0.06
+	});
+	const recessMat = new THREE.MeshStandardMaterial({
+		color: 0xaab0ba,
+		roughness: 0.6,
+		metalness: 0.04
+	});
+	const rockerMat = new THREE.MeshStandardMaterial({
+		color: 0xedeff3,
+		roughness: 0.28,
+		metalness: 0.05
+	});
+	const oSymbolMat = new THREE.MeshBasicMaterial({ color: 0x7b8390 });
+
+	const makeModernWallSwitch = (yOffset: number, switchType: LightSwitchType) => {
+		const unit = new THREE.Group();
+		unit.position.set(0, yOffset, 0);
+
+		const housing = new THREE.Mesh(outerHousingGeo, outerHousingMat);
+		unit.add(housing);
+
+		const recess = new THREE.Mesh(recessGeo, recessMat);
+		recess.position.z = 0.0065;
+		unit.add(recess);
+
+		// Pivot group so paddle + green I-bar LED + O ring tilt together as one physical rocker
+		const rockerPivot = new THREE.Group();
+		rockerPivot.position.set(0, 0, 0.008);
+		rockerPivot.rotation.x = 0.14; // tilted ON by default (bottom pushed out, top pressed in)
+
+		const rocker = new THREE.Mesh(rockerGeo, rockerMat);
+		rockerPivot.add(rocker);
+
+		// Vertical glowing emerald-green pill LED ("I") at upper center of rocker
+		const ledMat = new THREE.MeshBasicMaterial({ color: 0x22e55a });
+		const ledBar = new THREE.Mesh(new THREE.PlaneGeometry(0.0038, 0.0155), ledMat);
+		ledBar.position.set(0, 0.016, 0.0165);
+		rockerPivot.add(ledBar);
+
+		const ledGlowMat = new THREE.MeshBasicMaterial({
+			color: 0x22e55a,
+			transparent: true,
+			opacity: 0.28,
+			depthWrite: false
+		});
+		const ledGlow = new THREE.Mesh(new THREE.CircleGeometry(0.011, 16), ledGlowMat);
+		ledGlow.position.set(0, 0.016, 0.0163);
+		rockerPivot.add(ledGlow);
+
+		// Subtle recessed "O" circle symbol at lower center of rocker
+		const oRing = new THREE.Mesh(new THREE.RingGeometry(0.0054, 0.0072, 24), oSymbolMat);
+		oRing.position.set(0, -0.016, 0.0165);
+		rockerPivot.add(oRing);
+
+		unit.add(rockerPivot);
+
+		// Generous invisible click/tap hit pad
+		const hitPad = new THREE.Mesh(
+			new THREE.PlaneGeometry(0.125, 0.105),
+			new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+		);
+		hitPad.position.set(0, 0, 0.03);
+		hitPad.userData.switchType = switchType;
+		unit.add(hitPad);
+
+		switchPlateGroup.add(unit);
+		return { housing, recess, rockerPivot, rocker, ledBar, ledMat, ledGlow, ledGlowMat, oRing, hitPad };
+	};
+
+	const upperSwitch = makeModernWallSwitch(0.058, 'pendant');
+	const lowerSwitch = makeModernWallSwitch(-0.058, 'cove');
+	group.add(switchPlateGroup);
+
+	const switchTargets: ThreeTypes.Mesh[] = [upperSwitch.hitPad, lowerSwitch.hitPad];
+	let pendantOn = true;
+	let coveOn = true;
 
 	// -------------------------------------------------------------------------
 	// 8. Cozy Warm Lamp-Lit Interior + Cool Foggy Kalaw Morning Window Light
 	// -------------------------------------------------------------------------
 	// Low ambient fill so the room feels intimate, moody, and lamp-lit
-	const hemi = new THREE.HemisphereLight(0xd9e3ec, 0x4b3826, 0.46);
+	const hemi = new THREE.HemisphereLight(0xd9e3ec, 0x4b3826, 0.44);
 	group.add(hemi);
 
 	// Soft cool-misty Kalaw morning daylight entering from the North window
-	const morningWindowLight = new THREE.DirectionalLight(0xdce6f0, 0.58);
+	const morningWindowLight = new THREE.DirectionalLight(0xdce6f0, 0.56);
 	morningWindowLight.position.set(-1.2, 4.0, -7.2);
 	morningWindowLight.target.position.set(0.4, 0.8, 1.2);
 	group.add(morningWindowLight);
 	group.add(morningWindowLight.target);
 
-	// Cozy warm amber glow from the center ceiling pendant lamp
-	const pendantLight = new THREE.PointLight(0xffb866, 1.35, 11.5, 1.65);
-	pendantLight.position.set(0, 2.52, 0.25);
+	// Downward-only warm amber SpotLight from the center pendant lamp
+	// (so the conical shade naturally blocks light upward and keeps the ceiling above the rod dark)
+	const PENDANT_LIGHT_INTENSITY = 11.5;
+	const pendantLight = new THREE.SpotLight(0xffc278, PENDANT_LIGHT_INTENSITY, 13.5, Math.PI / 2.05, 0.72, 1.25);
+	pendantLight.position.set(0, dropBottomY - 0.56, 0.25);
+	pendantLight.target.position.set(0, 0, 0.25);
 	group.add(pendantLight);
+	group.add(pendantLight.target);
 
-	// Warm accent lamp pool over the East worktable
-	const deskWarmLight = new THREE.PointLight(0xffbe73, 0.72, 6.5, 1.8);
-	deskWarmLight.position.set(3.9, 1.75, -0.5);
-	group.add(deskWarmLight);
+	const toggleLightSwitch = (type: LightSwitchType): boolean => {
+		if (type === 'pendant') {
+			pendantOn = !pendantOn;
+			pendantLight.intensity = pendantOn ? PENDANT_LIGHT_INTENSITY : 0;
+			bulbMat.color.setHex(pendantOn ? 0xffe4b3 : 0x4a433b);
+			upperSwitch.rockerPivot.rotation.x = pendantOn ? 0.14 : -0.14;
+			upperSwitch.ledMat.color.setHex(pendantOn ? 0x22e55a : 0x6e757f);
+			upperSwitch.ledGlowMat.opacity = pendantOn ? 0.28 : 0;
+			return pendantOn;
+		} else {
+			coveOn = !coveOn;
+			for (const light of coveLights) {
+				light.intensity = coveOn ? COVE_LIGHT_INTENSITY : 0;
+			}
+			coveStripMat.color.setHex(coveOn ? 0xf4f7ff : 0x3a3733);
+			lowerSwitch.rockerPivot.rotation.x = coveOn ? 0.14 : -0.14;
+			lowerSwitch.ledMat.color.setHex(coveOn ? 0x22e55a : 0x6e757f);
+			lowerSwitch.ledGlowMat.opacity = coveOn ? 0.28 : 0;
+			return coveOn;
+		}
+	};
 
 	// Subtle real-time animation for drifting Kalaw fog, curtain breeze, rising tea steam & falling winter snow
 	let lastElapsed = 0;
@@ -958,6 +1374,22 @@ export function buildStudioRoom(THREE: THREEModule, maxAniso: number): BuiltRoom
 			mat.opacity = Math.sin(cycle * Math.PI) * 0.38;
 		}
 
+		// Smooth slow door swing + living cosmic universe portal animation
+		const targetDoorAngle = doorPortalOpen ? DOOR_OPEN_ANGLE : DOOR_CLOSED_ANGLE;
+		doorCurrentAngle += (targetDoorAngle - doorCurrentAngle) * Math.min(1, dt * 1.9);
+		doorPivot.rotation.y = doorCurrentAngle;
+
+		const portalOpenFactor = Math.max(
+			0,
+			Math.min(1, (doorCurrentAngle - DOOR_CLOSED_ANGLE) / (DOOR_OPEN_ANGLE - DOOR_CLOSED_ANGLE))
+		);
+		portalBackMat.opacity = 0.06 + portalOpenFactor * 0.94;
+		portalVortexMat.opacity = portalOpenFactor * (0.68 + Math.sin(elapsedSec * 2.4) * 0.12);
+		portalVortexMesh.rotation.z = elapsedSec * 0.42;
+		portalRimMat.opacity = portalOpenFactor * (0.72 + Math.sin(elapsedSec * 3.1) * 0.18);
+		doorGlow.intensity = 0.45 + portalOpenFactor * 2.4;
+		doorGlow.color.setHex(portalOpenFactor > 0.35 ? 0xd2a8ff : 0xffcf88);
+
 		// Gently falling winter snowflakes outside the window
 		const posAttr = snowGeo.getAttribute('position') as ThreeTypes.BufferAttribute;
 		const arr = posAttr.array as Float32Array;
@@ -978,12 +1410,55 @@ export function buildStudioRoom(THREE: THREEModule, maxAniso: number): BuiltRoom
 	mergeStaticMeshes(THREE, group, [
 		floorMesh,
 		balconyTarget,
+		doorTarget,
+		portalTarget,
+		leaf,
+		...doorPanels,
+		knobPlate,
+		knob,
+		keyhole,
+		portalBackMesh,
+		portalVortexMesh,
+		portalRimTop,
+		portalRimLeft,
+		portalRimRight,
 		vistaBackdrop,
+		skyCap,
 		snowPoints,
+		bulb,
+		northCoveStrip,
+		southCoveStrip,
+		westCoveStrip,
+		eastCoveStrip,
+		upperSwitch.housing,
+		upperSwitch.recess,
+		upperSwitch.rocker,
+		upperSwitch.ledBar,
+		upperSwitch.ledGlow,
+		upperSwitch.oRing,
+		upperSwitch.hitPad,
+		lowerSwitch.housing,
+		lowerSwitch.recess,
+		lowerSwitch.rocker,
+		lowerSwitch.ledBar,
+		lowerSwitch.ledGlow,
+		lowerSwitch.oRing,
+		lowerSwitch.hitPad,
 		...animatedCurtains,
 		...steamWisps.map((s) => s.mesh),
 		...mistMeshes.map((m) => m.mesh)
 	]);
 
-	return { group, floorMesh, balconyTarget, updateEnvironment };
+	return {
+		group,
+		floorMesh,
+		balconyTarget,
+		doorTarget,
+		portalTarget,
+		switchTargets,
+		toggleLightSwitch,
+		toggleDoorPortal,
+		isPortalOpen,
+		updateEnvironment
+	};
 }

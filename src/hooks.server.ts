@@ -11,11 +11,15 @@ export const handle: Handle = async ({ event, resolve }) => {
 			cookies: {
 				getAll: () => event.cookies.getAll(),
 				setAll: (cookiesToSet) => {
-					for (const { name, value, options } of cookiesToSet) {
-						event.cookies.set(name, value, {
-							...options,
-							path: '/'
-						});
+					try {
+						for (const { name, value, options } of cookiesToSet) {
+							event.cookies.set(name, value, {
+								...options,
+								path: '/'
+							});
+						}
+					} catch {
+						// Ignore async Supabase token-refresh cookie writes after the response is already generated
 					}
 				}
 			}

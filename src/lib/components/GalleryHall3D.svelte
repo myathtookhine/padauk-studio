@@ -6,6 +6,7 @@
 	import { goto } from '$app/navigation';
 	import ArrowLeft from 'phosphor-svelte/lib/ArrowLeft';
 	import ArrowRight from 'phosphor-svelte/lib/ArrowRight';
+	import ArrowsClockwise from 'phosphor-svelte/lib/ArrowsClockwise';
 	import ArrowsDownUp from 'phosphor-svelte/lib/ArrowsDownUp';
 	import ArrowUpRight from 'phosphor-svelte/lib/ArrowUpRight';
 	import Buildings from 'phosphor-svelte/lib/Buildings';
@@ -19,7 +20,7 @@
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { galleryView } from '$lib/stores/galleryView.svelte';
 	import { studioLofi } from '$lib/stores/studioLofi.svelte';
-	import { playUiClick } from '$lib/utils/sound';
+	import { playDroidChirp, playUiClick } from '$lib/utils/sound';
 	import { artworkTransition, type FlyerRect } from '$lib/stores/artworkTransition.svelte';
 	import { isUntitledArtwork } from '$lib/utils/artwork';
 	import { hasStoredImageDimensions } from '$lib/studio3d/sizing';
@@ -36,6 +37,7 @@
 	import { drawHallLabelCanvas } from '$lib/hall3d/labels';
 	import { buildHallRoom } from '$lib/hall3d/room';
 	import { createHallLighting } from '$lib/hall3d/lighting';
+	import { createPadaukDroid } from '$lib/studio3d/droid';
 	import { createHallPath } from '$lib/hall3d/path';
 	import {
 		applyHallPoseToCamera,
@@ -66,6 +68,7 @@
 	let isDragging = $state(false);
 	let isHoveringPrint = $state(false);
 	let focusedArtwork = $state<Artwork | null>(null);
+	let seatedOnBench = $state(false);
 	let keyboardFocusedTitle = $state('');
 	let cursorPillVisible = $state(false);
 	let cursorPillX = $state(0);
@@ -101,6 +104,8 @@
 	let stepFocusedFn: ((dir: -1 | 1) => void) | null = null;
 	let openFocusedFn: (() => void) | null = null;
 	let focusByIdFn: ((id: string) => void) | null = null;
+	let turnBenchFn: (() => void) | null = null;
+	let standUpBenchFn: (() => void) | null = null;
 	let rebuildLabelsFn: ((locale: Locale) => void) | null = null;
 
 	function getArtworkTitle(art: Artwork): string {
@@ -268,7 +273,7 @@
 				const innerUs = path.generateSlotUs(INNER_SLOTS, 0.5);
 
 				// Build curved corridor architecture, track lights, and benches
-				const { innerWall, trackRailY } = buildHallRoom(
+				const { innerWall, trackRailY, benchTargets } = buildHallRoom(
 					THREE,
 					scene,
 					{ path, H, PY, outerUs, innerUs, maxAniso },
@@ -578,6 +583,175 @@
 
 				const startSlotU = matchingReturnSlot ? matchingReturnSlot.u : outerUs[0] ?? 0;
 				let targetU = startSlotU - getWalkOffset();
+
+				// Padauk Studio Rolling Companion Droid patrolling the curved hallway floor (dark museum finish)
+				// Click/tap the droid to toggle #3 Living S3 Ink Trail mode!
+				const hallDroid = track(createPadaukDroid(THREE, { radius: 0.27, theme: 'hall' }));
+				scene.add(hallDroid.group);
+
+				// Pooled S3 Living Ink Trail on the dark concrete floor (fades away smoothly after ~8.5s)
+				const S3_TRAIL_COLORS = [0xfab304, 0x29a8d8, 0xe04838, 0x34d36a];
+				const TRAIL_POOL_SIZE = 96;
+				const TRAIL_LIFETIME = 8.5;
+				const trailSegGeo = track(new THREE.PlaneGeometry(0.11, 0.26));
+				trailSegGeo.rotateX(-Math.PI / 2);
+				const trailFleckGeo = track(new THREE.CircleGeometry(0.026, 8));
+				trailFleckGeo.rotateX(-Math.PI / 2);
+
+				interface TrailSegment {
+					mesh: ThreeTypes.Mesh;
+					fleck: ThreeTypes.Mesh;
+					mat: ThreeTypes.MeshBasicMaterial;
+					fleckMat: ThreeTypes.MeshBasicMaterial;
+					age: number;
+					active: boolean;
+				}
+				const trailPool: TrailSegment[] = [];
+				for (let i = 0; i < TRAIL_POOL_SIZE; i++) {
+					const mat = track(
+						new THREE.MeshBasicMaterial({
+							color: S3_TRAIL_COLORS[i % S3_TRAIL_COLORS.length],
+							transparent: true,
+							opacity: 0,
+							depthWrite: false
+						})
+					);
+					const mesh = new THREE.Mesh(trailSegGeo, mat);
+					mesh.visible = false;
+					scene.add(mesh);
+
+					const fleckMat = track(
+						new THREE.MeshBasicMaterial({
+							color: S3_TRAIL_COLORS[(i + 1) % S3_TRAIL_COLORS.length],
+							transparent: true,
+							opacity: 0,
+							depthWrite: false
+						})
+					);
+					const fleck = new THREE.Mesh(trailFleckGeo, fleckMat);
+					fleck.visible = false;
+					scene.add(fleck);
+
+					trailPool.push({ mesh, fleck, mat, fleckMat, age: 0, active: false });
+				}
+				let trailCursor = 0;
+				let trailEmitAccum = 0;
+				let trailColorIdx = 0;
+				let droidTrailActive = false;
+
+				const emitTrailSegment = (x: number, z: number, headingAngle: number) => {
+					const seg = trailPool[trailCursor];
+					trailCursor = (trailCursor + 1) % TRAIL_POOL_SIZE;
+					// Cycle smoothly through S3's palette every few segments
+					if (trailCursor % 7 === 0) {
+						trailColorIdx = (trailColorIdx + 1) % S3_TRAIL_COLORS.length;
+					}
+					const col = S3_TRAIL_COLORS[trailColorIdx];
+					seg.mat.color.setHex(col);
+					seg.mat.opacity = 0.78;
+					seg.mesh.position.set(x, 0.011, z);
+					seg.mesh.rotation.y = headingAngle;
+					seg.mesh.scale.set(1, 1, 1);
+					seg.mesh.visible = true;
+
+					// Occasional S3 ink fleck beside the ribbon
+					const showFleck = trailCursor % 3 === 0;
+					seg.fleck.visible = showFleck;
+					if (showFleck) {
+						const side = trailCursor % 2 === 0 ? 1 : -1;
+						const perpX = Math.cos(headingAngle) * side * (0.12 + Math.random() * 0.14);
+						const perpZ = -Math.sin(headingAngle) * side * (0.12 + Math.random() * 0.14);
+						seg.fleckMat.color.setHex(S3_TRAIL_COLORS[(trailColorIdx + 2) % S3_TRAIL_COLORS.length]);
+						seg.fleckMat.opacity = 0.72;
+						seg.fleck.position.set(x + perpX, 0.012, z + perpZ);
+					}
+					seg.age = 0;
+					seg.active = true;
+				};
+
+				let droidU = startSlotU + 0.028;
+				let droidSpeed = 0.65;
+				let droidPauseTimer = 0;
+				let droidNextPauseAt = 6.5;
+				let droidHeadLookOffset = 0;
+				let droidHeadLookTarget = 0;
+				let droidElapsed = 0;
+
+				const placeHallDroid = (dt: number) => {
+					droidElapsed += dt;
+
+					// Age & fade active S3 ink trail segments
+					for (const seg of trailPool) {
+						if (!seg.active) continue;
+						seg.age += dt;
+						if (seg.age >= TRAIL_LIFETIME) {
+							seg.active = false;
+							seg.mesh.visible = false;
+							seg.fleck.visible = false;
+						} else {
+							const t = seg.age / TRAIL_LIFETIME;
+							const fade = (1 - t) * (1 - t);
+							seg.mat.opacity = 0.78 * fade;
+							seg.mesh.scale.set(0.55 + 0.45 * (1 - t), 1, 1);
+							if (seg.fleck.visible) {
+								seg.fleckMat.opacity = 0.72 * fade;
+							}
+						}
+					}
+
+					const targetCruise = droidTrailActive ? 1.05 : 0.68;
+					if (!reducedMq.matches) {
+						if (!droidTrailActive && droidPauseTimer > 0) {
+							droidPauseTimer -= dt;
+							droidSpeed += (0 - droidSpeed) * Math.min(1, dt * 5);
+							if (Math.floor((droidElapsed - dt) * 1.2) !== Math.floor(droidElapsed * 1.2)) {
+								droidHeadLookTarget = (Math.random() - 0.5) * 1.35;
+							}
+							if (droidPauseTimer <= 0) {
+								droidHeadLookTarget = 0;
+								droidNextPauseAt = droidElapsed + 6 + Math.random() * 5;
+							}
+						} else if (!droidTrailActive && droidElapsed > droidNextPauseAt) {
+							droidPauseTimer = 1.6 + Math.random() * 1.1;
+						} else {
+							droidSpeed += (targetCruise - droidSpeed) * Math.min(1, dt * 3.5);
+							const stepMeters = droidSpeed * dt;
+							droidU += stepMeters / Math.max(20, path.totalLength);
+							if (droidTrailActive) {
+								trailEmitAccum += stepMeters;
+							}
+						}
+					}
+
+					// Organic S3-style weaving lane when Artist Mode is active, calm lane otherwise
+					const weaveFreq = droidTrailActive ? 18 : 10;
+					const weaveAmp = droidTrailActive ? 0.42 : 0.24;
+					const lateralOffset = 1.08 + Math.sin(droidU * Math.PI * weaveFreq) * weaveAmp;
+					const pt = path.pointAtOffset(droidU, lateralOffset);
+					const ahead = path.pointAtOffset(
+						droidU + 0.004,
+						1.08 + Math.sin((droidU + 0.004) * Math.PI * weaveFreq) * weaveAmp
+					);
+					const headingAngle = Math.atan2(ahead.x - pt.x, ahead.z - pt.z);
+
+					if (droidTrailActive && trailEmitAccum >= 0.14) {
+						trailEmitAccum = 0;
+						emitTrailSegment(pt.x, pt.z, headingAngle);
+					}
+
+					droidHeadLookOffset += (droidHeadLookTarget - droidHeadLookOffset) * Math.min(1, dt * 4.5);
+					hallDroid.update({
+						x: pt.x,
+						z: pt.z,
+						headingAngle,
+						speed: reducedMq.matches ? 0 : droidSpeed,
+						turnDelta: 0,
+						headLookOffset: droidTrailActive ? Math.sin(droidElapsed * 3.2) * 0.35 : droidHeadLookOffset,
+						elapsedSec: droidElapsed,
+						dt
+					});
+				};
+				placeHallDroid(0);
 				let pose: HallCameraPose =
 					returningTransition && matchingReturnSlot
 						? getFocusPose(matchingReturnSlot, matchingReturnSlot.u)
@@ -683,7 +857,50 @@
 					requestRender();
 				};
 
+				let activeBenchU: number | null = null;
+				let benchFacingWall: 'outer' | 'inner' = 'outer';
+
+				const getBenchPose = (benchU: number, wall: 'outer' | 'inner'): HallCameraPose => {
+					const targetBenchU = pose.u + path.shortestDeltaU(pose.u, benchU);
+					return {
+						u: targetBenchU,
+						offset: 0,
+						yaw: wall === 'outer' ? Math.PI / 2 : -Math.PI / 2,
+						y: 1.38,
+						pitch: 0.14
+					};
+				};
+
+				const sitOnBench = (benchU: number, wall: 'outer' | 'inner' = 'outer') => {
+					focusedSlot = null;
+					focusedArtwork = null;
+					cursorPillVisible = false;
+					fullResManager.release();
+					activeBenchU = benchU;
+					benchFacingWall = wall;
+					seatedOnBench = true;
+					startGlideTo(getBenchPose(benchU, wall));
+				};
+
+				const turnAroundOnBench = () => {
+					if (activeBenchU === null) return;
+					benchFacingWall = benchFacingWall === 'outer' ? 'inner' : 'outer';
+					playUiClick();
+					startGlideTo(getBenchPose(activeBenchU, benchFacingWall));
+				};
+
+				const standUpFromBench = () => {
+					if (activeBenchU === null) return;
+					const currentU = pose.u;
+					activeBenchU = null;
+					seatedOnBench = false;
+					targetU = currentU - getWalkOffset();
+					startGlideTo(getWalkPose(targetU));
+				};
+
 				const focusSlot = (slot: HallSlotMeta) => {
+					activeBenchU = null;
+					seatedOnBench = false;
 					focusedSlot = slot;
 					focusedArtwork = slot.artwork;
 					cursorPillVisible = false;
@@ -742,6 +959,8 @@
 
 				stepBackFn = stepBack;
 				stepFocusedFn = stepFocused;
+				turnBenchFn = turnAroundOnBench;
+				standUpBenchFn = standUpFromBench;
 				openFocusedFn = () => {
 					if (focusedSlot) {
 						openSlot(focusedSlot);
@@ -783,6 +1002,10 @@
 						stepBack();
 						return;
 					}
+					if (activeBenchU !== null) {
+						standUpFromBench();
+						return;
+					}
 					if (glideActive) {
 						glideActive = false;
 						targetU = pose.u;
@@ -820,6 +1043,13 @@
 								ptrStartY = e.clientY;
 								return;
 							}
+							if (activeBenchU !== null) {
+								standUpFromBench();
+								ptrStartU = targetU;
+								ptrStartX = e.clientX;
+								ptrStartY = e.clientY;
+								return;
+							}
 							if (glideActive) {
 								glideActive = false;
 								targetU = pose.u;
@@ -838,8 +1068,14 @@
 
 					// Desktop hover cursor + floating OPEN pill
 					if (e.pointerType === 'mouse') {
-						const hit = hitTestSlot(e.clientX, e.clientY);
-						isHoveringPrint = hit !== null;
+						const rect = dom.getBoundingClientRect();
+						pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+						pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+						raycaster.setFromCamera(pointerNdc, camera);
+						const droidHit = raycaster.intersectObject(hallDroid.hitTarget, false).length > 0;
+						const benchHit = !droidHit && raycaster.intersectObjects(benchTargets, false).length > 0;
+						const hit = droidHit || benchHit ? null : hitTestSlot(e.clientX, e.clientY);
+						isHoveringPrint = droidHit || benchHit || hit !== null;
 						if (focusedSlot && hit === focusedSlot) {
 							cursorPillVisible = true;
 							cursorPillX = e.clientX;
@@ -868,6 +1104,38 @@
 
 					if (wasDrag) return;
 
+					// Check if user tapped the Padauk Rolling Droid -> toggle #3 Living S3 Ink Trail!
+					const rect = dom.getBoundingClientRect();
+					pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+					pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+					raycaster.setFromCamera(pointerNdc, camera);
+					if (raycaster.intersectObject(hallDroid.hitTarget, false).length > 0) {
+						droidTrailActive = !droidTrailActive;
+						playDroidChirp(droidTrailActive ? 'happy' : 'curious');
+						hallDroid.triggerExcitedHop();
+						if (droidTrailActive) {
+							droidPauseTimer = 0;
+							trailEmitAccum = 0.14;
+						}
+						requestRender();
+						return;
+					}
+
+					// Check if user tapped a gallery bench -> sit facing outer wall (or turn around if already seated)
+					const benchHits = raycaster.intersectObjects(benchTargets, false);
+					if (benchHits.length > 0) {
+						const benchU = benchHits[0].object.userData.benchU as number | undefined;
+						if (typeof benchU === 'number') {
+							playUiClick();
+							if (activeBenchU !== null && Math.abs(path.shortestDeltaU(activeBenchU, benchU)) < 0.02) {
+								turnAroundOnBench();
+							} else {
+								sitOnBench(benchU, 'outer');
+							}
+							return;
+						}
+					}
+
 					const hit = hitTestSlot(e.clientX, e.clientY);
 					if (hit) {
 						if (focusedSlot && hit === focusedSlot) {
@@ -877,6 +1145,8 @@
 						}
 					} else if (focusedSlot) {
 						stepBack();
+					} else if (activeBenchU !== null) {
+						standUpFromBench();
 					}
 				};
 
@@ -895,6 +1165,11 @@
 						if (focusedSlot) {
 							e.preventDefault();
 							stepBack();
+							return;
+						}
+						if (activeBenchU !== null) {
+							e.preventDefault();
+							standUpFromBench();
 							return;
 						}
 					}
@@ -986,7 +1261,7 @@
 						} else {
 							needsMoreFrames = true;
 						}
-					} else if (!focusedSlot) {
+					} else if (!focusedSlot && activeBenchU === null) {
 						const walkBase = getWalkPose(targetU);
 						if (reducedMq.matches) {
 							pose = walkBase;
@@ -1015,6 +1290,11 @@
 								needsMoreFrames = true;
 							}
 						}
+					}
+
+					placeHallDroid(dt);
+					if (!reducedMq.matches && !document.hidden) {
+						needsMoreFrames = true;
 					}
 
 					applyPoseToCamera(pose);
@@ -1345,10 +1625,28 @@
 					{i18n.t.gallery.stepBack}
 				</button>
 			</div>
+		{:else if seatedOnBench}
+			<div class="focus-bar">
+				<button
+					type="button"
+					class="focus-btn focus-btn--primary"
+					onclick={() => turnBenchFn?.()}
+				>
+					<ArrowsClockwise size={15} weight="bold" />
+					<span>{i18n.pick('Turn around', 'တစ်ဖက်လှည့်ကြည့်မည်')}</span>
+				</button>
+				<button
+					type="button"
+					class="focus-btn focus-btn--glass"
+					onclick={() => standUpBenchFn?.()}
+				>
+					{i18n.pick('Stand up', 'ထရပ်မည်')}
+				</button>
+			</div>
 		{/if}
 
 		<!-- Bottom Left Studio Caption (Desktop) -->
-		<div class={['hall-caption', focusedArtwork && 'hall-mobile-hidden']}>
+		<div class={['hall-caption', (focusedArtwork || seatedOnBench) && 'hall-mobile-hidden']}>
 			<span class="hall-caption__kicker">{i18n.t.gallery.hallKicker}</span>
 			<div class="hall-caption__row">
 				<h1 class={[i18n.locale === 'my' && 'hall-caption__title--my']}>{i18n.t.studioName}</h1>
@@ -1357,7 +1655,7 @@
 		</div>
 
 		<!-- Bottom Right View Toggle -->
-		<div class={['hall-controls-right', focusedArtwork && 'hall-mobile-hidden']}>
+		<div class={['hall-controls-right', (focusedArtwork || seatedOnBench) && 'hall-mobile-hidden']}>
 			<div class="view-toggle" role="group" aria-label="Gallery view mode">
 				<button
 					type="button"

@@ -17,7 +17,7 @@
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { galleryView, type GalleryViewMode } from '$lib/stores/galleryView.svelte';
 	import { studioLofi } from '$lib/stores/studioLofi.svelte';
-	import { playUiClick } from '$lib/utils/sound';
+	import { playDroidChirp, playPortalSound, playUiClick } from '$lib/utils/sound';
 	import { artworkTransition, type FlyerRect } from '$lib/stores/artworkTransition.svelte';
 	import { isUntitledArtwork } from '$lib/utils/artwork';
 	import { hasStoredImageDimensions } from '$lib/studio3d/sizing';
@@ -326,13 +326,29 @@
 				const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
 				// Build room, lived-in artist props, and organic artwork placements
-				const { group: roomGroup, floorMesh, balconyTarget, updateEnvironment } = buildStudioRoom(
-					THREE,
-					maxAniso
-				);
+				const {
+					group: roomGroup,
+					floorMesh,
+					balconyTarget,
+					doorTarget,
+					portalTarget,
+					switchTargets,
+					toggleLightSwitch,
+					toggleDoorPortal,
+					isPortalOpen,
+					updateEnvironment
+				} = buildStudioRoom(THREE, maxAniso);
 				scene.add(roomGroup);
 
-				const { group: propsGroup, obstacles, blankCanvasMesh, updateProps } = buildStudioProps(THREE);
+				const {
+					group: propsGroup,
+					obstacles,
+					blankCanvasMesh,
+					droidHitTarget,
+					toggleDroidDance,
+					setPendantLightOn,
+					updateProps
+				} = buildStudioProps(THREE);
 				scene.add(propsGroup);
 
 				const incomingReturn =
@@ -662,10 +678,16 @@
 					if (e.pointerType === 'mouse' && !isSmallScreen) {
 						setNdc(e.clientX, e.clientY);
 						raycaster.setFromCamera(pointerNdc, camera);
-						const hits = raycaster.intersectObjects(
-							[...raycastTargets, blankCanvasMesh, balconyTarget],
-							false
-						);
+						const hoverTargets = [
+							...switchTargets,
+							...(isPortalOpen() ? [portalTarget] : []),
+							doorTarget,
+							droidHitTarget,
+							...raycastTargets,
+							blankCanvasMesh,
+							balconyTarget
+						];
+						const hits = raycaster.intersectObjects(hoverTargets, false);
 						const firstObj = hits[0]?.object ?? null;
 						const hitSlot = (firstObj?.userData.slot as StudioArtworkSlot | undefined) ?? null;
 						isHoveringPrint = Boolean(firstObj);
@@ -703,6 +725,57 @@
 					if (movedDistance < 10) {
 						setNdc(e.clientX, e.clientY);
 						raycaster.setFromCamera(pointerNdc, camera);
+
+						// 0. Check if user tapped one of the wall light switches
+						const switchHits = raycaster.intersectObjects(switchTargets, false);
+						const hitSwitchType = switchHits[0]?.object.userData.switchType as
+							| 'pendant'
+							| 'cove'
+							| undefined;
+						if (hitSwitchType) {
+							const isOn = toggleLightSwitch(hitSwitchType);
+							if (hitSwitchType === 'pendant') {
+								setPendantLightOn(isOn);
+							}
+							playUiClick(0.55);
+							requestRender();
+							return;
+						}
+
+						// 0b. Check if user tapped the open Universe Portal -> enter 3D Gallery Hallway!
+						if (isPortalOpen() && showHallOption) {
+							const portalHits = raycaster.intersectObject(portalTarget, false);
+							if (portalHits.length > 0) {
+								playPortalSound('enter');
+								onSwitchMode('hall');
+								return;
+							}
+						}
+
+						// 0c. Check if user tapped the apartment door or brass lock/handle -> slowly open universe gate!
+						const doorHits = raycaster.intersectObject(doorTarget, false);
+						if (doorHits.length > 0) {
+							const opening = toggleDoorPortal();
+							if (opening) {
+								playPortalSound('open');
+							} else {
+								playUiClick();
+							}
+							requestRender();
+							return;
+						}
+
+						// 0d. Check if user tapped the Padauk Rolling Droid (toggle Lofi Beat Dance Mode!)
+						const droidHits = raycaster.intersectObject(droidHitTarget, false);
+						if (droidHits.length > 0) {
+							const dancing = toggleDroidDance();
+							playDroidChirp(dancing ? 'dance' : 'curious');
+							if (dancing && !studioLofi.isPlaying) {
+								studioLofi.toggle();
+							}
+							requestRender();
+							return;
+						}
 
 						// 1. Check if user tapped a painting
 						const artHits = raycaster.intersectObjects(raycastTargets, false);
@@ -858,7 +931,11 @@
 					const elapsedSec = (now - startTime) / 1000;
 					if (!prefersReducedMotion) {
 						updateEnvironment(elapsedSec);
-						updateProps(elapsedSec, dt);
+						// Smooth 85 BPM Lofi beat envelope synced while music is playing
+						const lofiPlaying = studioLofi.isPlaying;
+						const beatPhase = (elapsedSec * (85 / 60)) % 1;
+						const beatLevel = lofiPlaying ? Math.pow(Math.max(0, 1 - beatPhase * 2.2), 2) : 0;
+						updateProps(elapsedSec, dt, beatLevel, lofiPlaying);
 					}
 
 					// Continuous keyboard walking
@@ -975,6 +1052,8 @@
 							for (const m of mats) {
 								const std = m as ThreeTypes.MeshStandardMaterial;
 								if (std.map) std.map.dispose();
+								if (std.bumpMap) std.bumpMap.dispose();
+								if (std.roughnessMap) std.roughnessMap.dispose();
 								m.dispose();
 							}
 						}

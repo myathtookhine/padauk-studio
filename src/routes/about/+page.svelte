@@ -40,12 +40,7 @@
 	);
 
 	const aboutText = $derived(
-		settings && (settings.about_en || settings.about_my)
-			? i18n.pick(settings.about_en, settings.about_my)
-			: i18n.pick(
-					`${studioConfig.name} is a personal art gallery and creative coding lab — archiving original paintings, visual studies, and independent web experiments.`,
-					`${studioConfig.name} သည် ကိုယ်ပိုင်ပန်းချီကားများ၊ အနုပညာဖန်တီးမှုများနှင့် အွန်လိုင်းပရောဂျက် စမ်းသပ်ချက်များကို စုစည်းပြသရာ တစ်ကိုယ်တော် စတူဒီယိုဖြစ်ပါသည်။`
-				)
+		settings ? i18n.pick(settings.about_en, settings.about_my).trim() : ''
 	);
 
 	const artistName = $derived(
@@ -96,9 +91,12 @@
 			</section>
 		{/if}
 
-		<section class="about__card">
-			<p>{aboutText}</p>
-		</section>
+		{#if aboutText}
+			<section class="about__card">
+				<span class="about__card-kicker">{i18n.pick('About Studio', 'စတူဒီယိုအကြောင်း')}</span>
+				<p>{aboutText}</p>
+			</section>
+		{/if}
 
 		{#if settings?.email || (settings?.socials && settings.socials.length > 0)}
 			<section class="about__links">
@@ -236,12 +234,23 @@
 		min-width: 0;
 	}
 
-	.artist-card__kicker {
+	.artist-card__kicker,
+	.about__card-kicker {
+		display: block;
 		font-size: 11px;
 		font-weight: 600;
 		letter-spacing: 0.08em;
 		text-transform: uppercase;
 		color: var(--color-primary);
+	}
+
+	.about__card-kicker {
+		margin-bottom: 0.55rem;
+	}
+
+	:global(:lang(my)) .about__card-kicker {
+		letter-spacing: 0;
+		text-transform: none;
 	}
 
 	.artist-card__name {
