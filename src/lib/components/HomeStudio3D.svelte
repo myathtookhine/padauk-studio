@@ -207,6 +207,13 @@
 	let stepBackFn: (() => void) | null = null;
 	let openFocusedFn: (() => void) | null = null;
 	let focusByIdFn: ((id: string) => void) | null = null;
+	let clearPressedKeysFn: (() => void) | null = null;
+
+	$effect(() => {
+		if (helpOpen || blankCanvasOpen) {
+			clearPressedKeysFn?.();
+		}
+	});
 
 	// Play cozy studio lofi while in Home Studio mode and fade out when leaving
 	$effect(() => {
@@ -803,6 +810,28 @@
 					stepForward(nav, step, obstacles);
 				};
 
+				const WALK_CODES = new Set([
+					'KeyW',
+					'KeyA',
+					'KeyS',
+					'KeyD',
+					'ArrowUp',
+					'ArrowDown',
+					'ArrowLeft',
+					'ArrowRight'
+				]);
+
+				const clearPressedKeys = () => {
+					pressedKeys.clear();
+				};
+				clearPressedKeysFn = clearPressedKeys;
+
+				const handleVisibilityChange = () => {
+					if (document.hidden) {
+						clearPressedKeys();
+					}
+				};
+
 				const handleKeyDown = (e: KeyboardEvent) => {
 					if (e.key === 'Escape') {
 						if (blankCanvasOpen) {
@@ -815,17 +844,17 @@
 						return;
 					}
 					if (helpOpen || blankCanvasOpen) return;
+					if (e.ctrlKey || e.altKey || e.metaKey) return;
 					if (isInteractiveTarget(e.target)) return;
 
-					const k = e.key.toLowerCase();
-					if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+					if (WALK_CODES.has(e.code)) {
 						if (focusedSlot || peekingBalcony) exitFocus();
-						pressedKeys.add(k);
+						pressedKeys.add(e.code);
 					}
 				};
 
 				const handleKeyUp = (e: KeyboardEvent) => {
-					pressedKeys.delete(e.key.toLowerCase());
+					pressedKeys.delete(e.code);
 				};
 
 				const handleResize = () => {
@@ -846,6 +875,8 @@
 				renderer.domElement.addEventListener('wheel', handleWheel, { passive: false });
 				window.addEventListener('keydown', handleKeyDown);
 				window.addEventListener('keyup', handleKeyUp);
+				window.addEventListener('blur', clearPressedKeys);
+				document.addEventListener('visibilitychange', handleVisibilityChange);
 				window.addEventListener('resize', handleResize);
 
 				// Render Loop
@@ -868,16 +899,16 @@
 
 					// Continuous keyboard walking
 					const walkSpeed = 2.6 * dt;
-					if (pressedKeys.has('w') || pressedKeys.has('arrowup')) {
+					if (pressedKeys.has('KeyW') || pressedKeys.has('ArrowUp')) {
 						stepForward(nav, walkSpeed, obstacles);
 					}
-					if (pressedKeys.has('s') || pressedKeys.has('arrowdown')) {
+					if (pressedKeys.has('KeyS') || pressedKeys.has('ArrowDown')) {
 						stepForward(nav, -walkSpeed, obstacles);
 					}
-					if (pressedKeys.has('d') || pressedKeys.has('arrowright')) {
+					if (pressedKeys.has('KeyD') || pressedKeys.has('ArrowRight')) {
 						stepStrafe(nav, walkSpeed, obstacles);
 					}
-					if (pressedKeys.has('a') || pressedKeys.has('arrowleft')) {
+					if (pressedKeys.has('KeyA') || pressedKeys.has('ArrowLeft')) {
 						stepStrafe(nav, -walkSpeed, obstacles);
 					}
 
@@ -931,12 +962,15 @@
 					renderer.domElement.removeEventListener('wheel', handleWheel);
 					window.removeEventListener('keydown', handleKeyDown);
 					window.removeEventListener('keyup', handleKeyUp);
+					window.removeEventListener('blur', clearPressedKeys);
+					document.removeEventListener('visibilitychange', handleVisibilityChange);
 					window.removeEventListener('resize', handleResize);
 					reducedMq.removeEventListener('change', handleReducedMotionChange);
 
 					stepBackFn = null;
 					openFocusedFn = null;
 					focusByIdFn = null;
+					clearPressedKeysFn = null;
 
 					scene.traverse((obj) => {
 						const mesh = obj as ThreeTypes.Mesh;
