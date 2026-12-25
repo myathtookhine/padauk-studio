@@ -1,6 +1,7 @@
 <script lang="ts">
 	import '$styles/tokens.css';
 	import '$styles/global.css';
+	import { browser, dev } from '$app/environment';
 	import { goto, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import StudioHeader from '$components/StudioHeader.svelte';
@@ -17,6 +18,35 @@
 	import { trackPageView } from '$lib/utils/analytics';
 
 	let { children } = $props();
+
+	$effect(() => {
+		if (!browser || !('serviceWorker' in navigator)) return;
+		if (dev) {
+			// Clean up any stale dev-mode service workers & caches that can hang Vite HMR/loads
+			navigator.serviceWorker
+				.getRegistrations()
+				.then((regs) => {
+					for (const reg of regs) {
+						void reg.unregister();
+					}
+				})
+				.catch(() => {});
+			if ('caches' in window) {
+				caches
+					.keys()
+					.then((keys) => {
+						for (const key of keys) {
+							if (key.startsWith('padauk-studio-')) {
+								void caches.delete(key);
+							}
+						}
+					})
+					.catch(() => {});
+			}
+			return;
+		}
+		navigator.serviceWorker.register('/service-worker.js', { scope: '/' }).catch(() => {});
+	});
 
 	onNavigate((navigation) => {
 		const fromPath = navigation.from?.url.pathname ?? '';
