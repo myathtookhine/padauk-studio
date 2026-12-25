@@ -109,6 +109,16 @@
 		gap: 1rem;
 	}
 
+	.site-header--glass .site-header__inner {
+		max-width: none;
+	}
+
+	@media (min-width: 768px) {
+		.site-header--glass .site-header__inner {
+			padding: 0 1.75rem;
+		}
+	}
+
 	@media (min-width: 1024px) {
 		.site-header__inner {
 			padding: 0 1.75rem;

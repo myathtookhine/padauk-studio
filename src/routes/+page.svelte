@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { browser } from '$app/environment';
 	import Images from 'phosphor-svelte/lib/Images';
-	import Cube from 'phosphor-svelte/lib/Cube';
-	import HouseLine from 'phosphor-svelte/lib/HouseLine';
+	import Buildings from 'phosphor-svelte/lib/Buildings';
+	import Palette from 'phosphor-svelte/lib/Palette';
 	import SquaresFour from 'phosphor-svelte/lib/SquaresFour';
 	import MasonryGrid from '$components/MasonryGrid.svelte';
 	import GalleryHall3D from '$components/GalleryHall3D.svelte';
@@ -314,7 +314,7 @@
 					onpointerenter={preloadThreeModule}
 					onclick={() => switchViewMode('hall')}
 				>
-					<Cube size={16} weight="bold" />
+					<Buildings size={16} weight="bold" />
 					<span>{i18n.t.gallery.viewHall}</span>
 				</button>
 			{/if}
@@ -328,7 +328,7 @@
 					onpointerenter={preloadThreeModule}
 					onclick={() => switchViewMode('studio')}
 				>
-					<HouseLine size={16} weight="bold" />
+					<Palette size={16} weight="bold" />
 					<span>{i18n.t.gallery.viewStudio}</span>
 				</button>
 			{/if}

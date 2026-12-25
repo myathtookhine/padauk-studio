@@ -63,45 +63,51 @@ export function createPlasterWallTexture(
 	return tex;
 }
 
-export function createPolishedConcreteFloorTexture(
+/**
+ * Seamless tileable dark polished concrete floor texture for curved ribbon corridors.
+ * U runs along the hallway arc length; V runs across the corridor from inner wall (0) to outer wall (1).
+ */
+export function createCorridorConcreteFloorTexture(
 	THREE: THREEModule,
-	innerRadiusRatio: number,
-	outerSlotAngles: number[],
-	innerSlotAngles: number[],
-	outerRadius: number,
-	innerRadius: number,
+	repeatU: number,
 	anisotropy: number
 ): ThreeTypes.CanvasTexture {
-	const size = 1024;
-	const half = size / 2;
+	const w = 512;
+	const h = 512;
 	const canvas = document.createElement('canvas');
-	canvas.width = size;
-	canvas.height = size;
+	canvas.width = w;
+	canvas.height = h;
 	const ctx = canvas.getContext('2d');
 	if (ctx) {
-		const grad = ctx.createRadialGradient(half, half, half * innerRadiusRatio, half, half, half);
-		grad.addColorStop(0, '#111113');
-		grad.addColorStop(0.18, '#1a1a1d');
-		grad.addColorStop(0.55, '#202023');
-		grad.addColorStop(0.86, '#19191c');
-		grad.addColorStop(1, '#101012');
+		// Cross-corridor ambient occlusion (darker near baseboards, gently lighter along midline)
+		const grad = ctx.createLinearGradient(0, 0, 0, h);
+		grad.addColorStop(0, '#121215');
+		grad.addColorStop(0.16, '#1c1c20');
+		grad.addColorStop(0.5, '#242428');
+		grad.addColorStop(0.84, '#1c1c20');
+		grad.addColorStop(1, '#121215');
 		ctx.fillStyle = grad;
-		ctx.fillRect(0, 0, size, size);
+		ctx.fillRect(0, 0, w, h);
 
-		for (let i = 0; i < 220; i++) {
-			const a = (i * 2.39996) % (Math.PI * 2);
-			const rr = innerRadiusRatio + (((i * 73) % 100) / 100) * (1 - innerRadiusRatio);
-			const x = half + Math.cos(a) * half * rr;
-			const y = half + Math.sin(a) * half * rr;
-			const rad = 18 + ((i * 31) % 52);
-			const g = ctx.createRadialGradient(x, y, 2, x, y, rad);
-			g.addColorStop(0, i % 2 === 0 ? 'rgba(255, 252, 246, 0.024)' : 'rgba(0, 0, 0, 0.04)');
-			g.addColorStop(1, 'rgba(0, 0, 0, 0)');
-			ctx.fillStyle = g;
-			ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+		// Organic concrete trowel clouding (wrapped horizontally for seamless U tiling)
+		for (let i = 0; i < 140; i++) {
+			const x = (i * 137 + 29) % w;
+			const y = (i * 97 + 43) % h;
+			const rad = 22 + ((i * 31) % 54);
+			const col = i % 2 === 0 ? 'rgba(255, 252, 246, 0.026)' : 'rgba(0, 0, 0, 0.042)';
+			for (const ox of [0, -w, w]) {
+				const cx = x + ox;
+				if (cx + rad < 0 || cx - rad > w) continue;
+				const g = ctx.createRadialGradient(cx, y, 2, cx, y, rad);
+				g.addColorStop(0, col);
+				g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+				ctx.fillStyle = g;
+				ctx.fillRect(cx - rad, y - rad, rad * 2, rad * 2);
+			}
 		}
 
-		const img = ctx.getImageData(0, 0, size, size);
+		// Fine mineral aggregate micro-grain
+		const img = ctx.getImageData(0, 0, w, h);
 		const data = img.data;
 		let seed = 4242;
 		for (let i = 0; i < data.length; i += 4) {
@@ -113,53 +119,27 @@ export function createPolishedConcreteFloorTexture(
 		}
 		ctx.putImageData(img, 0, 0);
 
-		ctx.strokeStyle = 'rgba(0, 0, 0, 0.28)';
+		// Architectural concrete expansion joints across the corridor + subtle center seam
+		ctx.strokeStyle = 'rgba(0, 0, 0, 0.3)';
 		ctx.lineWidth = 1.5;
-		const joints = 24;
-		for (let j = 0; j < joints; j++) {
-			const ang = (j / joints) * Math.PI * 2;
+		for (const sx of [0, w / 2]) {
 			ctx.beginPath();
-			ctx.moveTo(
-				half + Math.cos(ang) * half * innerRadiusRatio,
-				half + Math.sin(ang) * half * innerRadiusRatio
-			);
-			ctx.lineTo(half + Math.cos(ang) * half, half + Math.sin(ang) * half);
+			ctx.moveTo(sx, 0);
+			ctx.lineTo(sx, h);
 			ctx.stroke();
 		}
-		ctx.strokeStyle = 'rgba(255, 255, 255, 0.025)';
+		ctx.strokeStyle = 'rgba(255, 255, 255, 0.028)';
 		ctx.lineWidth = 1;
 		ctx.beginPath();
-		ctx.arc(half, half, half * ((1 + innerRadiusRatio) / 2), 0, Math.PI * 2);
+		ctx.moveTo(0, h / 2);
+		ctx.lineTo(w, h / 2);
 		ctx.stroke();
-
-		const paintLightPool = (angle: number, worldR: number, rx: number, ry: number, alpha: number) => {
-			const ratio = worldR / outerRadius;
-			const cx = half + Math.cos(angle) * half * ratio;
-			const cy = half + Math.sin(angle) * half * ratio;
-			ctx.save();
-			ctx.translate(cx, cy);
-			ctx.rotate(angle);
-			ctx.scale(rx / ry, 1);
-			const pool = ctx.createRadialGradient(0, 0, 2, 0, 0, ry);
-			pool.addColorStop(0, `rgba(255, 241, 214, ${alpha})`);
-			pool.addColorStop(0.45, `rgba(255, 232, 194, ${alpha * 0.42})`);
-			pool.addColorStop(1, 'rgba(255, 224, 180, 0)');
-			ctx.fillStyle = pool;
-			ctx.beginPath();
-			ctx.arc(0, 0, ry, 0, Math.PI * 2);
-			ctx.fill();
-			ctx.restore();
-		};
-
-		for (const a of outerSlotAngles) {
-			paintLightPool(a, outerRadius - 0.95, 26, 46, 0.14);
-		}
-		for (const a of innerSlotAngles) {
-			paintLightPool(a, innerRadius + 0.95, 24, 42, 0.12);
-		}
 	}
 	const tex = new THREE.CanvasTexture(canvas);
 	tex.colorSpace = THREE.SRGBColorSpace;
+	tex.wrapS = THREE.RepeatWrapping;
+	tex.wrapT = THREE.ClampToEdgeWrapping;
+	tex.repeat.set(repeatU, 1);
 	tex.anisotropy = anisotropy;
 	tex.needsUpdate = true;
 	return tex;

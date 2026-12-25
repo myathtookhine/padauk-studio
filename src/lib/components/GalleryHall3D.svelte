@@ -1,18 +1,15 @@
 <script lang="ts">
 	import { browser } from '$app/environment';
 	import { goto } from '$app/navigation';
-	import ArrowLeft from 'phosphor-svelte/lib/ArrowLeft';
-	import ArrowRight from 'phosphor-svelte/lib/ArrowRight';
 	import ArrowUpRight from 'phosphor-svelte/lib/ArrowUpRight';
-	import Cube from 'phosphor-svelte/lib/Cube';
-	import HouseLine from 'phosphor-svelte/lib/HouseLine';
+	import Buildings from 'phosphor-svelte/lib/Buildings';
+	import Palette from 'phosphor-svelte/lib/Palette';
 	import Pause from 'phosphor-svelte/lib/Pause';
 	import Play from 'phosphor-svelte/lib/Play';
 	import SquaresFour from 'phosphor-svelte/lib/SquaresFour';
 	import { i18n } from '$lib/i18n/index.svelte';
-	import { studioConfig } from '$lib/config/studio.config';
 	import { galleryView } from '$lib/stores/galleryView.svelte';
-	import { galleryAudio } from '$lib/stores/galleryAudio.svelte';
+	import { studioLofi } from '$lib/stores/studioLofi.svelte';
 	import { artworkTransition, type FlyerRect } from '$lib/stores/artworkTransition.svelte';
 	import { isUntitledArtwork } from '$lib/utils/artwork';
 	import { hasStoredImageDimensions } from '$lib/studio3d/sizing';
@@ -29,6 +26,7 @@
 	import { drawHallLabelCanvas } from '$lib/hall3d/labels';
 	import { buildHallRoom } from '$lib/hall3d/room';
 	import { createHallLighting } from '$lib/hall3d/lighting';
+	import { createHallPath } from '$lib/hall3d/path';
 	import {
 		applyHallPoseToCamera,
 		getHallFocusPose,
@@ -63,9 +61,22 @@
 	let cursorPillX = $state(0);
 	let cursorPillY = $state(0);
 	let isSmallScreen = $state(false);
+	let showWelcome = $state(false);
+
+	// Split text into words with global char indices for the 99 Dissolve (fx-fade) animation
+	function splitWordsForFade(text: string, startIndex = 0) {
+		let idx = startIndex;
+		return text.split(' ').map((word) => {
+			const chars = Array.from(word).map((ch) => ({ ch, i: idx++ }));
+			idx += 1;
+			return chars;
+		});
+	}
+
+	const welcomeWords = $derived(splitWordsForFade(i18n.t.gallery.welcomeTitle, 0));
+	const greetingWords = $derived(splitWordsForFade(i18n.t.gallery.welcomeSubtitle, 10));
 
 	// Hooks exposed from the WebGL effect so buttons/keys can drive the hall
-	let stepHallFn: ((dir: 1 | -1) => void) | null = null;
 	let stepBackFn: (() => void) | null = null;
 	let openFocusedFn: (() => void) | null = null;
 	let focusByIdFn: ((id: string) => void) | null = null;
@@ -86,12 +97,28 @@
 		rebuildLabelsFn?.(loc);
 	});
 
-	// Play ambient background music while in Gallery mode and fade out when leaving
+	// Start paused when entering Hallway and fade out when leaving
 	$effect(() => {
-		if (!studioConfig.features.galleryMusic) return;
-		galleryAudio.enterGallery();
+		studioLofi.enterStudio();
 		return () => {
-			galleryAudio.leaveGallery();
+			studioLofi.leaveStudio();
+		};
+	});
+
+	// One-time on-load welcome message in the center of the hallway (runs once, no loop, then hides)
+	$effect(() => {
+		if (!browser || !sceneReady || galleryView.welcomeShown) return;
+		galleryView.markWelcomeShown();
+		showWelcome = true;
+
+		const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		const hideAfterMs = reduced ? 2800 : 7300;
+		const hideTimer = setTimeout(() => {
+			showWelcome = false;
+		}, hideAfterMs);
+
+		return () => {
+			clearTimeout(hideTimer);
 		};
 	});
 
@@ -198,14 +225,13 @@
 				const initH = container.clientHeight || window.innerHeight;
 				const camera = new THREE.PerspectiveCamera(getFov(initW, initH), initW / Math.max(1, initH), 0.05, 100);
 
-				// Ring corridor geometry — dynamically expands gently if gallery exceeds 36 artworks
+				// Organic curved kidney-loop corridor — expands smoothly if gallery exceeds 36 artworks
 				const OUTER_SLOTS = Math.max(36, Math.min(72, currentArtworks.length));
-				const R = Math.max(18, (OUTER_SLOTS * 3.14) / (Math.PI * 2));
-				const RIN = R - 5.8;
-				const INNER_SLOTS = Math.max(24, Math.round((RIN / R) * OUTER_SLOTS));
+				const path = createHallPath(OUTER_SLOTS, 5.8);
+				const INNER_SLOTS = Math.max(24, Math.round(OUTER_SLOTS * 0.72));
 				const H = 6.2;
 				const PY = 1.98;
-				const STEP = (Math.PI * 2) / OUTER_SLOTS;
+				const STEP_U = 1 / OUTER_SLOTS;
 
 				const track = <T extends { dispose: () => void }>(res: T): T => {
 					disposables.push(res);
@@ -213,18 +239,15 @@
 				};
 
 				const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-				const outerAngles: number[] = [];
-				for (let s = 0; s < OUTER_SLOTS; s++) outerAngles.push(s * STEP);
-				const innerAngles: number[] = [];
-				for (let k = 0; k < INNER_SLOTS; k++) {
-					innerAngles.push(((k + 0.5) * Math.PI * 2) / INNER_SLOTS);
-				}
+				// Hero-spaced slot positions along the curved path (wider breathing room in inward alcove)
+				const outerUs = path.generateSlotUs(OUTER_SLOTS, 0);
+				const innerUs = path.generateSlotUs(INNER_SLOTS, 0.5);
 
-				// Build ring corridor architecture, track lights, and benches
+				// Build curved corridor architecture, track lights, and benches
 				const { innerWall, trackRailY } = buildHallRoom(
 					THREE,
 					scene,
-					{ R, RIN, H, PY, OUTER_SLOTS, INNER_SLOTS, outerAngles, innerAngles, maxAniso },
+					{ path, H, PY, outerUs, innerUs, maxAniso },
 					track
 				);
 
@@ -232,7 +255,7 @@
 				const hallLighting = createHallLighting(
 					THREE,
 					scene,
-					{ R, RIN, PY, trackRailY, outerAngles, innerAngles },
+					{ path, PY, trackRailY, outerUs, innerUs },
 					track
 				);
 
@@ -470,15 +493,14 @@
 					hitPadMat
 				};
 
-				const mountSlot = (artwork: Artwork, wall: 'outer' | 'inner', angle: number) =>
+				const mountSlot = (artwork: Artwork, wall: 'outer' | 'inner', u: number) =>
 					mountHallSlot({
 						THREE,
 						scene,
 						artwork,
 						wall,
-						angle,
-						R,
-						RIN,
+						u,
+						path,
 						PY,
 						materials: slotMaterials,
 						artMaterials,
@@ -492,26 +514,26 @@
 				// Populate Outer wall (36+ slots) and Inner wall (24+ slots)
 				for (let s = 0; s < OUTER_SLOTS; s++) {
 					const art = currentArtworks[s % currentArtworks.length];
-					mountSlot(art, 'outer', s * STEP);
+					mountSlot(art, 'outer', outerUs[s]);
 				}
 
 				for (let k = 0; k < INNER_SLOTS; k++) {
 					const art = currentArtworks[(k + innerOffset) % currentArtworks.length];
-					mountSlot(art, 'inner', ((k + 0.5) * Math.PI * 2) / INNER_SLOTS);
+					mountSlot(art, 'inner', innerUs[k]);
 				}
 
-				// Camera pose system
+				// Camera pose system along the curved spline path (u = 0 starts on wide outer arc)
 				const isPortraitSmall = () => smallMq.matches && window.innerHeight > window.innerWidth;
-				const getWalkOffset = () => (isPortraitSmall() ? 0.14 + 0.52 * STEP : 0.14);
-				const cameraGeom = { R, RIN, PY };
+				const getWalkOffset = () => (isPortraitSmall() ? 0.022 + 0.52 * STEP_U : 0.022);
+				const cameraGeom = { path, PY };
 
-				const getWalkPose = (th: number): HallCameraPose =>
-					getHallWalkPose(th, R, isPortraitSmall());
+				const getWalkPose = (u: number): HallCameraPose =>
+					getHallWalkPose(u, path, isPortraitSmall());
 
-				const getFocusPose = (slot: HallSlotMeta, currentTh: number): HallCameraPose =>
+				const getFocusPose = (slot: HallSlotMeta, currentU: number): HallCameraPose =>
 					getHallFocusPose(
 						slot,
-						currentTh,
+						currentU,
 						cameraGeom,
 						isPortraitSmall(),
 						camera.fov,
@@ -519,7 +541,7 @@
 						container.clientHeight || window.innerHeight
 					);
 
-				// Starting angle & return-from-detail state
+				// Starting position (wide outer arc) & return-from-detail state
 				const returningTransition =
 					artworkTransition.active?.direction === 'to-hall' ? artworkTransition.active : null;
 				const returnArtId = returningTransition?.artworkId ?? galleryView.lastArtworkId;
@@ -530,18 +552,22 @@
 						slots.find((s) => s.wall === 'outer' && s.artwork.id === returnArtId) ?? null;
 				}
 
-				const startSlotAngle = matchingReturnSlot ? matchingReturnSlot.angle : 0;
-				let targetTh = startSlotAngle + getWalkOffset();
+				const startSlotU = matchingReturnSlot ? matchingReturnSlot.u : outerUs[0] ?? 0;
+				let targetU = startSlotU - getWalkOffset();
 				let pose: HallCameraPose =
 					returningTransition && matchingReturnSlot
-						? getFocusPose(matchingReturnSlot, matchingReturnSlot.angle)
-						: getWalkPose(targetTh);
+						? getFocusPose(matchingReturnSlot, matchingReturnSlot.u)
+						: getWalkPose(targetU);
 
 				// Entrance animation state
 				let introActive = false;
 				let introStart = 0;
 				const introDuration = 1.3;
-				let introFrom: HallCameraPose = { ...pose, th: pose.th + 0.16, r: pose.r - 0.35 };
+				let introFrom: HallCameraPose = {
+					...pose,
+					u: pose.u - 0.025,
+					offset: pose.offset - 0.35
+				};
 				let introTo: HallCameraPose = { ...pose };
 
 				// Focus glide state
@@ -557,8 +583,8 @@
 				let glideTo: HallCameraPose = { ...pose };
 
 				const applyPoseToCamera = (p: HallCameraPose) => {
-					applyHallPoseToCamera(camera, p);
-					hallLighting.update(p.th, focusedSlot);
+					applyHallPoseToCamera(camera, p, path);
+					hallLighting.update(p.u, focusedSlot);
 				};
 
 				const projectSlotRect = (slot: HallSlotMeta): FlyerRect | null =>
@@ -594,8 +620,8 @@
 						return;
 					}
 
-					introTo = getWalkPose(targetTh);
-					introFrom = { ...introTo, th: introTo.th + 0.16, r: introTo.r - 0.35 };
+					introTo = getWalkPose(targetU);
+					introFrom = { ...introTo, u: introTo.u - 0.025, offset: introTo.offset - 0.35 };
 					pose = { ...introFrom };
 					introActive = true;
 					introStart = performance.now();
@@ -620,7 +646,7 @@
 					introActive = false;
 					if (reducedMq.matches) {
 						pose = { ...nextPose };
-						targetTh = nextPose.th;
+						targetU = nextPose.u;
 						glideActive = false;
 						applyPoseToCamera(pose);
 						requestRender();
@@ -637,7 +663,7 @@
 					focusedSlot = slot;
 					focusedArtwork = slot.artwork;
 					cursorPillVisible = false;
-					const targetPose = getFocusPose(slot, pose.th);
+					const targetPose = getFocusPose(slot, pose.u);
 					startGlideTo(targetPose);
 
 					const coverUrl = slot.artwork.images?.[0]?.url;
@@ -649,19 +675,19 @@
 
 				onArtworkResized = (artworkId: string) => {
 					if (focusedSlot && focusedSlot.artwork.id === artworkId) {
-						startGlideTo(getFocusPose(focusedSlot, pose.th));
+						startGlideTo(getFocusPose(focusedSlot, pose.u));
 					}
 				};
 
 				const stepBack = () => {
 					if (!focusedSlot) return;
-					const currentTh = pose.th;
+					const currentU = pose.u;
 					focusedSlot = null;
 					focusedArtwork = null;
 					cursorPillVisible = false;
 					fullResManager.release();
-					targetTh = currentTh + getWalkOffset();
-					startGlideTo(getWalkPose(targetTh));
+					targetU = currentU - getWalkOffset();
+					startGlideTo(getWalkPose(targetU));
 				};
 
 				const stepHall = (dir: 1 | -1) => {
@@ -671,15 +697,14 @@
 					}
 					if (glideActive) {
 						glideActive = false;
-						targetTh = pose.th;
+						targetU = pose.u;
 					}
 					introActive = false;
 					const D = getWalkOffset();
-					targetTh = (Math.round((targetTh - D) / STEP) - dir) * STEP + D;
+					targetU = (Math.round((targetU + D) / STEP_U) + dir) * STEP_U - D;
 					requestRender();
 				};
 
-				stepHallFn = stepHall;
 				stepBackFn = stepBack;
 				openFocusedFn = () => {
 					if (focusedSlot) {
@@ -713,7 +738,7 @@
 				let ptrMoved = false;
 				let ptrStartX = 0;
 				let ptrStartY = 0;
-				let ptrStartTh = 0;
+				let ptrStartU = 0;
 				let activePtrId: number | null = null;
 
 				const handleWheel = (e: WheelEvent) => {
@@ -724,11 +749,11 @@
 					}
 					if (glideActive) {
 						glideActive = false;
-						targetTh = pose.th;
+						targetU = pose.u;
 					}
 					introActive = false;
 					const delta = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
-					targetTh -= delta * 0.0016;
+					targetU += delta * 0.000255;
 					requestRender();
 				};
 
@@ -740,7 +765,7 @@
 					activePtrId = e.pointerId;
 					ptrStartX = e.clientX;
 					ptrStartY = e.clientY;
-					ptrStartTh = targetTh;
+					ptrStartU = targetU;
 					dom.setPointerCapture(e.pointerId);
 				};
 
@@ -754,22 +779,22 @@
 							cursorPillVisible = false;
 							if (focusedSlot) {
 								stepBack();
-								ptrStartTh = targetTh;
+								ptrStartU = targetU;
 								ptrStartX = e.clientX;
 								ptrStartY = e.clientY;
 								return;
 							}
 							if (glideActive) {
 								glideActive = false;
-								targetTh = pose.th;
-								ptrStartTh = pose.th;
+								targetU = pose.u;
+								ptrStartU = pose.u;
 							}
 							introActive = false;
 						}
 						if (ptrMoved) {
-							const sens = smallMq.matches ? 0.0042 : 0.0022;
+							const sens = (smallMq.matches ? 0.0042 : 0.0022) / (Math.PI * 2);
 							const primaryDelta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
-							targetTh = ptrStartTh + primaryDelta * sens;
+							targetU = ptrStartU - primaryDelta * sens;
 							requestRender();
 						}
 						return;
@@ -854,7 +879,7 @@
 					camera.updateProjectionMatrix();
 					renderer.setSize(w, h);
 					if (focusedSlot && !glideActive) {
-						pose = getFocusPose(focusedSlot, pose.th);
+						pose = getFocusPose(focusedSlot, pose.u);
 						applyPoseToCamera(pose);
 					}
 					requestRender();
@@ -886,8 +911,8 @@
 					if (introActive) {
 						const t = Math.min(1, (now - introStart) / (introDuration * 1000));
 						const ease = t >= 1 ? 1 : 1 - Math.pow(2, -10 * t);
-						pose.th = introFrom.th + (introTo.th - introFrom.th) * ease;
-						pose.r = introFrom.r + (introTo.r - introFrom.r) * ease;
+						pose.u = introFrom.u + (introTo.u - introFrom.u) * ease;
+						pose.offset = introFrom.offset + (introTo.offset - introFrom.offset) * ease;
 						pose.yaw = introFrom.yaw + (introTo.yaw - introFrom.yaw) * ease;
 						pose.y = introFrom.y + (introTo.y - introFrom.y) * ease;
 						pose.pitch = introFrom.pitch + (introTo.pitch - introFrom.pitch) * ease;
@@ -898,37 +923,37 @@
 						}
 					} else if (glideActive) {
 						const t = Math.min(1, (now - glideStart) / (glideDuration * 1000));
-						const eTh = 1 - Math.pow(1 - t, 4); // quartic ease-out
+						const eU = 1 - Math.pow(1 - t, 4); // quartic ease-out
 						const eYaw = 1 - Math.pow(1 - t, 2); // quadratic ease-out (turn lags travel)
 						const eOther = 1 - Math.pow(1 - t, 3); // cubic ease-out
 
-						pose.th = glideFrom.th + (glideTo.th - glideFrom.th) * eTh;
+						pose.u = glideFrom.u + (glideTo.u - glideFrom.u) * eU;
 						pose.yaw = glideFrom.yaw + (glideTo.yaw - glideFrom.yaw) * eYaw;
-						pose.r = glideFrom.r + (glideTo.r - glideFrom.r) * eOther;
+						pose.offset = glideFrom.offset + (glideTo.offset - glideFrom.offset) * eOther;
 						pose.y = glideFrom.y + (glideTo.y - glideFrom.y) * eOther;
 						pose.pitch = glideFrom.pitch + (glideTo.pitch - glideFrom.pitch) * eOther;
 
 						if (t >= 1) {
 							glideActive = false;
 							if (!focusedSlot) {
-								targetTh = pose.th;
+								targetU = pose.u;
 							}
 						} else {
 							needsMoreFrames = true;
 						}
 					} else if (!focusedSlot) {
-						const walkBase = getWalkPose(targetTh);
+						const walkBase = getWalkPose(targetU);
 						if (reducedMq.matches) {
 							pose = walkBase;
 						} else {
-							const diffTh = targetTh - pose.th;
-							const diffR = walkBase.r - pose.r;
+							const diffU = targetU - pose.u;
+							const diffOffset = walkBase.offset - pose.offset;
 							const diffYaw = walkBase.yaw - pose.yaw;
 							const diffY = walkBase.y - pose.y;
 							const diffPitch = walkBase.pitch - pose.pitch;
 							const settled =
-								Math.abs(diffTh) < 0.00025 &&
-								Math.abs(diffR) < 0.0005 &&
+								Math.abs(diffU) < 0.00004 &&
+								Math.abs(diffOffset) < 0.0005 &&
 								Math.abs(diffYaw) < 0.00025 &&
 								Math.abs(diffY) < 0.0005 &&
 								Math.abs(diffPitch) < 0.00025;
@@ -937,8 +962,8 @@
 								pose = walkBase;
 							} else {
 								const alpha = 1 - Math.exp(-dt / 0.36);
-								pose.th += diffTh * alpha;
-								pose.r += diffR * alpha;
+								pose.u += diffU * alpha;
+								pose.offset += diffOffset * alpha;
 								pose.yaw += diffYaw * alpha;
 								pose.y += diffY * alpha;
 								pose.pitch += diffPitch * alpha;
@@ -1042,7 +1067,6 @@
 					if (dom.parentElement === container) {
 						container.removeChild(dom);
 					}
-					stepHallFn = null;
 					stepBackFn = null;
 					openFocusedFn = null;
 					focusByIdFn = null;
@@ -1144,31 +1168,23 @@
 
 	<!-- Glassmorphism HUD Overlay -->
 	<div class={['hall-hud', sceneReady && 'hall-hud--ready']}>
-		{#if studioConfig.features.galleryMusic}
-			<!-- Top-Right Ambient Music Play / Pause Control -->
-			<button
-				type="button"
-				data-audio-toggle
-				class={['hall-audio-btn', galleryAudio.isPlaying && 'hall-audio-btn--playing']}
-				aria-label={galleryAudio.isPlaying ? i18n.t.gallery.musicPause : i18n.t.gallery.musicPlay}
-				aria-pressed={galleryAudio.isPlaying}
-				title={galleryAudio.isPlaying ? i18n.t.gallery.musicPause : i18n.t.gallery.musicPlay}
-				onclick={() => galleryAudio.toggle()}
-			>
-				{#if galleryAudio.isPlaying}
-					<Pause size={14} weight="fill" />
-				{:else}
-					<Play size={14} weight="fill" />
-				{/if}
-				<span class={['audio-eq', galleryAudio.isPlaying && 'audio-eq--playing']} aria-hidden="true">
-					<span></span>
-					<span></span>
-					<span></span>
-				</span>
-			</button>
+		<!-- One-time on-load Welcome Overlay (99 Dissolve fx-fade animation, runs once) -->
+		{#if showWelcome}
+			<div class="hall-welcome" aria-live="polite">
+				<div class="fx-fade" role="img" aria-label={i18n.t.gallery.welcomeTitle}>
+					{#each welcomeWords as word, wIdx (wIdx)}
+						<span class="fx-fade__word">{#each word as letter (letter.i)}<b aria-hidden="true" style:--i={letter.i}>{letter.ch}</b>{/each}</span>
+					{/each}
+				</div>
+				<p class="fx-fade fx-fade--sub" role="img" aria-label={i18n.t.gallery.welcomeSubtitle}>
+					{#each greetingWords as word, wIdx (wIdx)}
+						<span class="fx-fade__word">{#each word as letter (letter.i)}<b aria-hidden="true" style:--i={letter.i}>{letter.ch}</b>{/each}</span>
+					{/each}
+				</p>
+			</div>
 		{/if}
 
-		<!-- Bottom-Left above Arrows on Mobile, Bottom-Right above Toggle on Desktop -->
+		<!-- Top-Left Walk / Focus Hint -->
 		<div class={['hall-hud-hint', focusedArtwork && 'hall-hud-hint--focused']} aria-live="polite">
 			{#if focusedArtwork}
 				<span>{i18n.t.gallery.hallHintFocus1}</span>
@@ -1178,29 +1194,27 @@
 				<span>{i18n.t.gallery.hallHintWalk2}</span>
 			{/if}
 		</div>
-		<!-- Left / Right Corridor Navigation Arrows -->
-		<div
-			class={['hall-arrows', focusedArtwork && 'hall-mobile-hidden']}
-			role="group"
-			aria-label="Walk gallery hall"
+
+		<!-- Bottom-Left Circular Lofi Play / Pause Button (matches mode-tab height) -->
+		<button
+			type="button"
+			data-lofi-toggle
+			class={[
+				'lofi-circle-btn',
+				studioLofi.isPlaying && 'lofi-circle-btn--playing',
+				focusedArtwork && 'hall-mobile-hidden'
+			]}
+			aria-label={studioLofi.isPlaying ? i18n.t.gallery.lofiPause : i18n.t.gallery.lofiPlay}
+			aria-pressed={studioLofi.isPlaying}
+			title={studioLofi.isPlaying ? i18n.t.gallery.lofiPause : i18n.t.gallery.lofiPlay}
+			onclick={() => studioLofi.toggle()}
 		>
-			<button
-				type="button"
-				class="glass-circle"
-				aria-label="Previous wall section"
-				onclick={() => stepHallFn?.(-1)}
-			>
-				<ArrowLeft size={18} weight="bold" />
-			</button>
-			<button
-				type="button"
-				class="glass-circle"
-				aria-label="Next wall section"
-				onclick={() => stepHallFn?.(1)}
-			>
-				<ArrowRight size={18} weight="bold" />
-			</button>
-		</div>
+			{#if studioLofi.isPlaying}
+				<Pause size={17} weight="fill" />
+			{:else}
+				<Play size={17} weight="fill" />
+			{/if}
+		</button>
 
 		<!-- Focused Artwork Quick Action Bar (slim pill at bottom so artwork & wall label stay unobstructed) -->
 		{#if focusedArtwork}
@@ -1244,7 +1258,7 @@
 					aria-label={i18n.t.gallery.viewHall}
 					title={i18n.t.gallery.viewHall}
 				>
-					<Cube size={15} weight="bold" />
+					<Buildings size={15} weight="bold" />
 					<span>{i18n.t.gallery.viewHall}</span>
 				</button>
 				{#if onSwitchToStudio}
@@ -1256,7 +1270,7 @@
 						title={i18n.t.gallery.viewStudio}
 						onclick={onSwitchToStudio}
 					>
-						<HouseLine size={15} weight="bold" />
+						<Palette size={15} weight="bold" />
 						<span>{i18n.t.gallery.viewStudio}</span>
 					</button>
 				{/if}
@@ -1421,27 +1435,100 @@
 		opacity: 1;
 	}
 
-	/* Top-Right Ambient Music Play / Pause Button */
-	.hall-audio-btn {
+	/* One-time on-load Welcome Message (99 Dissolve fx-fade, plays once then hides) */
+	.hall-welcome {
+		position: fixed;
+		inset: 0;
+		z-index: 26;
+		pointer-events: none;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 0.7rem;
+		padding: 1.5rem;
+		text-align: center;
+	}
+
+	.fx-fade {
+		--ink: #f8f5ef;
+		font-family: var(--font-display);
+		font-size: clamp(1.7rem, 5vw, 3.1rem);
+		font-weight: 600;
+		line-height: 1.18;
+		letter-spacing: 0.08em;
+		color: var(--ink);
+		text-shadow: 0 6px 28px rgba(0, 0, 0, 0.72);
+		display: inline-flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		column-gap: 0.38em;
+		row-gap: 0.08em;
+		max-width: 19ch;
+	}
+
+	.fx-fade--sub {
+		font-size: 11px;
+		font-weight: 500;
+		letter-spacing: 0.14em;
+		text-transform: uppercase;
+		color: rgba(248, 245, 239, 0.8);
+		text-shadow: 0 2px 12px rgba(0, 0, 0, 0.75);
+		max-width: none;
+	}
+
+	.fx-fade__word {
+		display: inline-flex;
+		white-space: nowrap;
+	}
+
+	.fx-fade b {
+		font-weight: inherit;
+		display: inline-block;
+		opacity: 0;
+		animation: fx-fade 4.4s ease-in-out 1 forwards;
+		animation-delay: calc(var(--i) * 0.09s);
+	}
+
+	@keyframes fx-fade {
+		0% {
+			opacity: 0;
+			transform: translateY(8px);
+			filter: blur(6px);
+		}
+		22%,
+		62% {
+			opacity: 1;
+			transform: translateY(0);
+			filter: blur(0);
+		}
+		84%,
+		100% {
+			opacity: 0;
+			transform: translateY(-8px);
+			filter: blur(6px);
+		}
+	}
+
+	/* Bottom-Left Circular Lofi Play / Pause Button (matches mode-tab 44px height) */
+	.lofi-circle-btn {
 		position: absolute;
-		top: calc(var(--nav-height) + env(safe-area-inset-top) + 0.85rem);
-		right: 1rem;
+		left: 1rem;
+		bottom: calc(64px + env(safe-area-inset-bottom) + 0.9rem);
+		width: 44px;
+		height: 44px;
+		border-radius: var(--radius-pill);
 		pointer-events: auto;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		gap: 0.45rem;
-		height: 40px;
-		min-width: 44px;
-		padding: 0 0.8rem;
-		border-radius: var(--radius-pill);
 		color: var(--text-primary);
-		background: rgba(24, 24, 24, 0.56);
+		background: rgba(24, 24, 24, 0.58);
 		backdrop-filter: blur(20px) saturate(160%);
 		-webkit-backdrop-filter: blur(20px) saturate(160%);
 		border: 1px solid rgba(255, 255, 255, 0.16);
 		box-shadow:
-			0 8px 24px rgba(0, 0, 0, 0.35),
+			0 10px 28px rgba(0, 0, 0, 0.38),
 			inset 0 1px 0 rgba(255, 255, 255, 0.12);
 		transition:
 			background-color var(--duration-fast) var(--ease-out),
@@ -1450,7 +1537,7 @@
 			transform var(--duration-fast) var(--ease-out);
 
 		&:hover {
-			background: rgba(36, 36, 36, 0.72);
+			background: rgba(36, 36, 36, 0.76);
 			border-color: rgba(255, 255, 255, 0.28);
 			transform: translateY(-1px);
 		}
@@ -1460,120 +1547,15 @@
 		}
 	}
 
-	.hall-audio-btn--playing {
-		border-color: rgba(255, 193, 7, 0.34);
+	.lofi-circle-btn--playing {
+		border-color: rgba(250, 179, 4, 0.55);
+		color: var(--color-primary);
 	}
 
 	@media (min-width: 768px) {
-		.hall-audio-btn {
-			top: calc(var(--nav-height) + 1rem);
-			right: 1.75rem;
-		}
-	}
-
-	.audio-eq {
-		display: inline-flex;
-		align-items: flex-end;
-		gap: 2.5px;
-		height: 12px;
-	}
-
-	.audio-eq span {
-		display: block;
-		width: 2px;
-		height: 4px;
-		border-radius: 2px;
-		background-color: rgba(255, 255, 255, 0.42);
-		transform-origin: bottom;
-		transition:
-			height 180ms var(--ease-out),
-			background-color 180ms var(--ease-out);
-	}
-
-	.audio-eq--playing span {
-		background-color: var(--color-primary);
-		animation: audioBarBounce 1.1s ease-in-out infinite;
-	}
-
-	.audio-eq--playing span:nth-child(1) {
-		height: 8px;
-		animation-delay: 0s;
-	}
-
-	.audio-eq--playing span:nth-child(2) {
-		height: 12px;
-		animation-duration: 0.85s;
-		animation-delay: 0.2s;
-	}
-
-	.audio-eq--playing span:nth-child(3) {
-		height: 6px;
-		animation-duration: 1.25s;
-		animation-delay: 0.4s;
-	}
-
-	@keyframes audioBarBounce {
-		0%,
-		100% {
-			transform: scaleY(0.4);
-		}
-		50% {
-			transform: scaleY(1);
-		}
-	}
-
-	/* Glassmorphism Arrows */
-	.hall-arrows {
-		position: absolute;
-		left: 1rem;
-		bottom: calc(64px + env(safe-area-inset-bottom) + 0.9rem);
-		display: flex;
-		flex-direction: row;
-		gap: 0.55rem;
-		pointer-events: auto;
-	}
-
-	@media (min-width: 768px) {
-		.hall-arrows {
+		.lofi-circle-btn {
 			left: 1.75rem;
-			top: 50%;
-			bottom: auto;
-			transform: translateY(-50%);
-			flex-direction: column;
-			gap: 0.65rem;
-		}
-	}
-
-	.glass-circle {
-		width: 44px;
-		height: 44px;
-		border-radius: var(--radius-pill);
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		color: var(--text-primary);
-		background: rgba(28, 28, 28, 0.52);
-		backdrop-filter: blur(18px) saturate(160%);
-		-webkit-backdrop-filter: blur(18px) saturate(160%);
-		border: 1px solid rgba(255, 255, 255, 0.16);
-		box-shadow:
-			0 8px 24px rgba(0, 0, 0, 0.35),
-			inset 0 1px 0 rgba(255, 255, 255, 0.12);
-		transition:
-			background-color var(--duration-fast) var(--ease-out),
-			border-color var(--duration-fast) var(--ease-out),
-			color var(--duration-fast) var(--ease-out),
-			transform var(--duration-fast) var(--ease-out);
-
-		&:hover {
-			background-color: var(--color-primary);
-			border-color: var(--color-primary);
-			color: var(--color-primary-ink);
-			transform: translateY(-1px);
-		}
-
-		&:active {
-			transform: scale(0.96);
+			bottom: 5.9rem;
 		}
 	}
 
@@ -1621,7 +1603,7 @@
 			opacity: 1;
 		}
 
-		.hall-arrows.hall-mobile-hidden,
+		.lofi-circle-btn.hall-mobile-hidden,
 		.hall-mobile-hidden .view-toggle {
 			pointer-events: auto;
 		}
@@ -1770,17 +1752,17 @@
 	.hall-hud-hint {
 		position: absolute;
 		left: 1rem;
-		bottom: calc(64px + env(safe-area-inset-bottom) + 4.15rem);
+		top: calc(var(--nav-height) + env(safe-area-inset-top) + 0.85rem);
 		z-index: 21;
 		display: flex;
 		flex-direction: column;
 		align-items: flex-start;
 		text-align: left;
-		font-size: 10px;
+		font-size: 11px;
 		line-height: 1.45;
 		letter-spacing: 0.02em;
-		color: rgba(245, 245, 245, 0.72);
-		text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+		color: rgba(245, 245, 245, 0.78);
+		text-shadow: 0 2px 10px rgba(0, 0, 0, 0.72);
 		pointer-events: none;
 	}
 
@@ -1790,15 +1772,12 @@
 
 	@media (min-width: 768px) {
 		.hall-hud-hint {
-			left: auto;
-			right: 1.75rem;
-			bottom: 5.1rem;
-			align-items: flex-end;
-			text-align: right;
-			font-size: 11px;
+			left: 1.75rem;
+			top: calc(var(--nav-height) + 1rem);
+			font-size: 12px;
 			line-height: 1.5;
-			letter-spacing: 0.04em;
-			color: rgba(245, 245, 245, 0.68);
+			letter-spacing: 0.03em;
+			color: rgba(245, 245, 245, 0.74);
 		}
 
 		.hall-hud-hint--focused {
@@ -1890,11 +1869,18 @@
 	@media (prefers-reduced-motion: reduce) {
 		.hall-veil,
 		.hall-hud,
+		.hall-welcome,
 		.focus-bar,
-		.cursor-pill,
-		.audio-eq--playing span {
+		.cursor-pill {
 			transition: none;
 			animation: none;
+		}
+
+		.fx-fade b {
+			animation: none;
+			opacity: 1;
+			filter: none;
+			transform: none;
 		}
 	}
 </style>

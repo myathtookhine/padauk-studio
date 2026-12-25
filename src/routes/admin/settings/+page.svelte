@@ -458,8 +458,8 @@
 				<div class="lang-fields" lang="my">
 					<Input label="စာတန်းတို (မြန်မာ)" bind:value={taglineMy} placeholder="တစ်ကိုယ်တော် ပန်းချီစတူဒီယို" />
 					<Textarea label="စတူဒီယိုအကြောင်း (မြန်မာ)" bind:value={aboutMy} rows={4} maxlength={1000} showCount />
-					<Input label="ပန်းချီဆရာအမည် (မြန်မာ)" bind:value={artistNameMy} placeholder="Artist MHK" />
-					<Textarea label="ပန်းချီဆရာအကြောင်း (မြန်မာ)" bind:value={artistBioMy} rows={3} maxlength={800} showCount />
+					<Input label="Artist အမည် (မြန်မာ)" bind:value={artistNameMy} placeholder="Artist MHK" />
+					<Textarea label="Artist အကြောင်း (မြန်မာ)" bind:value={artistBioMy} rows={3} maxlength={800} showCount />
 				</div>
 			{/if}
 

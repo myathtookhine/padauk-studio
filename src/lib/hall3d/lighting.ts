@@ -1,37 +1,29 @@
 import type * as ThreeTypes from 'three';
+import type { HallPath } from './path';
 import type { HallSlotMeta } from './types';
 
 type THREEModule = typeof ThreeTypes;
 
 export interface HallLightingConfig {
-	R: number;
-	RIN: number;
+	path: HallPath;
 	PY: number;
 	trackRailY: number;
-	outerAngles: number[];
-	innerAngles: number[];
+	outerUs: number[];
+	innerUs: number[];
 }
 
 export interface HallLightingController {
-	update: (cameraTh: number, focusedSlot: HallSlotMeta | null) => void;
+	update: (cameraU: number, focusedSlot: HallSlotMeta | null) => void;
 }
 
-function angularDistance(a: number, b: number): number {
-	const twoPi = Math.PI * 2;
-	let d = (a - b) % twoPi;
-	if (d > Math.PI) d -= twoPi;
-	if (d < -Math.PI) d += twoPi;
-	return Math.abs(d);
-}
-
-function findNearestIndices(angles: number[], targetAngle: number, count: number): number[] {
-	const scored = angles.map((a, idx) => ({ idx, dist: angularDistance(a, targetAngle) }));
+function findNearestIndices(path: HallPath, us: number[], targetU: number, count: number): number[] {
+	const scored = us.map((u, idx) => ({ idx, dist: Math.abs(path.shortestDeltaU(targetU, u)) }));
 	scored.sort((a, b) => a.dist - b.dist);
 	return scored.slice(0, count).map((s) => s.idx);
 }
 
 /**
- * Realistic museum lighting system for the circular Gallery Hall:
+ * Realistic museum lighting system for the curved Gallery Hall:
  * - Warm hemisphere + soft ambient fill so distant corridor walls remain rich and readable
  * - 4 real 3000K track SpotLights mounted at the exact physical overhead track-can positions
  *   nearest the viewer (3 outer wall + 1 inner wall), locking onto the zoomed painting on focus
@@ -43,10 +35,10 @@ export function createHallLighting(
 	cfg: HallLightingConfig,
 	track: <T extends { dispose: () => void }>(res: T) => T
 ): HallLightingController {
-	const { R, RIN, PY, trackRailY, outerAngles, innerAngles } = cfg;
-	const outerTrackR = R - 1.48;
-	const innerTrackR = RIN + 1.48;
-	const corridorR = (R + RIN) / 2;
+	const { path, PY, trackRailY, outerUs, innerUs } = cfg;
+	const hw = path.halfWidth;
+	const outerTrackOffset = hw - 1.48;
+	const innerTrackOffset = -hw + 1.48;
 	const lampY = trackRailY - 0.14;
 
 	// 1. Global museum bounce light (warm ceiling bounce, dark concrete floor bounce)
@@ -59,9 +51,7 @@ export function createHallLighting(
 
 	// 2. Real 3000K track spotlights (3 outer + 1 inner) that track the nearest physical fixtures
 	const makeTrackSpot = () => {
-		const spot = track(
-			new THREE.SpotLight('#ffead0', 18, 15, Math.PI / 4.1, 0.78, 1.45)
-		);
+		const spot = track(new THREE.SpotLight('#ffead0', 18, 15, Math.PI / 4.1, 0.78, 1.45));
 		scene.add(spot);
 		scene.add(spot.target);
 		return spot;
@@ -76,65 +66,58 @@ export function createHallLighting(
 	scene.add(fillAhead);
 	scene.add(fillBehind);
 
-	const placeOuterSpot = (spot: ThreeTypes.SpotLight, angle: number, intensity: number) => {
-		spot.position.set(outerTrackR * Math.cos(angle), lampY, outerTrackR * Math.sin(angle));
-		spot.target.position.set((R - 0.04) * Math.cos(angle), PY, (R - 0.04) * Math.sin(angle));
+	const placeOuterSpot = (spot: ThreeTypes.SpotLight, u: number, intensity: number) => {
+		const src = path.pointAtOffset(u, outerTrackOffset);
+		const dst = path.pointAtOffset(u, hw - 0.04);
+		spot.position.set(src.x, lampY, src.z);
+		spot.target.position.set(dst.x, PY, dst.z);
 		spot.target.updateMatrixWorld();
 		spot.intensity = intensity;
 	};
 
-	const placeInnerSpot = (spot: ThreeTypes.SpotLight, angle: number, intensity: number) => {
-		spot.position.set(innerTrackR * Math.cos(angle), lampY, innerTrackR * Math.sin(angle));
-		spot.target.position.set((RIN + 0.04) * Math.cos(angle), PY, (RIN + 0.04) * Math.sin(angle));
+	const placeInnerSpot = (spot: ThreeTypes.SpotLight, u: number, intensity: number) => {
+		const src = path.pointAtOffset(u, innerTrackOffset);
+		const dst = path.pointAtOffset(u, -hw + 0.04);
+		spot.position.set(src.x, lampY, src.z);
+		spot.target.position.set(dst.x, PY, dst.z);
 		spot.target.updateMatrixWorld();
 		spot.intensity = intensity;
 	};
 
-	const update = (cameraTh: number, focusedSlot: HallSlotMeta | null) => {
+	const update = (cameraU: number, focusedSlot: HallSlotMeta | null) => {
 		// Look slightly ahead of camera along the corridor walk direction when walking
-		const lookCenterTh = focusedSlot ? focusedSlot.angle : cameraTh - 0.16;
+		const aheadDelta = 3.2 / Math.max(20, path.totalLength);
+		const lookCenterU = focusedSlot ? focusedSlot.u : cameraU + aheadDelta;
 
 		if (focusedSlot && focusedSlot.wall === 'outer') {
-			// Primary hero spotlight locks directly onto the focused outer painting
-			placeOuterSpot(outerSpots[0], focusedSlot.angle, 24);
-			const nearbyOuter = findNearestIndices(outerAngles, focusedSlot.angle, 3).filter(
-				(idx) => angularDistance(outerAngles[idx], focusedSlot.angle) > 0.01
+			placeOuterSpot(outerSpots[0], focusedSlot.u, 24);
+			const nearbyOuter = findNearestIndices(path, outerUs, focusedSlot.u, 3).filter(
+				(idx) => Math.abs(path.shortestDeltaU(outerUs[idx], focusedSlot.u)) > 0.002
 			);
-			placeOuterSpot(
-				outerSpots[1],
-				outerAngles[nearbyOuter[0] ?? 0],
-				15
-			);
-			placeOuterSpot(
-				outerSpots[2],
-				outerAngles[nearbyOuter[1] ?? nearbyOuter[0] ?? 0],
-				15
-			);
-			const nearInner = findNearestIndices(innerAngles, focusedSlot.angle, 1)[0] ?? 0;
-			placeInnerSpot(innerSpot, innerAngles[nearInner], 14);
+			placeOuterSpot(outerSpots[1], outerUs[nearbyOuter[0] ?? 0], 15);
+			placeOuterSpot(outerSpots[2], outerUs[nearbyOuter[1] ?? nearbyOuter[0] ?? 0], 15);
+			const nearInner = findNearestIndices(path, innerUs, focusedSlot.u, 1)[0] ?? 0;
+			placeInnerSpot(innerSpot, innerUs[nearInner], 14);
 		} else if (focusedSlot && focusedSlot.wall === 'inner') {
-			// Hero spotlight locks onto focused inner painting
-			placeInnerSpot(innerSpot, focusedSlot.angle, 24);
-			const nearbyOuter = findNearestIndices(outerAngles, focusedSlot.angle, 3);
+			placeInnerSpot(innerSpot, focusedSlot.u, 24);
+			const nearbyOuter = findNearestIndices(path, outerUs, focusedSlot.u, 3);
 			for (let i = 0; i < outerSpots.length; i++) {
-				placeOuterSpot(outerSpots[i], outerAngles[nearbyOuter[i] ?? 0], 14);
+				placeOuterSpot(outerSpots[i], outerUs[nearbyOuter[i] ?? 0], 14);
 			}
 		} else {
-			// Walking mode: light the 3 nearest outer paintings and 1 nearest inner painting in view
-			const nearbyOuter = findNearestIndices(outerAngles, lookCenterTh, 3);
+			const nearbyOuter = findNearestIndices(path, outerUs, lookCenterU, 3);
 			for (let i = 0; i < outerSpots.length; i++) {
-				const angle = outerAngles[nearbyOuter[i] ?? 0];
-				placeOuterSpot(outerSpots[i], angle, i === 0 ? 20 : 16);
+				placeOuterSpot(outerSpots[i], outerUs[nearbyOuter[i] ?? 0], i === 0 ? 20 : 16);
 			}
-			const nearInner = findNearestIndices(innerAngles, lookCenterTh, 1)[0] ?? 0;
-			placeInnerSpot(innerSpot, innerAngles[nearInner], 16);
+			const nearInner = findNearestIndices(path, innerUs, lookCenterU, 1)[0] ?? 0;
+			placeInnerSpot(innerSpot, innerUs[nearInner], 16);
 		}
 
 		// Move corridor midline fills gently with the visitor
-		const aheadTh = cameraTh - 0.14;
-		const behindTh = cameraTh + 0.18;
-		fillAhead.position.set(corridorR * Math.cos(aheadTh), 4.1, corridorR * Math.sin(aheadTh));
-		fillBehind.position.set(corridorR * Math.cos(behindTh), 4.1, corridorR * Math.sin(behindTh));
+		const aheadPt = path.sampleAtU(cameraU + aheadDelta);
+		const behindPt = path.sampleAtU(cameraU - aheadDelta * 1.1);
+		fillAhead.position.set(aheadPt.x, 4.1, aheadPt.z);
+		fillBehind.position.set(behindPt.x, 4.1, behindPt.z);
 	};
 
 	return { update };

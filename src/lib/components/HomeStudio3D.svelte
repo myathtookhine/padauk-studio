@@ -2,14 +2,16 @@
 	import { browser } from '$app/environment';
 	import { goto } from '$app/navigation';
 	import ArrowUpRight from 'phosphor-svelte/lib/ArrowUpRight';
-	import Cube from 'phosphor-svelte/lib/Cube';
-	import HouseLine from 'phosphor-svelte/lib/HouseLine';
+	import Buildings from 'phosphor-svelte/lib/Buildings';
+	import Footprints from 'phosphor-svelte/lib/Footprints';
+	import HandSwipeLeft from 'phosphor-svelte/lib/HandSwipeLeft';
+	import Info from 'phosphor-svelte/lib/Info';
+	import MagnifyingGlassPlus from 'phosphor-svelte/lib/MagnifyingGlassPlus';
+	import Palette from 'phosphor-svelte/lib/Palette';
 	import Pause from 'phosphor-svelte/lib/Pause';
 	import Play from 'phosphor-svelte/lib/Play';
-	import Question from 'phosphor-svelte/lib/Question';
 	import SquaresFour from 'phosphor-svelte/lib/SquaresFour';
 	import X from 'phosphor-svelte/lib/X';
-	import BrandLogo from '$components/BrandLogo.svelte';
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { galleryView, type GalleryViewMode } from '$lib/stores/galleryView.svelte';
 	import { studioLofi } from '$lib/stores/studioLofi.svelte';
@@ -42,9 +44,6 @@
 	import type { Artwork } from '$types/studio';
 	import type * as ThreeTypes from 'three';
 
-	const HELP_SEEN_KEY = 'padauk_home_studio_help_seen_v1';
-	const WELCOME_MESSAGE = 'Warmly welcome to Padauk Studio';
-
 	interface Props {
 		artworks: Artwork[];
 		showHallOption?: boolean;
@@ -70,11 +69,8 @@
 	let doodleColor = $state('#fab304');
 	let isDoodling = false;
 	let helpOpen = $state(false);
-	let helpDialogEl = $state<HTMLDivElement | null>(null);
 	let blankDialogEl = $state<HTMLDivElement | null>(null);
 	let keyboardFocusedTitle = $state('');
-	let typedWelcome = $state('');
-	let welcomeDone = $state(false);
 
 	const displayedArtworks = $derived(
 		selectStudioArtworks(
@@ -90,48 +86,20 @@
 	}
 
 	$effect(() => {
-		if (!browser || !helpOpen || !helpDialogEl) return;
-		return trapDialogFocus(helpDialogEl, dismissHelp);
-	});
-
-	$effect(() => {
 		if (!browser || !blankCanvasOpen || !blankDialogEl) return;
 		return trapDialogFocus(blankDialogEl, () => {
 			blankCanvasOpen = false;
 		});
 	});
 
-	$effect(() => {
-		if (!helpOpen) {
-			typedWelcome = '';
-			welcomeDone = false;
-			return;
-		}
+	function openTour() {
+		helpOpen = true;
+		galleryView.markStudioTourShown();
+	}
 
-		const reduced =
-			browser && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-		if (reduced) {
-			typedWelcome = WELCOME_MESSAGE;
-			welcomeDone = true;
-			return;
-		}
-
-		typedWelcome = '';
-		welcomeDone = false;
-		let idx = 0;
-		const timer = setInterval(() => {
-			idx += 1;
-			typedWelcome = WELCOME_MESSAGE.slice(0, idx);
-			if (idx >= WELCOME_MESSAGE.length) {
-				clearInterval(timer);
-				setTimeout(() => {
-					welcomeDone = true;
-				}, 180);
-			}
-		}, 42);
-
-		return () => clearInterval(timer);
-	});
+	function closeTour() {
+		helpOpen = false;
+	}
 
 	const DOODLE_COLORS = ['#fab304', '#d64531', '#2b5da8', '#3a6b4c', '#26221e'];
 
@@ -213,7 +181,7 @@
 	let syncRenderLoopFn: (() => void) | null = null;
 
 	$effect(() => {
-		const dialogCovering = helpOpen || blankCanvasOpen;
+		const dialogCovering = blankCanvasOpen;
 		if (dialogCovering) {
 			clearPressedKeysFn?.();
 		}
@@ -228,15 +196,10 @@
 		};
 	});
 
-	function dismissHelp() {
-		helpOpen = false;
-		if (browser) {
-			try {
-				sessionStorage.setItem(HELP_SEEN_KEY, '1');
-			} catch {
-				// Ignore storage errors
-			}
-		}
+	// Trigger glassmorphism tour overlay once per page load (replays on full page reload)
+	function maybeStartFirstVisitTour() {
+		if (!browser || galleryView.studioTourShown) return;
+		openTour();
 	}
 
 	function openArtworkDetail(art: Artwork, fromRect?: FlyerRect | null) {
@@ -396,8 +359,8 @@
 				scene.add(walkRing);
 				let ringAge = 1;
 
-				// Navigation & Focus State
-				const nav: NavState = createInitialNavState();
+				// Navigation & Focus State (tailored loading angle for desktop vs mobile portrait)
+				const nav: NavState = createInitialNavState(isSmallScreen && height > width);
 				let focusedSlot: StudioArtworkSlot | null = null;
 				let preFocusNav: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
 
@@ -555,15 +518,9 @@
 						}
 					}
 
-					// Show first-visit instructions once per session (unless returning from detail)
-					if (!incomingReturn && browser) {
-						try {
-							if (!sessionStorage.getItem(HELP_SEEN_KEY)) {
-								helpOpen = true;
-							}
-						} catch {
-							// Ignore storage errors
-						}
+					// Show brief plain icon+text tour once per session (unless returning from detail)
+					if (!incomingReturn) {
+						maybeStartFirstVisitTour();
 					}
 				};
 
@@ -838,7 +795,7 @@
 						if (blankCanvasOpen) {
 							blankCanvasOpen = false;
 						} else if (helpOpen) {
-							dismissHelp();
+							closeTour();
 						} else if (focusedSlot || peekingBalcony) {
 							exitFocus();
 						}
@@ -1127,38 +1084,36 @@
 
 	<!-- Glassmorphism HUD -->
 	<div class={['studio-hud', sceneReady && 'studio-hud--ready']}>
-		<!-- Top-Center Lofi Music Pill -->
+		<!-- Bottom-Left Circular Lofi Play / Pause Button (matches mode-tab height) -->
 		<button
 			type="button"
 			data-lofi-toggle
-			class={['studio-lofi-btn', studioLofi.isPlaying && 'studio-lofi-btn--playing']}
+			class={[
+				'lofi-circle-btn',
+				studioLofi.isPlaying && 'lofi-circle-btn--playing',
+				(focusedArtwork || peekingBalcony) && 'studio-mobile-hidden'
+			]}
 			aria-label={studioLofi.isPlaying ? i18n.t.gallery.lofiPause : i18n.t.gallery.lofiPlay}
 			aria-pressed={studioLofi.isPlaying}
+			title={studioLofi.isPlaying ? i18n.t.gallery.lofiPause : i18n.t.gallery.lofiPlay}
 			onclick={() => studioLofi.toggle()}
 		>
 			{#if studioLofi.isPlaying}
-				<Pause size={13} weight="fill" />
-				<span class="lofi-eq" aria-hidden="true">
-					<span></span>
-					<span></span>
-					<span></span>
-				</span>
-				<span>{i18n.t.gallery.lofiPlaying}</span>
+				<Pause size={17} weight="fill" />
 			{:else}
-				<Play size={13} weight="fill" />
-				<span>{i18n.t.gallery.lofiPlay}</span>
+				<Play size={17} weight="fill" />
 			{/if}
 		</button>
 
-		<!-- Top-Right Instructions Help Button -->
+		<!-- Top-Right Info Button to replay tour -->
 		<button
 			type="button"
 			class="hud-help-btn"
 			aria-label={i18n.t.gallery.studioHelpTitle}
 			title={i18n.t.gallery.studioHelpTitle}
-			onclick={() => (helpOpen = true)}
+			onclick={openTour}
 		>
-			<Question size={17} weight="bold" />
+			<Info size={18} weight="bold" />
 		</button>
 
 		<!-- Focused Painting or Balcony Peek Quick Action Bar -->
@@ -1219,7 +1174,7 @@
 						title={i18n.t.gallery.viewHall}
 						onclick={() => onSwitchMode('hall')}
 					>
-						<Cube size={16} weight="bold" />
+						<Buildings size={16} weight="bold" />
 						<span>{i18n.t.gallery.viewHall}</span>
 					</button>
 				{/if}
@@ -1230,7 +1185,7 @@
 					aria-label={i18n.t.gallery.viewStudio}
 					title={i18n.t.gallery.viewStudio}
 				>
-					<HouseLine size={16} weight="bold" />
+					<Palette size={16} weight="bold" />
 					<span>{i18n.t.gallery.viewStudio}</span>
 				</button>
 				<button
@@ -1248,50 +1203,32 @@
 		</div>
 	</div>
 
-	<!-- First-visit / On-demand Studio Navigation Instructions Overlay -->
+	<!-- Centered glassmorphism icon + short text tour box with close button -->
 	{#if helpOpen}
-		<div class="help-backdrop" role="dialog" aria-modal="true" aria-label={i18n.t.gallery.studioHelpTitle}>
-			<div class="help-card" bind:this={helpDialogEl} tabindex="-1">
-				<div class="help-card__head">
-					<BrandLogo variant="gold" showWordmark={false} size="md" />
-					<button type="button" class="help-close" aria-label={i18n.t.gallery.closeDialog} onclick={dismissHelp}>
-						<X size={18} weight="bold" />
-					</button>
-				</div>
-
-				<p class="help-welcome" aria-live="polite">
-					<span>{typedWelcome}</span>{#if !welcomeDone}<span class="help-cursor" aria-hidden="true"></span>{/if}
-				</p>
-
-				<div class={['help-section', welcomeDone && 'help-section--visible']}>
-					<h2 class="help-section__title">{i18n.t.gallery.studioHelpTitle}</h2>
-
-					<div class="help-grid">
-						<div class="help-item help-stagger-1">
-							<span class="help-item__badge">360°</span>
-							<strong>{i18n.t.gallery.studioHelpLookTitle}</strong>
-							<p>{i18n.t.gallery.studioHelpLookDesc}</p>
-						</div>
-						<div class="help-item help-stagger-2">
-							<span class="help-item__badge">↗</span>
-							<strong>{i18n.t.gallery.studioHelpWalkTitle}</strong>
-							<p>{i18n.t.gallery.studioHelpWalkDesc}</p>
-						</div>
-						<div class="help-item help-stagger-3">
-							<span class="help-item__badge">⊕</span>
-							<strong>{i18n.t.gallery.studioHelpZoomTitle}</strong>
-							<p>{i18n.t.gallery.studioHelpZoomDesc}</p>
-						</div>
-					</div>
-				</div>
-
+		<div class="studio-tour" role="region" aria-label={i18n.t.gallery.studioHelpTitle}>
+			<div class="studio-tour__card">
 				<button
 					type="button"
-					class={['help-cta', welcomeDone && 'help-cta--visible']}
-					onclick={dismissHelp}
+					class="studio-tour__close"
+					aria-label={i18n.t.gallery.closeDialog}
+					onclick={closeTour}
 				>
-					{i18n.t.gallery.studioHelpStart}
+					<X size={16} weight="bold" />
 				</button>
+				<div class="studio-tour__items">
+					<div class="studio-tour__item">
+						<HandSwipeLeft size={26} weight="light" />
+						<span>{i18n.t.gallery.studioTourLook}</span>
+					</div>
+					<div class="studio-tour__item">
+						<Footprints size={26} weight="light" />
+						<span>{i18n.t.gallery.studioTourWalk}</span>
+					</div>
+					<div class="studio-tour__item">
+						<MagnifyingGlassPlus size={26} weight="light" />
+						<span>{i18n.t.gallery.studioTourZoom}</span>
+					</div>
+				</div>
 			</div>
 		</div>
 	{/if}
@@ -1476,81 +1413,44 @@
 		opacity: 1;
 	}
 
-	.studio-lofi-btn {
+	.lofi-circle-btn {
 		position: fixed;
-		top: calc(var(--nav-height) + 0.85rem);
-		left: 50%;
-		transform: translateX(-50%);
+		left: 1rem;
+		bottom: calc(64px + env(safe-area-inset-bottom, 0px) + 0.9rem);
+		width: 44px;
+		height: 44px;
+		border-radius: var(--radius-pill);
 		pointer-events: auto;
 		display: inline-flex;
 		align-items: center;
-		gap: 0.45rem;
-		height: 36px;
-		padding: 0 0.9rem;
-		border-radius: var(--radius-pill);
-		background-color: rgba(26, 22, 18, 0.72);
+		justify-content: center;
+		color: rgba(255, 255, 255, 0.9);
+		background-color: rgba(24, 20, 16, 0.74);
 		backdrop-filter: blur(16px);
 		-webkit-backdrop-filter: blur(16px);
 		border: 1px solid rgba(255, 255, 255, 0.16);
-		color: rgba(255, 255, 255, 0.88);
-		font-size: var(--text-xs);
-		font-weight: 600;
-		white-space: nowrap;
 		box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
 		transition:
 			background-color var(--duration-fast) var(--ease-out),
 			border-color var(--duration-fast) var(--ease-out),
-			color var(--duration-fast) var(--ease-out);
+			color var(--duration-fast) var(--ease-out),
+			transform var(--duration-fast) var(--ease-out);
 
 		&:hover {
-			background-color: rgba(26, 22, 18, 0.9);
+			background-color: rgba(24, 20, 16, 0.92);
 			border-color: rgba(250, 179, 4, 0.55);
 			color: var(--color-primary);
+			transform: translateY(-1px);
+		}
+
+		&:active {
+			transform: scale(0.96);
 		}
 	}
 
-	.studio-lofi-btn--playing {
-		border-color: rgba(250, 179, 4, 0.42);
-		color: #f8f5ef;
-	}
-
-	.lofi-eq {
-		display: inline-flex;
-		align-items: flex-end;
-		gap: 2px;
-		height: 11px;
-	}
-
-	.lofi-eq span {
-		width: 2px;
-		border-radius: 2px;
-		background-color: var(--color-primary);
-		animation: lofiBounce 0.9s ease-in-out infinite;
-	}
-
-	.lofi-eq span:nth-child(1) {
-		height: 5px;
-		animation-delay: 0s;
-	}
-
-	.lofi-eq span:nth-child(2) {
-		height: 10px;
-		animation-delay: 0.2s;
-	}
-
-	.lofi-eq span:nth-child(3) {
-		height: 7px;
-		animation-delay: 0.4s;
-	}
-
-	@keyframes lofiBounce {
-		0%,
-		100% {
-			transform: scaleY(0.45);
-		}
-		50% {
-			transform: scaleY(1);
-		}
+	.lofi-circle-btn--playing {
+		border-color: rgba(250, 179, 4, 0.55);
+		color: var(--color-primary);
 	}
 
 	.hud-help-btn {
@@ -1582,85 +1482,98 @@
 	}
 
 	@media (min-width: 768px) {
-		.studio-lofi-btn {
+		.lofi-circle-btn {
+			left: 1.5rem;
+			bottom: 5.75rem;
+		}
+
+		.hud-help-btn {
+			right: 1.5rem;
+		}
+	}
+
+	/* Centered glassmorphism icon + short text tour box (no dimmed backdrop) */
+	.studio-tour {
 		position: fixed;
-		top: calc(var(--nav-height) + 0.85rem);
-		left: 50%;
-		transform: translateX(-50%);
+		inset: 0;
+		z-index: 26;
+		pointer-events: none;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 1rem;
+	}
+
+	.studio-tour__card {
+		position: relative;
 		pointer-events: auto;
+		padding: 1.5rem 2.25rem 1.35rem;
+		border-radius: 18px;
+		background-color: rgba(24, 20, 16, 0.56);
+		backdrop-filter: blur(20px) saturate(160%);
+		-webkit-backdrop-filter: blur(20px) saturate(160%);
+		border: 1px solid rgba(255, 255, 255, 0.16);
+		box-shadow:
+			0 16px 40px rgba(0, 0, 0, 0.36),
+			inset 0 1px 0 rgba(255, 255, 255, 0.12);
+		animation: tourCardIn 220ms var(--ease-out) both;
+	}
+
+	@keyframes tourCardIn {
+		from {
+			opacity: 0;
+			transform: scale(0.96);
+		}
+		to {
+			opacity: 1;
+			transform: scale(1);
+		}
+	}
+
+	.studio-tour__close {
+		position: absolute;
+		top: 0.6rem;
+		right: 0.6rem;
+		width: 28px;
+		height: 28px;
+		border-radius: var(--radius-pill);
 		display: inline-flex;
 		align-items: center;
-		gap: 0.45rem;
-		height: 36px;
-		padding: 0 0.9rem;
-		border-radius: var(--radius-pill);
-		background-color: rgba(26, 22, 18, 0.72);
-		backdrop-filter: blur(16px);
-		-webkit-backdrop-filter: blur(16px);
-		border: 1px solid rgba(255, 255, 255, 0.16);
-		color: rgba(255, 255, 255, 0.88);
-		font-size: var(--text-xs);
-		font-weight: 600;
-		white-space: nowrap;
-		box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+		justify-content: center;
+		color: rgba(248, 245, 239, 0.72);
 		transition:
 			background-color var(--duration-fast) var(--ease-out),
-			border-color var(--duration-fast) var(--ease-out),
 			color var(--duration-fast) var(--ease-out);
 
 		&:hover {
-			background-color: rgba(26, 22, 18, 0.9);
-			border-color: rgba(250, 179, 4, 0.55);
-			color: var(--color-primary);
+			background-color: rgba(255, 255, 255, 0.14);
+			color: #ffffff;
 		}
 	}
 
-	.studio-lofi-btn--playing {
-		border-color: rgba(250, 179, 4, 0.42);
-		color: #f8f5ef;
+	.studio-tour__items {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		gap: clamp(1.1rem, 4vw, 2.2rem);
 	}
 
-	.lofi-eq {
-		display: inline-flex;
-		align-items: flex-end;
-		gap: 2px;
-		height: 11px;
+	.studio-tour__item {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.45rem;
+		color: rgba(248, 245, 239, 0.94);
+		text-align: center;
+		font-size: 12px;
+		font-weight: 500;
+		letter-spacing: 0.02em;
 	}
 
-	.lofi-eq span {
-		width: 2px;
-		border-radius: 2px;
-		background-color: var(--color-primary);
-		animation: lofiBounce 0.9s ease-in-out infinite;
-	}
-
-	.lofi-eq span:nth-child(1) {
-		height: 5px;
-		animation-delay: 0s;
-	}
-
-	.lofi-eq span:nth-child(2) {
-		height: 10px;
-		animation-delay: 0.2s;
-	}
-
-	.lofi-eq span:nth-child(3) {
-		height: 7px;
-		animation-delay: 0.4s;
-	}
-
-	@keyframes lofiBounce {
-		0%,
-		100% {
-			transform: scaleY(0.45);
-		}
-		50% {
-			transform: scaleY(1);
-		}
-	}
-
-	.hud-help-btn {
-			right: 1.5rem;
+	@media (max-width: 480px) {
+		.studio-tour__card {
+			padding: 1.5rem 1.25rem 1.25rem;
 		}
 	}
 
@@ -1886,8 +1799,8 @@
 	.view-toggle {
 		display: inline-flex;
 		align-items: center;
-		gap: 2px;
-		padding: 3px;
+		gap: 3px;
+		padding: 4px;
 		border-radius: var(--radius-pill);
 		background-color: rgba(24, 20, 16, 0.74);
 		backdrop-filter: blur(16px);
@@ -1900,8 +1813,8 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 0.35rem;
-		min-height: 32px;
-		padding: 0 0.75rem;
+		height: 36px;
+		padding: 0 0.85rem;
 		border-radius: var(--radius-pill);
 		font-size: var(--text-xs);
 		font-weight: 600;
@@ -1986,156 +1899,6 @@
 		}
 	}
 
-	.help-grid {
-		display: flex;
-		flex-direction: column;
-		gap: 0.65rem;
-	}
-
-	.help-welcome {
-		min-height: 2.8rem;
-		font-family: var(--font-display);
-		font-size: clamp(1.35rem, 4.2vw, 1.85rem);
-		font-weight: 700;
-		line-height: 1.2;
-		text-align: center;
-		color: #f8f5ef;
-		letter-spacing: -0.02em;
-		margin: 0.1rem auto 0.25rem;
-	}
-
-	.help-cursor {
-		display: inline-block;
-		width: 2.5px;
-		height: 0.95em;
-		margin-left: 3px;
-		vertical-align: -0.1em;
-		background-color: var(--color-primary);
-		animation: cursorBlink 0.75s step-end infinite;
-	}
-
-	@keyframes cursorBlink {
-		0%,
-		100% {
-			opacity: 1;
-		}
-		50% {
-			opacity: 0;
-		}
-	}
-
-	.help-section {
-		display: flex;
-		flex-direction: column;
-		gap: 0.55rem;
-	}
-
-	.help-section__title {
-		font-size: var(--text-xs);
-		font-weight: 600;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		text-align: center;
-		color: rgba(246, 241, 231, 0.6);
-		opacity: 0;
-		transform: translateY(10px);
-		transition:
-			opacity 320ms var(--ease-out),
-			transform 320ms var(--ease-out);
-	}
-
-	.help-section--visible .help-section__title {
-		opacity: 1;
-		transform: translateY(0);
-	}
-
-	.help-item {
-		display: grid;
-		grid-template-columns: 36px 1fr;
-		column-gap: 0.75rem;
-		row-gap: 0.1rem;
-		align-items: center;
-		padding: 0.65rem 0.75rem;
-		border-radius: var(--radius-md);
-		background-color: rgba(255, 255, 255, 0.05);
-		border: 1px solid rgba(255, 255, 255, 0.08);
-		opacity: 0;
-		transform: translateY(14px);
-		transition:
-			opacity 360ms var(--ease-out),
-			transform 360ms var(--ease-out);
-	}
-
-	.help-section--visible .help-item {
-		opacity: 1;
-		transform: translateY(0);
-	}
-
-	.help-section--visible .help-stagger-1 {
-		transition-delay: 80ms;
-	}
-
-	.help-section--visible .help-stagger-2 {
-		transition-delay: 200ms;
-	}
-
-	.help-section--visible .help-stagger-3 {
-		transition-delay: 320ms;
-	}
-
-	.help-item__badge {
-		grid-row: span 2;
-		width: 36px;
-		height: 36px;
-		border-radius: var(--radius-sm);
-		background-color: rgba(250, 179, 4, 0.16);
-		color: var(--color-primary);
-		font-size: 12px;
-		font-weight: 700;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-	}
-
-	.help-item strong {
-		font-size: var(--text-sm);
-		font-weight: 600;
-		color: #f8f5ef;
-	}
-
-	.help-item p {
-		font-size: var(--text-xs);
-		color: rgba(246, 241, 231, 0.68);
-		line-height: 1.45;
-	}
-
-	.help-cta {
-		width: 100%;
-		min-height: 40px;
-		border-radius: var(--radius-pill);
-		background-color: var(--color-primary);
-		color: var(--color-primary-ink);
-		font-size: var(--text-sm);
-		font-weight: 600;
-		opacity: 0;
-		transform: translateY(14px);
-		pointer-events: none;
-		transition:
-			filter var(--duration-fast) var(--ease-out),
-			opacity 360ms var(--ease-out) 420ms,
-			transform 360ms var(--ease-out) 420ms;
-
-		&:hover {
-			filter: brightness(1.06);
-		}
-	}
-
-	.help-cta--visible {
-		opacity: 1;
-		transform: translateY(0);
-		pointer-events: auto;
-	}
-
 	.cursor-pill {
 		position: fixed;
 		z-index: 25;
@@ -2163,16 +1926,10 @@
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		.lofi-eq span,
-		.help-cursor {
-			animation: none;
-		}
-
-		.help-item,
-		.help-section__title,
-		.help-cta,
+		.studio-tour__card,
 		.studio-veil,
 		.studio-hud {
+			animation: none;
 			transition: none;
 		}
 	}

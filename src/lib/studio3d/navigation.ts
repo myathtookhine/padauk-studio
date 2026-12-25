@@ -18,19 +18,40 @@ export interface NavState {
 	targetPitch: number;
 }
 
-/** Creates initial camera pose on the center rug in front of the glass table & sofa, facing the easel & Kalaw window. */
-export function createInitialNavState(): NavState {
+/**
+ * Creates the initial loading camera pose tailored for desktop wide vs mobile portrait views.
+ * - Desktop: south-east corner framing worktable (right), easel & Kalaw window (center),
+ *   and glass coffee table / laptop desk (lower-left foreground).
+ * - Mobile portrait: closer diagonal framing pendant lamp, easel, laptop desk + soundbox,
+ *   and the left side of the Kalaw window.
+ */
+export function createInitialNavState(isPortraitMobile = false): NavState {
+	if (isPortraitMobile) {
+		return {
+			x: 1.55,
+			y: EYE_HEIGHT,
+			z: 2.35,
+			yaw: 0.42,
+			pitch: -0.02,
+			targetX: 1.55,
+			targetY: EYE_HEIGHT,
+			targetZ: 2.35,
+			targetYaw: 0.42,
+			targetPitch: -0.02
+		};
+	}
+
 	return {
-		x: 0.2,
+		x: 2.45,
 		y: EYE_HEIGHT,
-		z: 1.05,
-		yaw: 0.14,
-		pitch: -0.04,
-		targetX: 0.2,
+		z: 3.05,
+		yaw: 0.38,
+		pitch: -0.05,
+		targetX: 2.45,
 		targetY: EYE_HEIGHT,
-		targetZ: 1.05,
-		targetYaw: 0.14,
-		targetPitch: -0.04
+		targetZ: 3.05,
+		targetYaw: 0.38,
+		targetPitch: -0.05
 	};
 }
 
