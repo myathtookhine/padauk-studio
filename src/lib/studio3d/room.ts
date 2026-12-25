@@ -325,72 +325,176 @@ export function buildStudioRoom(THREE: THREEModule, maxAniso: number): BuiltRoom
 	balconyTarget.name = 'BalconyPeekTarget';
 	group.add(balconyTarget);
 
-	// Half-open hinged casement window sashes (swung outward into the Kalaw breeze)
+	// Modern dual-track sliding window (right sash fully open, left sash half open)
 	const glassMat = new THREE.MeshStandardMaterial({
 		color: 0xf4f8fa,
 		transparent: true,
-		opacity: 0.14,
+		opacity: 0.16,
 		roughness: 0.08,
 		metalness: 0.15,
 		side: THREE.DoubleSide
 	});
+	const trackMetalMat = new THREE.MeshStandardMaterial({
+		color: 0x26211d,
+		roughness: 0.42,
+		metalness: 0.45
+	});
+	const handleMat = new THREE.MeshStandardMaterial({
+		color: 0xc9a15a,
+		roughness: 0.32,
+		metalness: 0.78
+	});
 
-	const buildCasementSash = (side: -1 | 1, openAngle: number) => {
-		const sashW = winW / 2 - 0.05;
-		const sashH = winH - 0.08;
-		const pivot = new THREE.Group();
-		pivot.position.set(side * (winW / 2 - 0.04), winCenterY, wz - 0.02);
-		pivot.rotation.y = side * openAngle;
+	// Top & bottom 3-track aluminum sliding rails spanning the window opening
+	const innerTrackZ = wz + 0.038;
+	const midTrackZ = wz;
+	const outerTrackZ = wz - 0.038;
+	for (const ty of [winBottom + 0.044, winTop - 0.044]) {
+		for (const tz of [innerTrackZ, midTrackZ, outerTrackZ]) {
+			const rail = new THREE.Mesh(new THREE.BoxGeometry(winW - 0.04, 0.016, 0.018), trackMetalMat);
+			rail.position.set(0, ty, tz);
+			group.add(rail);
+		}
+	}
 
-		const dir = -side; // extends toward window center
-		const cx = dir * (sashW / 2);
+	const sashW = (winW - 0.08) / 3; // 3-panel sliding bay (~1.17m each)
+	const sashH = winH - 0.1;
 
-		// Sash perimeter + muntin bars
-		addBar(pivot, sashW, 0.045, 0.045, cx, sashH / 2 - 0.022, 0);
-		addBar(pivot, sashW, 0.045, 0.045, cx, -sashH / 2 + 0.022, 0);
-		addBar(pivot, 0.045, sashH, 0.045, dir * 0.022, 0, 0);
-		addBar(pivot, 0.045, sashH, 0.045, dir * (sashW - 0.022), 0, 0);
-		// Cross muntins
-		addBar(pivot, 0.026, sashH, 0.032, cx, 0, 0);
-		addBar(pivot, sashW, 0.026, 0.032, cx, sashH * 0.08, 0);
+	const buildSlidingSash = (
+		centerX: number,
+		trackZ: number,
+		handleSide?: -1 | 1
+	) => {
+		const sash = new THREE.Group();
+		sash.position.set(centerX, winCenterY, trackZ);
 
-		const pane = new THREE.Mesh(new THREE.PlaneGeometry(sashW - 0.06, sashH - 0.06), glassMat);
-		pane.position.set(cx, 0, 0);
-		pivot.add(pane);
+		const barThick = 0.038;
+		const barDepth = 0.032;
+		// Sleek perimeter sliding sash frame
+		const topBar = new THREE.Mesh(new THREE.BoxGeometry(sashW, barThick, barDepth), trackMetalMat);
+		topBar.position.set(0, sashH / 2 - barThick / 2, 0);
+		sash.add(topBar);
 
-		group.add(pivot);
+		const botBar = new THREE.Mesh(new THREE.BoxGeometry(sashW, barThick, barDepth), trackMetalMat);
+		botBar.position.set(0, -sashH / 2 + barThick / 2, 0);
+		sash.add(botBar);
+
+		const leftStile = new THREE.Mesh(new THREE.BoxGeometry(barThick, sashH, barDepth), trackMetalMat);
+		leftStile.position.set(-sashW / 2 + barThick / 2, 0, 0);
+		sash.add(leftStile);
+
+		const rightStile = new THREE.Mesh(new THREE.BoxGeometry(barThick, sashH, barDepth), trackMetalMat);
+		rightStile.position.set(sashW / 2 - barThick / 2, 0, 0);
+		sash.add(rightStile);
+
+		// Clean glass pane
+		const pane = new THREE.Mesh(
+			new THREE.PlaneGeometry(sashW - barThick * 1.8, sashH - barThick * 1.8),
+			glassMat
+		);
+		sash.add(pane);
+
+		// Slim vertical pull handle on sliding sashes
+		if (handleSide) {
+			const pull = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.16, 0.024), handleMat);
+			pull.position.set(handleSide * (sashW / 2 - 0.032), -0.06, 0.022);
+			sash.add(pull);
+		}
+
+		group.add(sash);
 	};
 
-	// Both casement leaves half-open outward (~48° and ~38°)
-	buildCasementSash(-1, -0.82);
-	buildCasementSash(1, 0.66);
+	// 1. Center fixed glass panel (outer track)
+	buildSlidingSash(0, outerTrackZ);
+	// 2. Right sliding sash — slid ALL THE WAY OPEN onto middle track behind center panel
+	buildSlidingSash(0.05, midTrackZ, 1);
+	// 3. Left sliding sash — slid ALL THE WAY OPEN onto inner track in front of center panel
+	buildSlidingSash(-0.05, innerTrackZ, -1);
 
-	// Parted sheer linen curtains (drawn half-open to the sides, gently swaying in breeze)
+	// Parted sheer linen curtains with smooth pleated folds, natural drape curve & rod rings
 	const curtainMat = new THREE.MeshStandardMaterial({
 		color: 0xfbf4e8,
-		roughness: 0.92,
+		roughness: 0.9,
+		metalness: 0.02,
 		transparent: true,
-		opacity: 0.72,
+		opacity: 0.78,
 		side: THREE.DoubleSide
 	});
+	const rodMetalMat = new THREE.MeshStandardMaterial({
+		color: 0x2f2822,
+		roughness: 0.38,
+		metalness: 0.68
+	});
+	const curtainRodY = winTop + 0.16;
+	const curtainRodZ = -ROOM_D / 2 + 0.12;
 	const curtainRod = new THREE.Mesh(
-		new THREE.CylinderGeometry(0.015, 0.015, winW + 0.95, 10),
-		new THREE.MeshStandardMaterial({ color: 0x2f2822, roughness: 0.4, metalness: 0.65 })
+		new THREE.CylinderGeometry(0.015, 0.015, winW + 1.05, 12),
+		rodMetalMat
 	);
 	curtainRod.rotation.z = Math.PI / 2;
-	curtainRod.position.set(0, winTop + 0.16, -ROOM_D / 2 + 0.11);
+	curtainRod.position.set(0, curtainRodY, curtainRodZ);
 	group.add(curtainRod);
 
-	const animatedCurtains: ThreeTypes.Mesh[] = [];
+	// Decorative rod finials & wall brackets
 	for (const side of [-1, 1] as const) {
-		// Drawn back to the outer sides so the middle ~70% of the window is wide open
-		const curtain = new THREE.Mesh(new THREE.PlaneGeometry(0.76, winH + 0.62), curtainMat);
-		curtain.position.set(side * (winW / 2 + 0.16), winCenterY - 0.12, -ROOM_D / 2 + 0.12);
-		curtain.rotation.y = side * -0.22;
+		const finial = new THREE.Mesh(new THREE.SphereGeometry(0.028, 12, 10), rodMetalMat);
+		finial.position.set(side * (winW / 2 + 0.54), curtainRodY, curtainRodZ);
+		group.add(finial);
+	}
+
+	const createPleatedCurtainGeo = (w: number, h: number, side: -1 | 1) => {
+		const geo = new THREE.PlaneGeometry(w, h, 24, 16);
+		const pos = geo.attributes.position;
+		for (let i = 0; i < pos.count; i++) {
+			const x = pos.getX(i);
+			const y = pos.getY(i);
+			// Normalized u across width (0 = outer wall edge, 1 = inner window edge)
+			const u = side === -1 ? (x + w / 2) / w : (w / 2 - x) / w;
+			// Normalized v from top rod (0) to bottom hem (1)
+			const v = (h / 2 - y) / h;
+
+			// Soft gathered S-pleats (5.5 smooth waves across the fabric, slightly looser at bottom)
+			const pleatDepth = (0.048 - v * 0.012) * (0.7 + 0.3 * Math.sin(u * Math.PI));
+			const pleatZ = Math.sin(u * Math.PI * 11) * pleatDepth;
+
+			// Gentle organic inward curve / tieback drape toward the outer wall + soft breeze billow
+			const drapePull = Math.sin(v * Math.PI) * 0.11 * u;
+			const curvedX = x + side * drapePull;
+			const billowZ = Math.sin(v * Math.PI) * (0.05 + 0.04 * u);
+
+			pos.setXYZ(i, curvedX, y, pleatZ + billowZ);
+		}
+		pos.needsUpdate = true;
+		geo.computeVertexNormals();
+		return geo;
+	};
+
+	const animatedCurtains: ThreeTypes.Mesh[] = [];
+	const curtainW = 0.88;
+	const curtainH = winH + 0.68;
+	const ringGeo = new THREE.TorusGeometry(0.022, 0.004, 8, 14);
+
+	for (const side of [-1, 1] as const) {
+		const cx = side * (winW / 2 + 0.14);
+		const curtain = new THREE.Mesh(
+			createPleatedCurtainGeo(curtainW, curtainH, side),
+			curtainMat
+		);
+		curtain.position.set(cx, curtainRodY - curtainH / 2 - 0.02, curtainRodZ);
+		curtain.rotation.y = side * -0.14;
 		curtain.userData.baseRotY = curtain.rotation.y;
 		curtain.userData.side = side;
 		group.add(curtain);
 		animatedCurtains.push(curtain);
+
+		// Curtain rings along the rod
+		for (let r = 0; r < 6; r++) {
+			const rx = cx - curtainW / 2 + 0.06 + (r / 5) * (curtainW - 0.12);
+			const ring = new THREE.Mesh(ringGeo, rodMetalMat);
+			ring.rotation.y = Math.PI / 2;
+			ring.position.set(rx, curtainRodY, curtainRodZ);
+			group.add(ring);
+		}
 	}
 
 	// -------------------------------------------------------------------------

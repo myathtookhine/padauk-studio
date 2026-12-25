@@ -1,12 +1,21 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
+	import { scale } from 'svelte/transition';
+	import { cubicOut } from 'svelte/easing';
 	import { browser } from '$app/environment';
 	import { goto } from '$app/navigation';
+	import ArrowLeft from 'phosphor-svelte/lib/ArrowLeft';
+	import ArrowRight from 'phosphor-svelte/lib/ArrowRight';
+	import ArrowsDownUp from 'phosphor-svelte/lib/ArrowsDownUp';
 	import ArrowUpRight from 'phosphor-svelte/lib/ArrowUpRight';
 	import Buildings from 'phosphor-svelte/lib/Buildings';
+	import Info from 'phosphor-svelte/lib/Info';
+	import MagnifyingGlassPlus from 'phosphor-svelte/lib/MagnifyingGlassPlus';
 	import Palette from 'phosphor-svelte/lib/Palette';
-	import Pause from 'phosphor-svelte/lib/Pause';
 	import Play from 'phosphor-svelte/lib/Play';
 	import SquaresFour from 'phosphor-svelte/lib/SquaresFour';
+	import X from 'phosphor-svelte/lib/X';
+	import AudioToneVisualizer from '$components/AudioToneVisualizer.svelte';
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { galleryView } from '$lib/stores/galleryView.svelte';
 	import { studioLofi } from '$lib/stores/studioLofi.svelte';
@@ -62,6 +71,16 @@
 	let cursorPillY = $state(0);
 	let isSmallScreen = $state(false);
 	let showWelcome = $state(false);
+	let helpOpen = $state(false);
+
+	function openTour() {
+		helpOpen = true;
+		galleryView.markHallTourShown();
+	}
+
+	function closeTour() {
+		helpOpen = false;
+	}
 
 	// Split text into words with global char indices for the 99 Dissolve (fx-fade) animation
 	function splitWordsForFade(text: string, startIndex = 0) {
@@ -78,6 +97,7 @@
 
 	// Hooks exposed from the WebGL effect so buttons/keys can drive the hall
 	let stepBackFn: (() => void) | null = null;
+	let stepFocusedFn: ((dir: -1 | 1) => void) | null = null;
 	let openFocusedFn: (() => void) | null = null;
 	let focusByIdFn: ((id: string) => void) | null = null;
 	let rebuildLabelsFn: ((locale: Locale) => void) | null = null;
@@ -105,16 +125,22 @@
 		};
 	});
 
-	// One-time on-load welcome message in the center of the hallway (runs once, no loop, then hides)
+	// One-time on-load welcome message in the center of the hallway (runs once, no loop, then opens guide)
 	$effect(() => {
-		if (!browser || !sceneReady || galleryView.welcomeShown) return;
+		if (!browser || !sceneReady) return;
+		const alreadyShown = untrack(() => galleryView.welcomeShown);
+		if (alreadyShown) return;
+
 		galleryView.markWelcomeShown();
 		showWelcome = true;
 
 		const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-		const hideAfterMs = reduced ? 2800 : 7300;
+		const hideAfterMs = reduced ? 3200 : 6800;
 		const hideTimer = setTimeout(() => {
 			showWelcome = false;
+			if (!untrack(() => galleryView.hallTourShown) && !untrack(() => focusedArtwork)) {
+				openTour();
+			}
 		}, hideAfterMs);
 
 		return () => {
@@ -705,7 +731,19 @@
 					requestRender();
 				};
 
+				const stepFocused = (dir: -1 | 1) => {
+					if (!focusedSlot) return;
+					const wallSlots = slots.filter((s) => s.wall === focusedSlot!.wall);
+					const currentIdx = wallSlots.indexOf(focusedSlot);
+					if (currentIdx === -1 || wallSlots.length < 2) return;
+					// On outer wall, viewer's right (+1) is decreasing u; on inner wall, viewer's right (+1) is increasing u
+					const delta = focusedSlot.wall === 'outer' ? -dir : dir;
+					const nextIdx = (currentIdx + delta + wallSlots.length) % wallSlots.length;
+					focusSlot(wallSlots[nextIdx]);
+				};
+
 				stepBackFn = stepBack;
+				stepFocusedFn = stepFocused;
 				openFocusedFn = () => {
 					if (focusedSlot) {
 						openSlot(focusedSlot);
@@ -850,19 +888,28 @@
 				};
 
 				const handleKeydown = (e: KeyboardEvent) => {
-					if (e.key === 'Escape' && focusedSlot) {
-						e.preventDefault();
-						stepBack();
-						return;
+					if (e.key === 'Escape') {
+						if (helpOpen) {
+							e.preventDefault();
+							closeTour();
+							return;
+						}
+						if (focusedSlot) {
+							e.preventDefault();
+							stepBack();
+							return;
+						}
 					}
 					if (isInteractiveTarget(e.target)) return;
 
 					if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
 						e.preventDefault();
-						stepHall(1);
+						if (focusedSlot) stepFocused(1);
+						else stepHall(1);
 					} else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
 						e.preventDefault();
-						stepHall(-1);
+						if (focusedSlot) stepFocused(-1);
+						else stepHall(-1);
 					} else if (e.key === 'Enter' && focusedSlot) {
 						e.preventDefault();
 						openSlot(focusedSlot);
@@ -1068,6 +1115,7 @@
 						container.removeChild(dom);
 					}
 					stepBackFn = null;
+					stepFocusedFn = null;
 					openFocusedFn = null;
 					focusByIdFn = null;
 					rebuildLabelsFn = null;
@@ -1184,16 +1232,45 @@
 			</div>
 		{/if}
 
-		<!-- Top-Left Walk / Focus Hint -->
-		<div class={['hall-hud-hint', focusedArtwork && 'hall-hud-hint--focused']} aria-live="polite">
-			{#if focusedArtwork}
-				<span>{i18n.t.gallery.hallHintFocus1}</span>
-				<span>{i18n.t.gallery.hallHintFocus2}</span>
-			{:else}
-				<span>{i18n.t.gallery.hallHintWalk1}</span>
-				<span>{i18n.t.gallery.hallHintWalk2}</span>
-			{/if}
-		</div>
+		<!-- Top-Right Info Button to open Hallway tour -->
+		<button
+			type="button"
+			class="hud-help-btn"
+			aria-label={i18n.t.gallery.studioHelpTitle}
+			title={i18n.t.gallery.studioHelpTitle}
+			onclick={openTour}
+		>
+			<Info size={18} weight="bold" />
+		</button>
+
+		<!-- Centered glassmorphism Hallway tour box with zoom in/out animation -->
+		{#if helpOpen}
+			<div class="hall-tour" role="region" aria-label={i18n.t.gallery.studioHelpTitle}>
+				<div
+					class="hall-tour__card"
+					transition:scale={{ start: 0.88, duration: 360, opacity: 0, easing: cubicOut }}
+				>
+					<button
+						type="button"
+						class="hall-tour__close"
+						aria-label={i18n.t.gallery.closeDialog}
+						onclick={closeTour}
+					>
+						<X size={16} weight="bold" />
+					</button>
+					<div class="hall-tour__items">
+						<div class="hall-tour__item">
+							<ArrowsDownUp size={26} weight="light" />
+							<span>{i18n.t.gallery.hallTourScroll}</span>
+						</div>
+						<div class="hall-tour__item">
+							<MagnifyingGlassPlus size={26} weight="light" />
+							<span>{i18n.t.gallery.hallTourZoom}</span>
+						</div>
+					</div>
+				</div>
+			</div>
+		{/if}
 
 		<!-- Bottom-Left Circular Lofi Play / Pause Button (matches mode-tab height) -->
 		<button
@@ -1210,14 +1287,36 @@
 			onclick={() => studioLofi.toggle()}
 		>
 			{#if studioLofi.isPlaying}
-				<Pause size={17} weight="fill" />
+				<AudioToneVisualizer audio={studioLofi.audioElement} active={studioLofi.isPlaying} bars={4} size={18} />
 			{:else}
 				<Play size={17} weight="fill" />
 			{/if}
 		</button>
 
-		<!-- Focused Artwork Quick Action Bar (slim pill at bottom so artwork & wall label stay unobstructed) -->
+		<!-- Focused Artwork Left/Right Wall Navigation Arrows (desktop flanks painting; mobile sits above focus bar) -->
 		{#if focusedArtwork}
+			<div class="focus-nav" role="group" aria-label="Adjacent artworks">
+				<button
+					type="button"
+					class="focus-nav__btn focus-nav__btn--prev"
+					aria-label={i18n.t.gallery.previous}
+					title={i18n.t.gallery.previous}
+					onclick={() => stepFocusedFn?.(-1)}
+				>
+					<ArrowLeft size={18} weight="bold" />
+				</button>
+				<button
+					type="button"
+					class="focus-nav__btn focus-nav__btn--next"
+					aria-label={i18n.t.gallery.next}
+					title={i18n.t.gallery.next}
+					onclick={() => stepFocusedFn?.(1)}
+				>
+					<ArrowRight size={18} weight="bold" />
+				</button>
+			</div>
+
+			<!-- Focused Artwork Quick Action Bar (slim pill at bottom so artwork & wall label stay unobstructed) -->
 			<div class="focus-bar">
 				<button
 					type="button"
@@ -1435,7 +1534,7 @@
 		opacity: 1;
 	}
 
-	/* One-time on-load Welcome Message (99 Dissolve fx-fade, plays once then hides) */
+	/* One-time on-load Welcome Message (99 Dissolve fx-fade, positioned in lower floor area) */
 	.hall-welcome {
 		position: fixed;
 		inset: 0;
@@ -1444,27 +1543,33 @@
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		justify-content: center;
-		gap: 0.7rem;
-		padding: 1.5rem;
+		justify-content: flex-end;
+		gap: 0.55rem;
+		padding: 1.5rem 1.5rem calc(64px + env(safe-area-inset-bottom) + 5.75rem);
 		text-align: center;
+	}
+
+	@media (min-width: 768px) {
+		.hall-welcome {
+			padding-bottom: 5.25rem;
+		}
 	}
 
 	.fx-fade {
 		--ink: #f8f5ef;
 		font-family: var(--font-display);
-		font-size: clamp(1.7rem, 5vw, 3.1rem);
+		font-size: clamp(1.65rem, 4.8vw, 2.85rem);
 		font-weight: 600;
 		line-height: 1.18;
-		letter-spacing: 0.08em;
+		letter-spacing: normal;
 		color: var(--ink);
 		text-shadow: 0 6px 28px rgba(0, 0, 0, 0.72);
 		display: inline-flex;
 		flex-wrap: wrap;
 		justify-content: center;
-		column-gap: 0.38em;
+		column-gap: 0.28em;
 		row-gap: 0.08em;
-		max-width: 19ch;
+		max-width: 22ch;
 	}
 
 	.fx-fade--sub {
@@ -1486,8 +1591,8 @@
 		font-weight: inherit;
 		display: inline-block;
 		opacity: 0;
-		animation: fx-fade 4.4s ease-in-out 1 forwards;
-		animation-delay: calc(var(--i) * 0.09s);
+		animation: fx-fade 5.4s ease-in-out 1 forwards;
+		animation-delay: calc(var(--i) * 0.04s);
 	}
 
 	@keyframes fx-fade {
@@ -1496,13 +1601,12 @@
 			transform: translateY(8px);
 			filter: blur(6px);
 		}
-		22%,
-		62% {
+		10%,
+		88% {
 			opacity: 1;
 			transform: translateY(0);
 			filter: blur(0);
 		}
-		84%,
 		100% {
 			opacity: 0;
 			transform: translateY(-8px);
@@ -1556,6 +1660,85 @@
 		.lofi-circle-btn {
 			left: 1.75rem;
 			bottom: 5.9rem;
+		}
+	}
+
+	/* Focused Artwork Prev/Next Glass Circle Buttons */
+	.focus-nav {
+		position: absolute;
+		left: 50%;
+		bottom: calc(64px + env(safe-area-inset-bottom) + 4.45rem);
+		transform: translateX(-50%);
+		display: inline-flex;
+		align-items: center;
+		gap: 0.75rem;
+		pointer-events: none;
+		z-index: 22;
+	}
+
+	.focus-nav__btn {
+		pointer-events: auto;
+		width: 44px;
+		height: 44px;
+		border-radius: var(--radius-pill);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		color: var(--text-primary);
+		background: rgba(24, 24, 24, 0.58);
+		backdrop-filter: blur(20px) saturate(160%);
+		-webkit-backdrop-filter: blur(20px) saturate(160%);
+		border: 1px solid rgba(255, 255, 255, 0.16);
+		box-shadow:
+			0 10px 28px rgba(0, 0, 0, 0.38),
+			inset 0 1px 0 rgba(255, 255, 255, 0.12);
+		transition:
+			background-color var(--duration-fast) var(--ease-out),
+			border-color var(--duration-fast) var(--ease-out),
+			color var(--duration-fast) var(--ease-out),
+			transform var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			background-color: var(--color-primary);
+			border-color: var(--color-primary);
+			color: var(--color-primary-ink);
+			transform: scale(1.04);
+		}
+
+		&:active {
+			transform: scale(0.95);
+		}
+	}
+
+	@media (min-width: 768px) {
+		.focus-nav {
+			inset: 0;
+			left: 0;
+			bottom: 0;
+			transform: none;
+			display: block;
+		}
+
+		.focus-nav__btn {
+			position: absolute;
+			top: 44%;
+			transform: translateY(-50%);
+
+			&:hover {
+				transform: translateY(-50%) scale(1.05);
+			}
+
+			&:active {
+				transform: translateY(-50%) scale(0.95);
+			}
+		}
+
+		.focus-nav__btn--prev {
+			left: calc(50% - clamp(210px, 22vw, 310px));
+		}
+
+		.focus-nav__btn--next {
+			right: calc(50% - clamp(210px, 22vw, 310px));
 		}
 	}
 
@@ -1749,46 +1932,112 @@
 		}
 	}
 
-	.hall-hud-hint {
-		position: absolute;
-		left: 1rem;
-		top: calc(var(--nav-height) + env(safe-area-inset-top) + 0.85rem);
-		z-index: 21;
-		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
-		text-align: left;
-		font-size: 11px;
-		line-height: 1.45;
-		letter-spacing: 0.02em;
-		color: rgba(245, 245, 245, 0.78);
-		text-shadow: 0 2px 10px rgba(0, 0, 0, 0.72);
-		pointer-events: none;
-	}
+	/* Top-Right Info Button */
+	.hud-help-btn {
+		position: fixed;
+		top: calc(var(--nav-height) + env(safe-area-inset-top, 0px) + 0.85rem);
+		right: 1rem;
+		pointer-events: auto;
+		width: 36px;
+		height: 36px;
+		border-radius: var(--radius-pill);
+		background-color: rgba(24, 24, 24, 0.58);
+		backdrop-filter: blur(16px);
+		-webkit-backdrop-filter: blur(16px);
+		border: 1px solid rgba(255, 255, 255, 0.16);
+		color: rgba(255, 255, 255, 0.9);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		transition:
+			background-color var(--duration-fast) var(--ease-out),
+			border-color var(--duration-fast) var(--ease-out),
+			color var(--duration-fast) var(--ease-out);
 
-	.hall-hud-hint--focused {
-		opacity: 0;
+		&:hover {
+			background-color: rgba(36, 36, 36, 0.82);
+			border-color: rgba(250, 179, 4, 0.55);
+			color: var(--color-primary);
+		}
 	}
 
 	@media (min-width: 768px) {
-		.hall-hud-hint {
-			left: 1.75rem;
-			top: calc(var(--nav-height) + 1rem);
-			font-size: 12px;
-			line-height: 1.5;
-			letter-spacing: 0.03em;
-			color: rgba(245, 245, 245, 0.74);
-		}
-
-		.hall-hud-hint--focused {
-			opacity: 1;
+		.hud-help-btn {
+			right: 1.75rem;
 		}
 	}
 
-	:global(:lang(my)) .hall-hud-hint {
-		letter-spacing: 0;
-		line-height: 1.95;
-		gap: 0.25rem;
+	/* Centered glassmorphism Hallway tour box (matches Home Studio) */
+	.hall-tour {
+		position: fixed;
+		inset: 0;
+		z-index: 26;
+		pointer-events: none;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 1rem;
+	}
+
+	.hall-tour__card {
+		position: relative;
+		pointer-events: auto;
+		padding: 1.5rem 2.25rem 1.35rem;
+		border-radius: 18px;
+		background-color: rgba(24, 24, 24, 0.56);
+		backdrop-filter: blur(20px) saturate(160%);
+		-webkit-backdrop-filter: blur(20px) saturate(160%);
+		border: 1px solid rgba(255, 255, 255, 0.16);
+		box-shadow:
+			0 16px 40px rgba(0, 0, 0, 0.36),
+			inset 0 1px 0 rgba(255, 255, 255, 0.12);
+	}
+
+	.hall-tour__close {
+		position: absolute;
+		top: 0.6rem;
+		right: 0.6rem;
+		width: 28px;
+		height: 28px;
+		border-radius: var(--radius-pill);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		color: rgba(248, 245, 239, 0.72);
+		transition:
+			background-color var(--duration-fast) var(--ease-out),
+			color var(--duration-fast) var(--ease-out);
+
+		&:hover {
+			background-color: rgba(255, 255, 255, 0.14);
+			color: #ffffff;
+		}
+	}
+
+	.hall-tour__items {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		gap: clamp(1.25rem, 4.5vw, 2.5rem);
+	}
+
+	.hall-tour__item {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.45rem;
+		color: rgba(248, 245, 239, 0.94);
+		text-align: center;
+		font-size: 12px;
+		font-weight: 500;
+		letter-spacing: 0.02em;
+	}
+
+	@media (max-width: 480px) {
+		.hall-tour__card {
+			padding: 1.5rem 1.35rem 1.25rem;
+		}
 	}
 
 	.view-toggle {
@@ -1870,6 +2119,7 @@
 		.hall-veil,
 		.hall-hud,
 		.hall-welcome,
+		.hall-tour__card,
 		.focus-bar,
 		.cursor-pill {
 			transition: none;

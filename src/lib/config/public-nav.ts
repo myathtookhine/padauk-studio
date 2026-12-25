@@ -1,8 +1,9 @@
 import type { Component } from 'svelte';
 import House from 'phosphor-svelte/lib/House';
 import Flask from 'phosphor-svelte/lib/Flask';
+import ShoppingBag from 'phosphor-svelte/lib/ShoppingBag';
 import Info from 'phosphor-svelte/lib/Info';
-import { studioConfig } from '$lib/config/studio.config';
+import { studioFeatures } from '$lib/stores/studioFeatures.svelte';
 import { i18n } from '$lib/i18n/index.svelte';
 
 export interface PublicNavItem {
@@ -20,13 +21,23 @@ export function getPublicNavItems(): PublicNavItem[] {
 			icon: House,
 			match: (p: string) => p === '/' || p.startsWith('/artworks')
 		},
-		...(studioConfig.features.lab
+		...(studioFeatures.enableLab
 			? [
 					{
 						href: '/lab',
 						label: i18n.t.nav.lab,
 						icon: Flask,
 						match: (p: string) => p.startsWith('/lab')
+					}
+				]
+			: []),
+		...(studioFeatures.enableProducts
+			? [
+					{
+						href: '/products',
+						label: i18n.t.nav.products,
+						icon: ShoppingBag,
+						match: (p: string) => p.startsWith('/products')
 					}
 				]
 			: []),

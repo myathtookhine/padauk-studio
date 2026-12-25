@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { browser } from '$app/environment';
 	import Warning from 'phosphor-svelte/lib/Warning';
 	import WarningCircle from 'phosphor-svelte/lib/WarningCircle';
 	import Info from 'phosphor-svelte/lib/Info';
@@ -8,8 +9,11 @@
 
 	let dialogEl = $state<HTMLDialogElement | null>(null);
 	let typedText = $state('');
+	let displayData = $state<typeof confirmDialog.current>(null);
+	let closing = $state(false);
+	let closeTimer: ReturnType<typeof setTimeout> | null = null;
 
-	const requiredText = $derived(confirmDialog.current?.requireText?.trim() ?? '');
+	const requiredText = $derived(displayData?.requireText?.trim() ?? '');
 	const textMatches = $derived(!requiredText || typedText.trim() === requiredText);
 	const inputState = $derived.by(() => {
 		if (!requiredText || !typedText) return 'default';
@@ -25,11 +29,38 @@
 		typedText = '';
 		const el = dialogEl;
 		if (!el) return;
-		if (current && !el.open) {
-			el.showModal();
-		} else if (!current && el.open) {
-			el.close();
+		if (current) {
+			if (closeTimer) {
+				clearTimeout(closeTimer);
+				closeTimer = null;
+			}
+			closing = false;
+			displayData = current;
+			if (!el.open) {
+				el.showModal();
+			}
+		} else if (el.open && !closing) {
+			const reduced =
+				browser && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+			if (reduced) {
+				el.close();
+				displayData = null;
+			} else {
+				closing = true;
+				closeTimer = setTimeout(() => {
+					closing = false;
+					if (el.open) el.close();
+					displayData = null;
+					closeTimer = null;
+				}, 280);
+			}
 		}
+	});
+
+	$effect(() => {
+		return () => {
+			if (closeTimer) clearTimeout(closeTimer);
+		};
 	});
 
 	function handleCancel(e: Event) {
@@ -51,19 +82,19 @@
 </script>
 
 <dialog
-	class="confirm-dialog"
+	class={['confirm-dialog', closing && 'confirm-dialog--closing']}
 	bind:this={dialogEl}
 	oncancel={handleCancel}
 	onclick={handleBackdropClick}
 	aria-labelledby="confirm-title"
 	aria-describedby="confirm-message"
 >
-	{#if confirmDialog.current}
+	{#if displayData}
 		<form class="confirm__panel" novalidate onsubmit={handleSubmit}>
-			<div class={['confirm__icon', `confirm__icon--${confirmDialog.current.tone}`]} aria-hidden="true">
-				{#if confirmDialog.current.tone === 'danger'}
+			<div class={['confirm__icon', `confirm__icon--${displayData.tone}`]} aria-hidden="true">
+				{#if displayData.tone === 'danger'}
 					<WarningCircle size={24} weight="fill" />
-				{:else if confirmDialog.current.tone === 'warning'}
+				{:else if displayData.tone === 'warning'}
 					<Warning size={24} weight="fill" />
 				{:else}
 					<Info size={24} weight="fill" />
@@ -71,8 +102,8 @@
 			</div>
 
 			<div class="confirm__content">
-				<h2 id="confirm-title">{confirmDialog.current.title}</h2>
-				<p id="confirm-message">{confirmDialog.current.message}</p>
+				<h2 id="confirm-title">{displayData.title}</h2>
+				<p id="confirm-message">{displayData.message}</p>
 			</div>
 
 			{#if requiredText}
@@ -92,15 +123,15 @@
 
 			<div class="confirm__actions">
 				<Button variant="secondary" size="sm" onclick={() => confirmDialog.cancel()}>
-					{confirmDialog.current.cancelText}
+					{displayData.cancelText}
 				</Button>
 				<Button
 					type="submit"
-					variant={confirmDialog.current.tone === 'danger' ? 'danger' : 'primary'}
+					variant={displayData.tone === 'danger' ? 'danger' : 'primary'}
 					size="sm"
 					disabled={!textMatches}
 				>
-					{confirmDialog.current.confirmText}
+					{displayData.confirmText}
 				</Button>
 			</div>
 		</form>
@@ -121,9 +152,74 @@
 		overflow: hidden;
 	}
 
+	.confirm-dialog[open] {
+		animation: confirmZoomIn 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+	}
+
+	.confirm-dialog.confirm-dialog--closing {
+		animation: confirmZoomOut 280ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+	}
+
+	@keyframes confirmZoomIn {
+		from {
+			opacity: 0;
+			transform: scale(0.88);
+		}
+		to {
+			opacity: 1;
+			transform: scale(1);
+		}
+	}
+
+	@keyframes confirmZoomOut {
+		from {
+			opacity: 1;
+			transform: scale(1);
+		}
+		to {
+			opacity: 0;
+			transform: scale(0.88);
+		}
+	}
+
 	.confirm-dialog::backdrop {
 		background-color: rgba(10, 10, 10, 0.75);
 		backdrop-filter: blur(6px);
+	}
+
+	.confirm-dialog[open]::backdrop {
+		animation: confirmBackdropIn 320ms ease-out both;
+	}
+
+	.confirm-dialog.confirm-dialog--closing::backdrop {
+		animation: confirmBackdropOut 280ms ease-in forwards;
+	}
+
+	@keyframes confirmBackdropIn {
+		from {
+			opacity: 0;
+		}
+		to {
+			opacity: 1;
+		}
+	}
+
+	@keyframes confirmBackdropOut {
+		from {
+			opacity: 1;
+		}
+		to {
+			opacity: 0;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.confirm-dialog[open],
+		.confirm-dialog.confirm-dialog--closing,
+		.confirm-dialog[open]::backdrop,
+		.confirm-dialog.confirm-dialog--closing::backdrop {
+			animation: none;
+		}
 	}
 
 	.confirm__panel {

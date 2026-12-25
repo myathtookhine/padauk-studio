@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { scale, fade } from 'svelte/transition';
+	import { cubicOut } from 'svelte/easing';
 	import { browser } from '$app/environment';
 	import { goto } from '$app/navigation';
 	import ArrowUpRight from 'phosphor-svelte/lib/ArrowUpRight';
@@ -8,10 +10,10 @@
 	import Info from 'phosphor-svelte/lib/Info';
 	import MagnifyingGlassPlus from 'phosphor-svelte/lib/MagnifyingGlassPlus';
 	import Palette from 'phosphor-svelte/lib/Palette';
-	import Pause from 'phosphor-svelte/lib/Pause';
 	import Play from 'phosphor-svelte/lib/Play';
 	import SquaresFour from 'phosphor-svelte/lib/SquaresFour';
 	import X from 'phosphor-svelte/lib/X';
+	import AudioToneVisualizer from '$components/AudioToneVisualizer.svelte';
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { galleryView, type GalleryViewMode } from '$lib/stores/galleryView.svelte';
 	import { studioLofi } from '$lib/stores/studioLofi.svelte';
@@ -364,8 +366,8 @@
 				let focusedSlot: StudioArtworkSlot | null = null;
 				let preFocusNav: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
 
-				// Restore last viewed artwork position when returning from detail page
-				if (restoreId) {
+				// Restore last viewed artwork position only when returning from the artwork detail page
+				if (incomingReturn && restoreId) {
 					const matched = slots.find((s) => s.artwork.id === restoreId);
 					if (matched) {
 						const pose = computeFocusPose(matched, camera.fov, width / height);
@@ -374,17 +376,15 @@
 						nav.z = nav.targetZ = pose.z;
 						nav.yaw = nav.targetYaw = pose.yaw;
 						nav.pitch = nav.targetPitch = pose.pitch;
-						if (incomingReturn) {
-							focusedSlot = matched;
-							focusedArtwork = matched.artwork;
-							preFocusNav = {
-								x: 0.2,
-								y: EYE_HEIGHT,
-								z: 2.35,
-								yaw: pose.yaw,
-								pitch: -0.04
-							};
-						}
+						focusedSlot = matched;
+						focusedArtwork = matched.artwork;
+						preFocusNav = {
+							x: 0.2,
+							y: EYE_HEIGHT,
+							z: 2.35,
+							yaw: pose.yaw,
+							pitch: -0.04
+						};
 					}
 				}
 
@@ -839,11 +839,11 @@
 				document.addEventListener('visibilitychange', handleVisibilityChange);
 				window.addEventListener('resize', handleResize);
 
-				// Render Loop (pauses while dialogs cover the room; renders on-demand under reduced motion)
+				// Render Loop (pauses while full modal covers the room; renders on-demand under reduced motion)
 				let rafId = 0;
 				const startTime = performance.now();
 				let prevTime = 0;
-				const isDialogCovering = () => helpOpen || blankCanvasOpen;
+				const isDialogCovering = () => blankCanvasOpen;
 
 				const animate = (now: number) => {
 					rafId = 0;
@@ -1099,7 +1099,7 @@
 			onclick={() => studioLofi.toggle()}
 		>
 			{#if studioLofi.isPlaying}
-				<Pause size={17} weight="fill" />
+				<AudioToneVisualizer audio={studioLofi.audioElement} active={studioLofi.isPlaying} bars={4} size={18} />
 			{:else}
 				<Play size={17} weight="fill" />
 			{/if}
@@ -1203,10 +1203,13 @@
 		</div>
 	</div>
 
-	<!-- Centered glassmorphism icon + short text tour box with close button -->
+	<!-- Centered glassmorphism icon + short text tour box with zoom in/out animation -->
 	{#if helpOpen}
 		<div class="studio-tour" role="region" aria-label={i18n.t.gallery.studioHelpTitle}>
-			<div class="studio-tour__card">
+			<div
+				class="studio-tour__card"
+				transition:scale={{ start: 0.88, duration: 360, opacity: 0, easing: cubicOut }}
+			>
 				<button
 					type="button"
 					class="studio-tour__close"
@@ -1235,8 +1238,19 @@
 
 	<!-- Interactive Unpainted Blank Canvas Modal -->
 	{#if blankCanvasOpen}
-		<div class="help-backdrop" role="dialog" aria-modal="true" aria-label={i18n.t.gallery.blankCanvasTitle}>
-			<div class="help-card blank-card" bind:this={blankDialogEl} tabindex="-1">
+		<div
+			class="help-backdrop"
+			role="dialog"
+			aria-modal="true"
+			aria-label={i18n.t.gallery.blankCanvasTitle}
+			transition:fade={{ duration: 300 }}
+		>
+			<div
+				class="help-card blank-card"
+				bind:this={blankDialogEl}
+				tabindex="-1"
+				transition:scale={{ start: 0.88, duration: 360, opacity: 0, easing: cubicOut }}
+			>
 				<div class="help-card__head">
 					<h2>{i18n.t.gallery.blankCanvasTitle}</h2>
 					<button type="button" class="help-close" aria-label={i18n.t.gallery.closeDialog} onclick={() => (blankCanvasOpen = false)}>
@@ -1516,18 +1530,6 @@
 		box-shadow:
 			0 16px 40px rgba(0, 0, 0, 0.36),
 			inset 0 1px 0 rgba(255, 255, 255, 0.12);
-		animation: tourCardIn 220ms var(--ease-out) both;
-	}
-
-	@keyframes tourCardIn {
-		from {
-			opacity: 0;
-			transform: scale(0.96);
-		}
-		to {
-			opacity: 1;
-			transform: scale(1);
-		}
 	}
 
 	.studio-tour__close {

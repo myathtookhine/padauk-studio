@@ -9,6 +9,7 @@ const LAST_ARTWORK_KEY = 'padauk_hall_last_artwork_v1';
 class GalleryViewStore {
 	mode = $state<GalleryViewMode>('hall');
 	welcomeShown = $state(false);
+	hallTourShown = $state(false);
 	studioTourShown = $state(false);
 	lastArtworkId = $state<string | null>(null);
 	cachedArtworks = $state<Artwork[]>([]);
@@ -60,6 +61,10 @@ class GalleryViewStore {
 
 	markWelcomeShown() {
 		this.welcomeShown = true;
+	}
+
+	markHallTourShown() {
+		this.hallTourShown = true;
 	}
 
 	markStudioTourShown() {

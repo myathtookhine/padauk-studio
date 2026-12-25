@@ -10,6 +10,7 @@ const dictionary = {
 		nav: {
 			artworks: 'Artworks',
 			lab: 'Lab',
+			products: 'Products',
 			about: 'About',
 			admin: 'Admin'
 		},
@@ -74,7 +75,9 @@ const dictionary = {
 			studioHelpStart: 'Enter Studio',
 			studioTourLook: 'Swipe to look',
 			studioTourWalk: 'Tap or scroll',
-			studioTourZoom: 'Tap to zoom',
+			studioTourZoom: 'Tap artwork to zoom',
+			hallTourScroll: 'Scroll to walk',
+			hallTourZoom: 'Tap artwork to zoom',
 			welcomeTitle: 'Warmly welcome to Padauk Studio',
 			welcomeSubtitle: 'Greetings from MHK',
 			viewAllInGallery: 'View all {count} in Gallery',
@@ -110,6 +113,12 @@ const dictionary = {
 				archived: 'Archived',
 				draft: 'Draft'
 			}
+		},
+		products: {
+			title: 'Products',
+			subtitle: 'Products built by the studio and upcoming releases.',
+			emptyTitle: 'Products coming soon',
+			emptySubtitle: 'Apps, tools, and studio releases will appear here once launched.'
 		},
 		about: {
 			title: `About ${studioConfig.name}`,
@@ -153,6 +162,7 @@ const dictionary = {
 		nav: {
 			artworks: 'ပန်းချီများ',
 			lab: 'Lab',
+			products: 'Products',
 			about: 'အကြောင်း',
 			admin: 'Admin'
 		},
@@ -218,6 +228,8 @@ const dictionary = {
 			studioTourLook: 'ပွတ်ဆွဲ၍ လှည့်ကြည့်',
 			studioTourWalk: 'ထောက်၍ လျှောက်',
 			studioTourZoom: 'ပန်းချီကိုထောက်၍ ချဲ့',
+			hallTourScroll: 'စခရင်ကိုပွတ်ဆွဲ၍ လျှောက်ကြည့်ပါ',
+			hallTourZoom: 'ပန်းချီကိုထောက်၍ ချဲ့',
 			welcomeTitle: 'Warmly welcome to Padauk Studio',
 			welcomeSubtitle: 'Greetings from MHK',
 			viewAllInGallery: 'ပြခန်းတွင် {count} ကားလုံးကြည့်ရန်',
@@ -253,6 +265,12 @@ const dictionary = {
 				archived: 'သိမ်းဆည်းထား',
 				draft: 'မူကြမ်း'
 			}
+		},
+		products: {
+			title: 'Products',
+			subtitle: 'စတူဒီယိုမှ ဖန်တီးထားသော Product များနှင့် မကြာမီထွက်ရှိမည့် အသစ်များ။',
+			emptyTitle: 'Products များ မကြာမီလာမည်',
+			emptySubtitle: 'App များနှင့် စတူဒီယိုထုတ်ကုန်များ ထွက်ရှိပြီးပါက ဤနေရာတွင် ပြသပေးပါမည်။'
 		},
 		about: {
 			title: 'ပိတောက်စတူဒီယို အကြောင်း',

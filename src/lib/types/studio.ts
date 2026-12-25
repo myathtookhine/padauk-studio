@@ -89,6 +89,7 @@ export interface StudioSettings {
 	socials: SocialLink[];
 	enable_studio?: boolean;
 	enable_gallery?: boolean;
+	enable_lab?: boolean;
 	enable_products: boolean;
 	updated_at?: string;
 }

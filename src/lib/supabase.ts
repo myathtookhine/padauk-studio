@@ -1,4 +1,5 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createBrowserClient } from '@supabase/ssr';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { browser } from '$app/environment';
 import { env } from '$env/dynamic/public';
 import { network } from '$lib/stores/network.svelte';
@@ -58,7 +59,9 @@ export function getSupabase(): SupabaseClient | null {
 	const url = env.PUBLIC_SUPABASE_URL;
 	const key = env.PUBLIC_SUPABASE_ANON_KEY;
 	if (!url || !key) return null;
-	client = createClient(url, key, {
+
+	// Cookie-based browser client synced with hooks.server.ts (no localStorage auth token)
+	client = createBrowserClient(url, key, {
 		global: {
 			fetch: networkAwareFetch
 		}

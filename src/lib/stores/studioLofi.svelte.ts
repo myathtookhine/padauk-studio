@@ -1,4 +1,5 @@
 import { browser } from '$app/environment';
+import { getAudioAnalyser } from '$lib/utils/audioAnalyser';
 
 const AUDIO_SRC = '/audio/studio-lofi.mp3';
 const TARGET_VOLUME = 0.42;
@@ -8,6 +9,7 @@ const FADE_OUT_MS = 320;
 class StudioLofiStore {
 	isPlaying = $state(false);
 	userPaused = $state(true);
+	audioElement = $state<HTMLAudioElement | null>(null);
 
 	private audio: HTMLAudioElement | null = null;
 	private inStudio = false;
@@ -19,7 +21,9 @@ class StudioLofiStore {
 		if (!browser) return null;
 		if (this.audio) return this.audio;
 
-		const el = new Audio(AUDIO_SRC);
+		const el = new Audio();
+		el.crossOrigin = 'anonymous';
+		el.src = AUDIO_SRC;
 		el.loop = true;
 		el.preload = 'none';
 		el.volume = 0;
@@ -35,6 +39,7 @@ class StudioLofiStore {
 		});
 
 		this.audio = el;
+		this.audioElement = el;
 		this.bindVisibility();
 		return el;
 	}
@@ -101,6 +106,7 @@ class StudioLofiStore {
 		if (!el || !this.inStudio) return;
 
 		this.cancelFade();
+		getAudioAnalyser(el)?.resume();
 
 		try {
 			await el.play();

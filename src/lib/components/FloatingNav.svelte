@@ -72,6 +72,7 @@
 		justify-content: center;
 		gap: 0.2rem;
 		min-width: 0;
+		overflow: hidden;
 		color: var(--text-secondary);
 		transition: color var(--duration-fast) var(--ease-out);
 
@@ -81,20 +82,54 @@
 	}
 
 	.bottom-nav__item--active {
-		color: var(--text-primary);
+		color: #ffd666;
 	}
 
+	/* Top light-gold indicator bar */
 	.bottom-nav__item--active::before {
 		content: '';
 		position: absolute;
 		top: 0;
-		left: 16%;
-		right: 16%;
-		height: 2px;
-		background-color: var(--color-primary);
+		left: 20%;
+		right: 20%;
+		height: 2.5px;
+		border-radius: 0 0 2px 2px;
+		background: linear-gradient(
+			90deg,
+			rgba(255, 220, 115, 0.72),
+			#ffd666 30%,
+			#ffe496 50%,
+			#ffd666 70%,
+			rgba(255, 220, 115, 0.72)
+		);
+		box-shadow: 0 1px 10px rgba(250, 179, 4, 0.65);
+		z-index: 2;
+	}
+
+	/* Realistic angled downward light-cone wash from the top bar */
+	.bottom-nav__item--active::after {
+		content: '';
+		position: absolute;
+		top: 0;
+		left: 50%;
+		width: min(140px, 96%);
+		height: 100%;
+		transform: translateX(-50%);
+		pointer-events: none;
+		z-index: 0;
+		clip-path: polygon(22% 0%, 78% 0%, 100% 100%, 0% 100%);
+		background: radial-gradient(
+			ellipse 70% 82% at 50% 0%,
+			rgba(255, 218, 112, 0.24) 0%,
+			rgba(250, 179, 4, 0.1) 42%,
+			rgba(250, 179, 4, 0.02) 72%,
+			transparent 92%
+		);
 	}
 
 	.bottom-nav__icon {
+		position: relative;
+		z-index: 1;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -103,7 +138,13 @@
 		flex-shrink: 0;
 	}
 
+	.bottom-nav__item--active .bottom-nav__icon {
+		filter: drop-shadow(0 0 8px rgba(255, 214, 102, 0.35));
+	}
+
 	.bottom-nav__label {
+		position: relative;
+		z-index: 1;
 		font-size: var(--text-xs);
 		font-weight: 500;
 		line-height: 1.2;

@@ -22,6 +22,7 @@
 	import { SOCIAL_ICON_OPTIONS, getSocialIcon } from '$lib/config/social-icons';
 	import { getSupabase } from '$lib/supabase';
 	import { studioConfig } from '$lib/config/studio.config';
+	import { studioFeatures } from '$lib/stores/studioFeatures.svelte';
 	import { uploadStudioImage, removeStudioMedia } from '$lib/utils/image';
 	import { toast } from '$lib/stores/toast.svelte';
 	import { confirmDialog } from '$lib/stores/confirm.svelte';
@@ -54,12 +55,22 @@
 	let socials = $state<EditableSocial[]>([]);
 	let enableStudio = $state(true);
 	let enableGallery = $state(true);
+	let enableLab = $state(true);
 	let enableProducts = $state(false);
 	let saving = $state(false);
 	let loadState = $state<'loading' | 'ready' | 'error'>('loading');
-	let langTab = $state<'en' | 'my'>('en');
+	let sectionTab = $state<'studio' | 'artist' | 'socials' | 'display'>('studio');
+	let studioLangTab = $state<'en' | 'my'>('en');
+	let artistLangTab = $state<'en' | 'my'>('en');
 	let formSubmitted = $state(false);
 	let emailTouched = $state(false);
+
+	const sectionTabs = [
+		{ id: 'studio', label: 'Studio' },
+		{ id: 'artist', label: 'Artist' },
+		{ id: 'socials', label: 'Contact & Socials' },
+		{ id: 'display', label: 'Display' }
+	];
 
 	// Social Modal state
 	let socialModalOpen = $state(false);
@@ -71,12 +82,18 @@
 	let socialSubmitted = $state(false);
 	let socialUrlTouched = $state(false);
 
-	const enEmptyCount = $derived([taglineEn, aboutEn, artistNameEn, artistBioEn].filter((v) => !v.trim()).length);
-	const myEmptyCount = $derived([taglineMy, aboutMy, artistNameMy, artistBioMy].filter((v) => !v.trim()).length);
+	const studioEnEmpty = $derived([taglineEn, aboutEn].filter((v) => !v.trim()).length);
+	const studioMyEmpty = $derived([taglineMy, aboutMy].filter((v) => !v.trim()).length);
+	const studioLangTabs = $derived([
+		{ id: 'en', label: studioEnEmpty > 0 ? `English (${studioEnEmpty} empty)` : 'English' },
+		{ id: 'my', label: studioMyEmpty > 0 ? `မြန်မာ (${studioMyEmpty} empty)` : 'မြန်မာ' }
+	]);
 
-	const langTabs = $derived([
-		{ id: 'en', label: enEmptyCount > 0 ? `English (${enEmptyCount} empty)` : 'English' },
-		{ id: 'my', label: myEmptyCount > 0 ? `မြန်မာ (${myEmptyCount} empty)` : 'မြန်မာ' }
+	const artistEnEmpty = $derived([artistNameEn, artistBioEn].filter((v) => !v.trim()).length);
+	const artistMyEmpty = $derived([artistNameMy, artistBioMy].filter((v) => !v.trim()).length);
+	const artistLangTabs = $derived([
+		{ id: 'en', label: artistEnEmpty > 0 ? `English (${artistEnEmpty} empty)` : 'English' },
+		{ id: 'my', label: artistMyEmpty > 0 ? `မြန်မာ (${artistMyEmpty} empty)` : 'မြန်မာ' }
 	]);
 
 	const emailError = $derived.by(() => {
@@ -144,7 +161,9 @@
 		email = row.email || '';
 		enableStudio = row.enable_studio ?? true;
 		enableGallery = row.enable_gallery ?? true;
+		enableLab = row.enable_lab ?? true;
 		enableProducts = Boolean(row.enable_products);
+		studioFeatures.setFlags({ enableLab, enableProducts });
 
 		socials = (row.socials ?? []).map((s) => {
 			const iconKey = s.icon || s.platform || 'globe';
@@ -305,6 +324,7 @@
 		formSubmitted = true;
 
 		if (emailError) {
+			sectionTab = 'socials';
 			toast.warning('Please fix the contact email before saving.');
 			return;
 		}
@@ -348,6 +368,7 @@
 			socials: cleanedSocials,
 			enable_studio: enableStudio,
 			enable_gallery: enableGallery,
+			enable_lab: enableLab,
 			enable_products: enableProducts,
 			updated_at: new Date().toISOString()
 		});
@@ -357,6 +378,7 @@
 			toast.error(error.message);
 			return;
 		}
+		studioFeatures.setFlags({ enableLab, enableProducts });
 		uploadedAvatars = artistAvatarUrl ? [artistAvatarUrl] : [];
 		const staleAvatars = ownedAvatars.filter((u) => u && u !== artistAvatarUrl);
 		if (staleAvatars.length > 0) {
@@ -388,174 +410,201 @@
 		</Alert>
 	{:else}
 		<form class="settings-form" novalidate onsubmit={handleSave}>
-			<div class="grid-2">
-				<Input label="Studio Name" bind:value={studioName} placeholder={studioConfig.name} />
+			<Tabs items={sectionTabs} bind:active={sectionTab} variant="underline" />
 
-				<Input
-					label="Contact Email"
-					type="email"
-					bind:value={email}
-					placeholder="hello@studio.com"
-					state={emailState}
-					message={emailError}
-					onblur={() => (emailTouched = true)}
-				>
-					{#snippet leading()}
-						<EnvelopeSimple size={18} />
-					{/snippet}
-				</Input>
+			{#if sectionTab === 'studio'}
+				<div class="tab-panel">
+					<div class="grid-2">
+						<Input label="Studio Name" bind:value={studioName} placeholder={studioConfig.name} />
 
-				<Select
-					label="Default Currency"
-					bind:value={defaultCurrency}
-					options={[
-						{ value: 'MMK', label: 'MMK (Myanmar Kyat)' },
-						{ value: 'USD', label: 'USD (US Dollar)' }
-					]}
-				/>
-			</div>
+						<Select
+							label="Default Currency"
+							bind:value={defaultCurrency}
+							options={[
+								{ value: 'MMK', label: 'MMK (Myanmar Kyat)' },
+								{ value: 'USD', label: 'USD (US Dollar)' }
+							]}
+						/>
+					</div>
 
-			<section class="artist-avatar-card">
-				<div class="artist-avatar-preview">
-					{#if artistAvatarUrl}
-						<img src={artistAvatarUrl} alt={artistNameEn || 'Artist profile'} />
+					<Tabs items={studioLangTabs} bind:active={studioLangTab} variant="pill" />
+
+					{#if studioLangTab === 'en'}
+						<div class="lang-fields">
+							<Input label="Tagline" bind:value={taglineEn} placeholder="Independent art studio & creative lab" />
+							<Textarea label="About Studio" bind:value={aboutEn} rows={4} maxlength={1000} showCount />
+						</div>
 					{:else}
-						<User size={28} />
+						<div class="lang-fields" lang="my">
+							<Input label="စာတန်းတို (မြန်မာ)" bind:value={taglineMy} placeholder="တစ်ကိုယ်တော် ပန်းချီစတူဒီယို" />
+							<Textarea label="စတူဒီယိုအကြောင်း (မြန်မာ)" bind:value={aboutMy} rows={4} maxlength={1000} showCount />
+						</div>
 					{/if}
 				</div>
-				<div class="artist-avatar-meta">
-					<h2>Artist Profile Photo</h2>
-					<p>1:1 square portrait shown on your About page.</p>
-					<div class="artist-avatar-actions">
-						<label class="avatar-upload-btn">
-							<UploadSimple size={15} weight="bold" />
-							<span>{artistAvatarUrl ? 'Change Photo' : 'Upload Photo'}</span>
-							<input
-								type="file"
-								accept="image/*"
-								class="sr-only-input"
-								disabled={avatarUploading}
-								onchange={handleAvatarSelect}
-							/>
-						</label>
-						{#if artistAvatarUrl}
-							<Button variant="ghost" size="sm" onclick={removeAvatar}>Remove</Button>
-						{/if}
-					</div>
+			{:else if sectionTab === 'artist'}
+				<div class="tab-panel">
+					<section class="artist-avatar-card">
+						<div class="artist-avatar-preview">
+							{#if artistAvatarUrl}
+								<img src={artistAvatarUrl} alt={artistNameEn || 'Artist profile'} />
+							{:else}
+								<User size={28} />
+							{/if}
+						</div>
+						<div class="artist-avatar-meta">
+							<h2>Artist Profile Photo</h2>
+							<p>1:1 square portrait shown on your About page.</p>
+							<div class="artist-avatar-actions">
+								<label class="avatar-upload-btn">
+									<UploadSimple size={15} weight="bold" />
+									<span>{artistAvatarUrl ? 'Change Photo' : 'Upload Photo'}</span>
+									<input
+										type="file"
+										accept="image/*"
+										class="sr-only-input"
+										disabled={avatarUploading}
+										onchange={handleAvatarSelect}
+									/>
+								</label>
+								{#if artistAvatarUrl}
+									<Button variant="ghost" size="sm" onclick={removeAvatar}>Remove</Button>
+								{/if}
+							</div>
+						</div>
+					</section>
+
+					<Tabs items={artistLangTabs} bind:active={artistLangTab} variant="pill" />
+
+					{#if artistLangTab === 'en'}
+						<div class="lang-fields">
+							<Input label="Artist Name" bind:value={artistNameEn} placeholder="Artist MHK" />
+							<Textarea label="Artist Bio" bind:value={artistBioEn} rows={3} maxlength={800} showCount />
+						</div>
+					{:else}
+						<div class="lang-fields" lang="my">
+							<Input label="Artist အမည် (မြန်မာ)" bind:value={artistNameMy} placeholder="Artist MHK" />
+							<Textarea label="Artist အကြောင်း (မြန်မာ)" bind:value={artistBioMy} rows={3} maxlength={800} showCount />
+						</div>
+					{/if}
 				</div>
-			</section>
+			{:else if sectionTab === 'socials'}
+				<div class="tab-panel">
+					<Input
+						label="Contact Email"
+						type="email"
+						bind:value={email}
+						placeholder="hello@studio.com"
+						state={emailState}
+						message={emailError}
+						onblur={() => (emailTouched = true)}
+					>
+						{#snippet leading()}
+							<EnvelopeSimple size={18} />
+						{/snippet}
+					</Input>
 
-			<Tabs items={langTabs} bind:active={langTab} variant="underline" />
+					<section class="socials-section">
+						<div class="socials-head">
+							<div>
+								<h2>Social Links</h2>
+								<p>Choose any Phosphor icon, set a display name, and order how they appear on About.</p>
+							</div>
+							<Button variant="secondary" size="sm" onclick={openAddSocialModal}>
+								<Plus size={15} weight="bold" />
+								<span>Add Link</span>
+							</Button>
+						</div>
 
-			{#if langTab === 'en'}
-				<div class="lang-fields">
-					<Input label="Tagline" bind:value={taglineEn} placeholder="Independent art studio & creative lab" />
-					<Textarea label="About Studio" bind:value={aboutEn} rows={4} maxlength={1000} showCount />
-					<Input label="Artist Name" bind:value={artistNameEn} placeholder="Artist MHK" />
-					<Textarea label="Artist Bio" bind:value={artistBioEn} rows={3} maxlength={800} showCount />
+						{#if socials.length > 0}
+							<ul class="social-list">
+								{#each socials as social, idx (social.id)}
+									<li class="social-row">
+										<div class="social-row__identity">
+											<span class="social-row__icon" aria-hidden="true">
+												<SocialIcon icon={social.icon} size={18} />
+											</span>
+											<div class="social-row__meta">
+												<strong>{social.label}</strong>
+												<span>{social.handle || social.url}</span>
+											</div>
+										</div>
+
+										<div class="social-row__controls">
+											<Button
+												variant="icon"
+												size="sm"
+												ariaLabel="Move up"
+												disabled={idx === 0}
+												onclick={() => moveSocial(idx, -1)}
+											>
+												<ArrowUp size={14} weight="bold" />
+											</Button>
+											<Button
+												variant="icon"
+												size="sm"
+												ariaLabel="Move down"
+												disabled={idx === socials.length - 1}
+												onclick={() => moveSocial(idx, 1)}
+											>
+												<ArrowDown size={14} weight="bold" />
+											</Button>
+											<Button
+												variant="icon"
+												size="sm"
+												ariaLabel="Edit social link"
+												onclick={() => openEditSocialModal(idx)}
+											>
+												<PencilSimple size={14} />
+											</Button>
+											<Button
+												variant="icon"
+												size="sm"
+												ariaLabel="Remove social link"
+												onclick={() => removeSocial(idx)}
+											>
+												<Trash size={14} />
+											</Button>
+										</div>
+									</li>
+								{/each}
+							</ul>
+						{:else}
+							<div class="socials-empty">
+								<p>No social links added yet.</p>
+								<Button variant="secondary" size="sm" onclick={openAddSocialModal}>
+									<Plus size={15} weight="bold" />
+									<span>Add First Social Link</span>
+								</Button>
+							</div>
+						{/if}
+					</section>
 				</div>
 			{:else}
-				<div class="lang-fields" lang="my">
-					<Input label="စာတန်းတို (မြန်မာ)" bind:value={taglineMy} placeholder="တစ်ကိုယ်တော် ပန်းချီစတူဒီယို" />
-					<Textarea label="စတူဒီယိုအကြောင်း (မြန်မာ)" bind:value={aboutMy} rows={4} maxlength={1000} showCount />
-					<Input label="Artist အမည် (မြန်မာ)" bind:value={artistNameMy} placeholder="Artist MHK" />
-					<Textarea label="Artist အကြောင်း (မြန်မာ)" bind:value={artistBioMy} rows={3} maxlength={800} showCount />
+				<div class="tab-panel">
+					<div class="settings-toggle-card">
+						<Switch
+							label="Enable Home Studio (3D Room)"
+							description="Allow visitors to explore the interactive 3D Home Studio apartment."
+							bind:checked={enableStudio}
+						/>
+						<Switch
+							label="Enable 3D Gallery Hall"
+							description="Allow visitors to walk through the curved 3D Gallery Hall."
+							bind:checked={enableGallery}
+						/>
+						<Switch
+							label="Enable Lab section"
+							description="Show or hide the Lab tab in Admin and public navigation."
+							bind:checked={enableLab}
+						/>
+						<Switch
+							label="Enable Products section"
+							description="Show or hide the Products tab and route in Admin and public navigation."
+							bind:checked={enableProducts}
+						/>
+					</div>
 				</div>
 			{/if}
-
-			<section class="socials-section">
-				<div class="socials-head">
-					<div>
-						<h2>Social Links</h2>
-						<p>Choose any Phosphor icon, set a display name, and order how they appear on About.</p>
-					</div>
-					<Button variant="secondary" size="sm" onclick={openAddSocialModal}>
-						<Plus size={15} weight="bold" />
-						<span>Add Link</span>
-					</Button>
-				</div>
-
-				{#if socials.length > 0}
-					<ul class="social-list">
-						{#each socials as social, idx (social.id)}
-							<li class="social-row">
-								<div class="social-row__identity">
-									<span class="social-row__icon" aria-hidden="true">
-										<SocialIcon icon={social.icon} size={18} />
-									</span>
-									<div class="social-row__meta">
-										<strong>{social.label}</strong>
-										<span>{social.handle || social.url}</span>
-									</div>
-								</div>
-
-								<div class="social-row__controls">
-									<Button
-										variant="icon"
-										size="sm"
-										ariaLabel="Move up"
-										disabled={idx === 0}
-										onclick={() => moveSocial(idx, -1)}
-									>
-										<ArrowUp size={14} weight="bold" />
-									</Button>
-									<Button
-										variant="icon"
-										size="sm"
-										ariaLabel="Move down"
-										disabled={idx === socials.length - 1}
-										onclick={() => moveSocial(idx, 1)}
-									>
-										<ArrowDown size={14} weight="bold" />
-									</Button>
-									<Button
-										variant="icon"
-										size="sm"
-										ariaLabel="Edit social link"
-										onclick={() => openEditSocialModal(idx)}
-									>
-										<PencilSimple size={14} />
-									</Button>
-									<Button
-										variant="icon"
-										size="sm"
-										ariaLabel="Remove social link"
-										onclick={() => removeSocial(idx)}
-									>
-										<Trash size={14} />
-									</Button>
-								</div>
-							</li>
-						{/each}
-					</ul>
-				{:else}
-					<div class="socials-empty">
-						<p>No social links added yet.</p>
-						<Button variant="secondary" size="sm" onclick={openAddSocialModal}>
-							<Plus size={15} weight="bold" />
-							<span>Add First Social Link</span>
-						</Button>
-					</div>
-				{/if}
-			</section>
-
-			<div class="settings-toggle-card">
-				<Switch
-					label="Enable Home Studio (3D Room)"
-					description="Allow visitors to explore the interactive 3D Home Studio apartment."
-					bind:checked={enableStudio}
-				/>
-				<Switch
-					label="Enable 3D Gallery Hall"
-					description="Allow visitors to walk through the circular 3D Gallery Hall."
-					bind:checked={enableGallery}
-				/>
-				<Switch
-					label="Enable future Products section"
-					description="Reserve navigation and layout support for upcoming prints or digital products."
-					bind:checked={enableProducts}
-				/>
-			</div>
 
 			<div class="form-actions">
 				<Button type="submit" variant="primary" loading={saving}>Save Settings</Button>
@@ -696,6 +745,12 @@
 		.grid-2 {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 		}
+	}
+
+	.tab-panel {
+		display: flex;
+		flex-direction: column;
+		gap: 1.25rem;
 	}
 
 	.form-actions {
