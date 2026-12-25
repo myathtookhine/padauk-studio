@@ -883,8 +883,9 @@
 				const loadedImageDims = new Map<string, { w: number; h: number }>();
 				let onArtworkResized: ((artworkId: string) => void) | null = null;
 
+				let requestRender = () => {};
 				const walkMaxDim = isSmallScreen ? 768 : 1024;
-				const fullResManager = createFullResTextureManager(THREE, maxAniso);
+				const fullResManager = createFullResTextureManager(THREE, maxAniso, () => requestRender());
 
 				const artMaterials = new Map<string, ThreeTypes.MeshBasicMaterial>();
 				const labelEntries: Array<{
@@ -938,6 +939,7 @@
 					loadedArtIds.add(artId);
 					texturesLoadedCount += 1;
 					loadedTextures = countPriorityLoaded();
+					requestRender();
 					if (triggerReturnLandingFn && !returnLandingDone) {
 						triggerReturnLandingFn();
 					}
@@ -1055,6 +1057,7 @@
 						drawLabelCanvas(entry.canvas, entry.artwork, loc);
 						entry.texture.needsUpdate = true;
 					}
+					requestRender();
 				};
 
 				// Re-draw labels once web fonts have finished loading
@@ -1399,6 +1402,7 @@
 					introStart = performance.now();
 					applyPoseToCamera(pose);
 					renderer.render(scene, camera);
+					requestRender();
 
 					requestAnimationFrame(() => {
 						if (disposed) return;
@@ -1420,12 +1424,14 @@
 						targetTh = nextPose.th;
 						glideActive = false;
 						applyPoseToCamera(pose);
+						requestRender();
 						return;
 					}
 					glideFrom = { ...pose };
 					glideTo = { ...nextPose };
 					glideStart = performance.now();
 					glideActive = true;
+					requestRender();
 				};
 
 				const focusSlot = (slot: SlotMeta) => {
@@ -1471,6 +1477,7 @@
 					introActive = false;
 					const D = getWalkOffset();
 					targetTh = (Math.round((targetTh - D) / STEP) - dir) * STEP + D;
+					requestRender();
 				};
 
 				stepHallFn = stepHall;
@@ -1522,6 +1529,7 @@
 					introActive = false;
 					const delta = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
 					targetTh -= delta * 0.0016;
+					requestRender();
 				};
 
 				const handlePointerDown = (e: PointerEvent) => {
@@ -1562,6 +1570,7 @@
 							const sens = smallMq.matches ? 0.0042 : 0.0022;
 							const primaryDelta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
 							targetTh = ptrStartTh + primaryDelta * sens;
+							requestRender();
 						}
 						return;
 					}
@@ -1648,6 +1657,7 @@
 						pose = getFocusPose(focusedSlot, pose.th);
 						applyPoseToCamera(pose);
 					}
+					requestRender();
 				};
 
 				dom.addEventListener('wheel', handleWheel, { passive: false });
@@ -1662,15 +1672,16 @@
 
 				// Render loop
 				let rafId = 0;
-				let prevTime = performance.now();
+				let prevTime = 0;
 
 				const renderFrame = (now: number) => {
+					rafId = 0;
+					partialRafId = 0;
 					if (disposed) return;
-					rafId = requestAnimationFrame(renderFrame);
-				partialRafId = rafId;
 
-					const dt = Math.min(0.05, Math.max(0.001, (now - prevTime) / 1000));
+					const dt = prevTime > 0 ? Math.min(0.05, Math.max(0.001, (now - prevTime) / 1000)) : 1 / 60;
 					prevTime = now;
+					let needsMoreFrames = false;
 
 					if (introActive) {
 						const t = Math.min(1, (now - introStart) / (introDuration * 1000));
@@ -1680,7 +1691,11 @@
 						pose.yaw = introFrom.yaw + (introTo.yaw - introFrom.yaw) * ease;
 						pose.y = introFrom.y + (introTo.y - introFrom.y) * ease;
 						pose.pitch = introFrom.pitch + (introTo.pitch - introFrom.pitch) * ease;
-						if (t >= 1) introActive = false;
+						if (t >= 1) {
+							introActive = false;
+						} else {
+							needsMoreFrames = true;
+						}
 					} else if (glideActive) {
 						const t = Math.min(1, (now - glideStart) / (glideDuration * 1000));
 						const eTh = 1 - Math.pow(1 - t, 4); // quartic ease-out
@@ -1698,23 +1713,56 @@
 							if (!focusedSlot) {
 								targetTh = pose.th;
 							}
+						} else {
+							needsMoreFrames = true;
 						}
 					} else if (!focusedSlot) {
 						const walkBase = getWalkPose(targetTh);
 						if (reducedMq.matches) {
 							pose = walkBase;
 						} else {
-							const alpha = 1 - Math.exp(-dt / 0.36);
-							pose.th += (targetTh - pose.th) * alpha;
-							pose.r += (walkBase.r - pose.r) * alpha;
-							pose.yaw += (walkBase.yaw - pose.yaw) * alpha;
-							pose.y += (walkBase.y - pose.y) * alpha;
-							pose.pitch += (walkBase.pitch - pose.pitch) * alpha;
+							const diffTh = targetTh - pose.th;
+							const diffR = walkBase.r - pose.r;
+							const diffYaw = walkBase.yaw - pose.yaw;
+							const diffY = walkBase.y - pose.y;
+							const diffPitch = walkBase.pitch - pose.pitch;
+							const settled =
+								Math.abs(diffTh) < 0.00025 &&
+								Math.abs(diffR) < 0.0005 &&
+								Math.abs(diffYaw) < 0.00025 &&
+								Math.abs(diffY) < 0.0005 &&
+								Math.abs(diffPitch) < 0.00025;
+
+							if (settled) {
+								pose = walkBase;
+							} else {
+								const alpha = 1 - Math.exp(-dt / 0.36);
+								pose.th += diffTh * alpha;
+								pose.r += diffR * alpha;
+								pose.yaw += diffYaw * alpha;
+								pose.y += diffY * alpha;
+								pose.pitch += diffPitch * alpha;
+								needsMoreFrames = true;
+							}
 						}
 					}
 
 					applyPoseToCamera(pose);
 					renderer.render(scene, camera);
+
+					if (needsMoreFrames && !disposed) {
+						rafId = requestAnimationFrame(renderFrame);
+						partialRafId = rafId;
+					} else {
+						prevTime = 0;
+					}
+				};
+
+				requestRender = () => {
+					if (disposed || rafId) return;
+					prevTime = 0;
+					rafId = requestAnimationFrame(renderFrame);
+					partialRafId = rafId;
 				};
 
 				applyPoseToCamera(pose);
@@ -1769,8 +1817,7 @@
 				} else {
 					maybeStartEntrance();
 				}
-				rafId = requestAnimationFrame(renderFrame);
-				partialRafId = rafId;
+				requestRender();
 
 				cleanupScene = () => {
 					clearTimeout(loaderDelayTimer);

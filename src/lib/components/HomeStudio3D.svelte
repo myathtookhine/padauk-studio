@@ -209,11 +209,14 @@
 	let openFocusedFn: (() => void) | null = null;
 	let focusByIdFn: ((id: string) => void) | null = null;
 	let clearPressedKeysFn: (() => void) | null = null;
+	let syncRenderLoopFn: (() => void) | null = null;
 
 	$effect(() => {
-		if (helpOpen || blankCanvasOpen) {
+		const dialogCovering = helpOpen || blankCanvasOpen;
+		if (dialogCovering) {
 			clearPressedKeysFn?.();
 		}
+		syncRenderLoopFn?.();
 	});
 
 	// Play cozy studio lofi while in Home Studio mode and fade out when leaving
@@ -318,6 +321,7 @@
 				const height = container.clientHeight || window.innerHeight;
 				isSmallScreen = width < 768;
 
+				let requestRender = () => {};
 				const reducedMq = window.matchMedia('(prefers-reduced-motion: reduce)');
 				let prefersReducedMotion = reducedMq.matches;
 				const handleReducedMotionChange = (e: MediaQueryListEvent) => {
@@ -326,6 +330,7 @@
 						ringAge = 1;
 						ringMat.opacity = 0;
 					}
+					requestRender();
 				};
 				reducedMq.addEventListener('change', handleReducedMotionChange);
 
@@ -463,7 +468,7 @@
 					return { left: minX, top: minY, width: w, height: h };
 				};
 
-				const fullResManager = createFullResTextureManager(THREE, maxAniso);
+				const fullResManager = createFullResTextureManager(THREE, maxAniso, () => requestRender());
 
 				const focusOnSlot = (slot: StudioArtworkSlot) => {
 					if (!focusedSlot) {
@@ -485,6 +490,7 @@
 					nav.targetZ = pose.z;
 					nav.targetYaw = pose.yaw;
 					nav.targetPitch = pose.pitch;
+					requestRender();
 
 					const coverUrl = slot.artwork.images?.[0]?.url;
 					const mat = materialsByArtworkId.get(slot.artwork.id);
@@ -510,6 +516,7 @@
 						nav.targetY = EYE_HEIGHT;
 						nav.targetPitch = -0.04;
 					}
+					requestRender();
 				};
 
 				const peekBalcony = () => {
@@ -531,6 +538,7 @@
 					nav.targetZ = -3.62;
 					nav.targetYaw = 0;
 					nav.targetPitch = -0.22;
+					requestRender();
 				};
 
 				stepBackFn = exitFocus;
@@ -653,6 +661,7 @@
 								if (focusedSlot && focusedSlot.artwork.id === artId && mat) {
 									fullResManager.upgrade(artId, url, mat);
 								}
+								requestRender();
 								onTexDone(artId);
 							})
 							.catch(() => {
@@ -718,6 +727,7 @@
 							MIN_PITCH,
 							Math.min(MAX_PITCH, nav.targetPitch + dy * sensitivity)
 						);
+						requestRender();
 						return;
 					}
 
@@ -814,6 +824,7 @@
 						} else {
 							stepForward(nav, 1.35, obstacles);
 						}
+						requestRender();
 					}
 				};
 
@@ -827,6 +838,7 @@
 					// Scroll up / wheel forward moves forward in look direction
 					const step = Math.max(-0.9, Math.min(0.9, -delta * 0.0045));
 					stepForward(nav, step, obstacles);
+					requestRender();
 				};
 
 				const WALK_CODES = new Set([
@@ -869,6 +881,7 @@
 					if (WALK_CODES.has(e.code)) {
 						if (focusedSlot || peekingBalcony) exitFocus();
 						pressedKeys.add(e.code);
+						requestRender();
 					}
 				};
 
@@ -885,6 +898,7 @@
 					camera.aspect = w / h;
 					camera.updateProjectionMatrix();
 					renderer.setSize(w, h);
+					requestRender();
 				};
 
 				renderer.domElement.addEventListener('pointerdown', handlePointerDown);
@@ -898,17 +912,21 @@
 				document.addEventListener('visibilitychange', handleVisibilityChange);
 				window.addEventListener('resize', handleResize);
 
-				// Render Loop
+				// Render Loop (pauses while dialogs cover the room; renders on-demand under reduced motion)
 				let rafId = 0;
 				const startTime = performance.now();
-				let prevTime = startTime;
+				let prevTime = 0;
+				const isDialogCovering = () => helpOpen || blankCanvasOpen;
 
 				const animate = (now: number) => {
-					if (disposed) return;
-					rafId = requestAnimationFrame(animate);
-				partialRafId = rafId;
+					rafId = 0;
+					partialRafId = 0;
+					if (disposed || isDialogCovering()) {
+						prevTime = 0;
+						return;
+					}
 
-					const dt = Math.min(0.05, Math.max(0.001, (now - prevTime) / 1000));
+					const dt = prevTime > 0 ? Math.min(0.05, Math.max(0.001, (now - prevTime) / 1000)) : 1 / 60;
 					prevTime = now;
 					const elapsedSec = (now - startTime) / 1000;
 					if (!prefersReducedMotion) {
@@ -965,10 +983,38 @@
 
 					syncCamera();
 					renderer.render(scene, camera);
+
+					if (!disposed && !isDialogCovering() && (!prefersReducedMotion || pressedKeys.size > 0)) {
+						rafId = requestAnimationFrame(animate);
+						partialRafId = rafId;
+					} else {
+						prevTime = 0;
+					}
 				};
 
-				rafId = requestAnimationFrame(animate);
-				partialRafId = rafId;
+				requestRender = () => {
+					if (disposed || isDialogCovering() || rafId) return;
+					prevTime = 0;
+					rafId = requestAnimationFrame(animate);
+					partialRafId = rafId;
+				};
+
+				syncRenderLoopFn = () => {
+					if (isDialogCovering()) {
+						if (rafId) {
+							cancelAnimationFrame(rafId);
+							rafId = 0;
+							partialRafId = 0;
+							prevTime = 0;
+						}
+					} else {
+						requestRender();
+					}
+				};
+
+				syncCamera();
+				renderer.render(scene, camera);
+				requestRender();
 
 				cleanupScene = () => {
 					cancelAnimationFrame(rafId);
@@ -992,6 +1038,7 @@
 					openFocusedFn = null;
 					focusByIdFn = null;
 					clearPressedKeysFn = null;
+					syncRenderLoopFn = null;
 
 					scene.traverse((obj) => {
 						const mesh = obj as ThreeTypes.Mesh;
