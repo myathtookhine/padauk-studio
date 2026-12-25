@@ -310,6 +310,17 @@
 				const height = container.clientHeight || window.innerHeight;
 				isSmallScreen = width < 768;
 
+				const reducedMq = window.matchMedia('(prefers-reduced-motion: reduce)');
+				let prefersReducedMotion = reducedMq.matches;
+				const handleReducedMotionChange = (e: MediaQueryListEvent) => {
+					prefersReducedMotion = e.matches;
+					if (prefersReducedMotion) {
+						ringAge = 1;
+						ringMat.opacity = 0;
+					}
+				};
+				reducedMq.addEventListener('change', handleReducedMotionChange);
+
 				const scene = new THREE.Scene();
 				partialScene = scene;
 				scene.background = new THREE.Color(0xc5ced4);
@@ -834,8 +845,10 @@
 					const dt = Math.min(0.05, Math.max(0.001, (now - prevTime) / 1000));
 					prevTime = now;
 					const elapsedSec = (now - startTime) / 1000;
-					updateEnvironment(elapsedSec);
-					updateProps(elapsedSec, dt);
+					if (!prefersReducedMotion) {
+						updateEnvironment(elapsedSec);
+						updateProps(elapsedSec, dt);
+					}
 
 					// Continuous keyboard walking
 					const walkSpeed = 2.6 * dt;
@@ -852,24 +865,36 @@
 						stepStrafe(nav, -walkSpeed, obstacles);
 					}
 
-					// Smooth exponential camera damping
-					const posAlpha = 1 - Math.exp(-7.5 * dt);
-					const rotAlpha = 1 - Math.exp(-10.5 * dt);
+					if (prefersReducedMotion) {
+						nav.x = nav.targetX;
+						nav.y = nav.targetY;
+						nav.z = nav.targetZ;
+						nav.yaw = nav.targetYaw;
+						nav.pitch = nav.targetPitch;
+						if (ringMat.opacity > 0) {
+							ringAge = 1;
+							ringMat.opacity = 0;
+						}
+					} else {
+						// Smooth exponential camera damping
+						const posAlpha = 1 - Math.exp(-7.5 * dt);
+						const rotAlpha = 1 - Math.exp(-10.5 * dt);
 
-					nav.x += (nav.targetX - nav.x) * posAlpha;
-					nav.y += (nav.targetY - nav.y) * posAlpha;
-					nav.z += (nav.targetZ - nav.z) * posAlpha;
-					nav.yaw = lerpAngle(nav.yaw, nav.targetYaw, rotAlpha);
-					nav.pitch += (nav.targetPitch - nav.pitch) * rotAlpha;
+						nav.x += (nav.targetX - nav.x) * posAlpha;
+						nav.y += (nav.targetY - nav.y) * posAlpha;
+						nav.z += (nav.targetZ - nav.z) * posAlpha;
+						nav.yaw = lerpAngle(nav.yaw, nav.targetYaw, rotAlpha);
+						nav.pitch += (nav.targetPitch - nav.pitch) * rotAlpha;
 
-					// Animate floor tap ripple ring
-					if (ringAge < 1) {
-						ringAge = Math.min(1, ringAge + dt * 1.9);
-						const scale = 0.7 + ringAge * 1.5;
-						walkRing.scale.set(scale, scale, 1);
-						ringMat.opacity = (1 - ringAge) * 0.65;
-					} else if (ringMat.opacity > 0) {
-						ringMat.opacity = 0;
+						// Animate floor tap ripple ring
+						if (ringAge < 1) {
+							ringAge = Math.min(1, ringAge + dt * 1.9);
+							const scale = 0.7 + ringAge * 1.5;
+							walkRing.scale.set(scale, scale, 1);
+							ringMat.opacity = (1 - ringAge) * 0.65;
+						} else if (ringMat.opacity > 0) {
+							ringMat.opacity = 0;
+						}
 					}
 
 					syncCamera();
@@ -891,6 +916,7 @@
 					window.removeEventListener('keydown', handleKeyDown);
 					window.removeEventListener('keyup', handleKeyUp);
 					window.removeEventListener('resize', handleResize);
+					reducedMq.removeEventListener('change', handleReducedMotionChange);
 
 					stepBackFn = null;
 					openFocusedFn = null;
@@ -2046,5 +2072,20 @@
 	.cursor-pill--visible {
 		opacity: 1;
 		transform: translate(14px, 14px) scale(1);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.lofi-eq span,
+		.help-cursor {
+			animation: none;
+		}
+
+		.help-item,
+		.help-section__title,
+		.help-cta,
+		.studio-veil,
+		.studio-hud {
+			transition: none;
+		}
 	}
 </style>
