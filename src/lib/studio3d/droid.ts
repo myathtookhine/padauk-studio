@@ -258,12 +258,16 @@ export function createPadaukDroid(THREE: THREEModule, options: PadaukDroidOption
 	let prevX = 0;
 	let prevZ = 0;
 	let hopTimer = 0;
+	let hopHeight = 0.11;
+	let hopSpinDir = 1;
 	let beamActive = false;
 	const HOP_DURATION = 0.52;
 	const rollAxis = new THREE.Vector3();
 
 	const triggerExcitedHop = () => {
 		hopTimer = HOP_DURATION;
+		hopHeight = 0.09 + Math.random() * 0.09;
+		hopSpinDir = Math.random() < 0.5 ? 1 : -1;
 	};
 
 	const setSpotlightBeam = (active: boolean) => {
@@ -303,8 +307,8 @@ export function createPadaukDroid(THREE: THREEModule, options: PadaukDroidOption
 		if (hopTimer > 0) {
 			hopTimer = Math.max(0, hopTimer - dt);
 			const p = 1 - hopTimer / HOP_DURATION;
-			hopLift = Math.sin(p * Math.PI) * 0.11 * scale;
-			hopSpin = p * Math.PI * 2;
+			hopLift = Math.sin(p * Math.PI) * hopHeight * scale;
+			hopSpin = p * Math.PI * 2 * hopSpinDir;
 		}
 
 		// Lofi dance groove (rhythmic head bob, playful side rock, gentle body sway & glowing eye pulse)

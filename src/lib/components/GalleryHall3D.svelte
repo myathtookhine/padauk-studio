@@ -676,6 +676,24 @@
 				let droidHeadLookOffset = 0;
 				let droidHeadLookTarget = 0;
 				let droidElapsed = 0;
+				let droidLaneCenter = 1.12;
+				let droidCurrentLateral = 1.12;
+				let droidWeavePhase = Math.random() * Math.PI * 2;
+				let droidWeaveAmp = 0.24;
+				let droidDir: 1 | -1 = 1;
+
+				const randomizeHallDroidPath = () => {
+					// Pick a fresh random corridor lane (left or right of the center benches),
+					// random organic weave phase/amplitude, and random S3 ink color
+					const side = Math.random() < 0.5 ? 1 : -1;
+					droidLaneCenter = side * (0.98 + Math.random() * 0.78);
+					droidWeavePhase = Math.random() * Math.PI * 2;
+					droidWeaveAmp = droidTrailActive
+						? 0.25 + Math.random() * 0.32
+						: 0.16 + Math.random() * 0.18;
+					droidDir = Math.random() < 0.72 ? 1 : -1;
+					trailColorIdx = Math.floor(Math.random() * S3_TRAIL_COLORS.length);
+				};
 
 				const placeHallDroid = (dt: number) => {
 					droidElapsed += dt;
@@ -716,22 +734,22 @@
 						} else {
 							droidSpeed += (targetCruise - droidSpeed) * Math.min(1, dt * 3.5);
 							const stepMeters = droidSpeed * dt;
-							droidU += stepMeters / Math.max(20, path.totalLength);
+							droidU += (droidDir * stepMeters) / Math.max(20, path.totalLength);
 							if (droidTrailActive) {
 								trailEmitAccum += stepMeters;
 							}
 						}
 					}
 
-					// Organic S3-style weaving lane when Artist Mode is active, calm lane otherwise
-					const weaveFreq = droidTrailActive ? 18 : 10;
-					const weaveAmp = droidTrailActive ? 0.42 : 0.24;
-					const lateralOffset = 1.08 + Math.sin(droidU * Math.PI * weaveFreq) * weaveAmp;
-					const pt = path.pointAtOffset(droidU, lateralOffset);
-					const ahead = path.pointAtOffset(
-						droidU + 0.004,
-						1.08 + Math.sin((droidU + 0.004) * Math.PI * weaveFreq) * weaveAmp
+					// Smoothly steer into the randomized lateral lane (no abrupt snapping between 2 spots!)
+					const weaveFreq = droidTrailActive ? 14 : 9;
+					const targetLateral = Math.max(
+						-2.05,
+						Math.min(2.05, droidLaneCenter + Math.sin(droidU * Math.PI * weaveFreq + droidWeavePhase) * droidWeaveAmp)
 					);
+					droidCurrentLateral += (targetLateral - droidCurrentLateral) * Math.min(1, dt * 3.2);
+					const pt = path.pointAtOffset(droidU, droidCurrentLateral);
+					const ahead = path.pointAtOffset(droidU + droidDir * 0.004, targetLateral);
 					const headingAngle = Math.atan2(ahead.x - pt.x, ahead.z - pt.z);
 
 					if (droidTrailActive && trailEmitAccum >= 0.14) {
@@ -1111,6 +1129,7 @@
 					raycaster.setFromCamera(pointerNdc, camera);
 					if (raycaster.intersectObject(hallDroid.hitTarget, false).length > 0) {
 						droidTrailActive = !droidTrailActive;
+						randomizeHallDroidPath();
 						playDroidChirp(droidTrailActive ? 'happy' : 'curious');
 						hallDroid.triggerExcitedHop();
 						if (droidTrailActive) {
