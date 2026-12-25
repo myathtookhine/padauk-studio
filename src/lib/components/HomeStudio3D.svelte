@@ -711,11 +711,14 @@
 						lastPointerY = e.clientY;
 						movedDistance += Math.hypot(dx, dy);
 
-						// Exit focus smoothly if user starts looking around
+						// Exit focus smoothly if user starts looking around, gliding to nearest free standing spot
 						if (focusedSlot && movedDistance > 16) {
 							focusedSlot = null;
 							focusedArtwork = null;
 							preFocusNav = null;
+							const freePos = resolveStudioCollision(nav.targetX, nav.targetZ, obstacles);
+							nav.targetX = freePos.x;
+							nav.targetZ = freePos.z;
 							nav.targetY = EYE_HEIGHT;
 							cursorPillVisible = false;
 							fullResManager.release();

@@ -68,8 +68,8 @@ const STUDIO_ANCHORS: StudioAnchor[] = [
 	{ kind: 'wall', x: -2.85, y: 1.62, z: 4.16, rotY: Math.PI, tiltX: 0, maxDim: 1.12, framed: true },
 	// 16. East Wall — South floor-leaning canvas
 	{ kind: 'floor', x: 4.78, y: 0.01, z: 3.2, rotY: -Math.PI / 2, tiltX: -0.15, maxDim: 0.96, framed: false },
-	// 17. South Wall — East floor-leaning canvas
-	{ kind: 'floor', x: 1.65, y: 0.01, z: 3.98, rotY: Math.PI, tiltX: -0.15, maxDim: 0.94, framed: false },
+	// 17. East Wall — North-side hung piece (clear of laptop desk & plant)
+	{ kind: 'wall', x: 4.96, y: 1.66, z: -2.3, rotY: -Math.PI / 2, tiltX: 0, maxDim: 1.02, framed: true },
 	// 18. West Wall — North floor-leaning canvas
 	{ kind: 'floor', x: -4.78, y: 0.01, z: -3.25, rotY: Math.PI / 2, tiltX: -0.15, maxDim: 0.92, framed: false }
 ];
