@@ -1210,16 +1210,6 @@
 				</button>
 			{/if}
 			<div class="view-toggle" role="group" aria-label="Gallery view mode">
-				<button
-					type="button"
-					class="view-toggle__btn view-toggle__btn--active"
-					aria-pressed="true"
-					aria-label={i18n.t.gallery.viewStudio}
-					title={i18n.t.gallery.viewStudio}
-				>
-					<HouseLine size={16} weight="bold" />
-					<span>{i18n.t.gallery.viewStudio}</span>
-				</button>
 				{#if showHallOption}
 					<button
 						type="button"
@@ -1233,6 +1223,16 @@
 						<span>{i18n.t.gallery.viewHall}</span>
 					</button>
 				{/if}
+				<button
+					type="button"
+					class="view-toggle__btn view-toggle__btn--active"
+					aria-pressed="true"
+					aria-label={i18n.t.gallery.viewStudio}
+					title={i18n.t.gallery.viewStudio}
+				>
+					<HouseLine size={16} weight="bold" />
+					<span>{i18n.t.gallery.viewStudio}</span>
+				</button>
 				<button
 					type="button"
 					class="view-toggle__btn"

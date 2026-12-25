@@ -1,5 +1,6 @@
 import type * as ThreeTypes from 'three';
 import {
+	createPlasterBumpTexture,
 	createPlasterWallTexture,
 	createPolishedConcreteFloorTexture,
 	createShadowTexture,
@@ -25,27 +26,35 @@ export function buildHallRoom(
 	scene: ThreeTypes.Scene,
 	cfg: HallRoomConfig,
 	track: <T extends { dispose: () => void }>(res: T) => T
-): { innerWall: ThreeTypes.Mesh } {
+): { innerWall: ThreeTypes.Mesh; trackRailY: number } {
 	const { R, RIN, H, PY, OUTER_SLOTS, INNER_SLOTS, outerAngles, innerAngles, maxAniso } = cfg;
 
-	// 1. Matte plaster / micro-cement curved walls
+	// 1. Matte plaster / micro-cement curved walls (physically lit with subtle plaster bump)
 	const outerWallTex = track(
 		createPlasterWallTexture(
 			THREE,
 			[
-				[0, '#121214'],
-				[0.14, '#212124'],
-				[0.52, '#252528'],
-				[0.84, '#1e1e21'],
-				[1, '#101012']
+				[0, '#18181b'],
+				[0.14, '#2a2a2e'],
+				[0.52, '#303035'],
+				[0.84, '#26262a'],
+				[1, '#161619']
 			],
 			18,
 			maxAniso
 		)
 	);
+	const outerWallBump = track(createPlasterBumpTexture(THREE, 18, maxAniso));
 	const outerWallGeo = track(new THREE.CylinderGeometry(R, R, H, 160, 1, true));
 	const outerWallMat = track(
-		new THREE.MeshBasicMaterial({ map: outerWallTex, side: THREE.BackSide })
+		new THREE.MeshStandardMaterial({
+			map: outerWallTex,
+			bumpMap: outerWallBump,
+			bumpScale: 0.012,
+			roughness: 0.88,
+			metalness: 0.02,
+			side: THREE.BackSide
+		})
 	);
 	const outerWall = new THREE.Mesh(outerWallGeo, outerWallMat);
 	outerWall.position.y = H / 2;
@@ -55,26 +64,34 @@ export function buildHallRoom(
 		createPlasterWallTexture(
 			THREE,
 			[
-				[0, '#131315'],
-				[0.16, '#232326'],
-				[0.58, '#27272a'],
-				[0.86, '#1f1f22'],
-				[1, '#111113']
+				[0, '#19191c'],
+				[0.16, '#2c2c30'],
+				[0.58, '#323237'],
+				[0.86, '#27272b'],
+				[1, '#17171a']
 			],
 			12,
 			maxAniso
 		)
 	);
+	const innerWallBump = track(createPlasterBumpTexture(THREE, 12, maxAniso));
 	const innerWallGeo = track(new THREE.CylinderGeometry(RIN, RIN, H, 120, 1, true));
 	const innerWallMat = track(
-		new THREE.MeshBasicMaterial({ map: innerWallTex, side: THREE.FrontSide })
+		new THREE.MeshStandardMaterial({
+			map: innerWallTex,
+			bumpMap: innerWallBump,
+			bumpScale: 0.012,
+			roughness: 0.88,
+			metalness: 0.02,
+			side: THREE.FrontSide
+		})
 	);
 	const innerWall = new THREE.Mesh(innerWallGeo, innerWallMat);
 	innerWall.position.y = H / 2;
 	innerWall.userData.blocking = true;
 	scene.add(innerWall);
 
-	// 2. Dark polished concrete floor with baked 3000K artwork light pools
+	// 2. Dark polished concrete floor with soft specular sheen for overhead track lights
 	const floorTex = track(
 		createPolishedConcreteFloorTexture(
 			THREE,
@@ -87,14 +104,25 @@ export function buildHallRoom(
 		)
 	);
 	const floorGeo = track(new THREE.CircleGeometry(R, 160));
-	const floorMat = track(new THREE.MeshBasicMaterial({ map: floorTex }));
+	const floorMat = track(
+		new THREE.MeshStandardMaterial({
+			map: floorTex,
+			roughness: 0.34,
+			metalness: 0.08
+		})
+	);
 	const floor = new THREE.Mesh(floorGeo, floorMat);
 	floor.rotation.x = -Math.PI / 2;
 	scene.add(floor);
 
 	const ceilGeo = track(new THREE.CircleGeometry(R, 160));
 	const ceilMat = track(
-		new THREE.MeshBasicMaterial({ color: '#141416', side: THREE.BackSide })
+		new THREE.MeshStandardMaterial({
+			color: '#1b1b1e',
+			roughness: 0.94,
+			metalness: 0,
+			side: THREE.BackSide
+		})
 	);
 	const ceiling = new THREE.Mesh(ceilGeo, ceilMat);
 	ceiling.rotation.x = -Math.PI / 2;
@@ -102,9 +130,23 @@ export function buildHallRoom(
 	scene.add(ceiling);
 
 	// 3. Architectural Trim — Recessed Shadow-Gap Skirting & Ceiling Cove Reveal
-	const skirtingMat = track(new THREE.MeshBasicMaterial({ color: '#0c0c0e', side: THREE.DoubleSide }));
-	const trimCatchMat = track(new THREE.MeshBasicMaterial({ color: '#2b2b2f', side: THREE.DoubleSide }));
-	const coveGlowMat = track(new THREE.MeshBasicMaterial({ color: '#473f34', side: THREE.DoubleSide }));
+	const skirtingMat = track(
+		new THREE.MeshStandardMaterial({
+			color: '#111114',
+			roughness: 0.72,
+			metalness: 0.08,
+			side: THREE.DoubleSide
+		})
+	);
+	const trimCatchMat = track(
+		new THREE.MeshStandardMaterial({
+			color: '#34343a',
+			roughness: 0.42,
+			metalness: 0.25,
+			side: THREE.DoubleSide
+		})
+	);
+	const coveGlowMat = track(new THREE.MeshBasicMaterial({ color: '#584d3e', side: THREE.DoubleSide }));
 
 	const outerSkirtGeo = track(new THREE.CylinderGeometry(R - 0.014, R - 0.014, 0.16, 160, 1, true));
 	const outerSkirt = new THREE.Mesh(outerSkirtGeo, skirtingMat);
@@ -142,9 +184,15 @@ export function buildHallRoom(
 	const trackRailY = 5.42;
 	const outerTrackR = R - 1.48;
 	const innerTrackR = RIN + 1.48;
-	const trackRailMat = track(new THREE.MeshBasicMaterial({ color: '#111113' }));
-	const rodMat = track(new THREE.MeshBasicMaterial({ color: '#1b1b1e' }));
-	const lampBodyMat = track(new THREE.MeshBasicMaterial({ color: '#141416' }));
+	const trackRailMat = track(
+		new THREE.MeshStandardMaterial({ color: '#17171a', roughness: 0.44, metalness: 0.36 })
+	);
+	const rodMat = track(
+		new THREE.MeshStandardMaterial({ color: '#222226', roughness: 0.42, metalness: 0.4 })
+	);
+	const lampBodyMat = track(
+		new THREE.MeshStandardMaterial({ color: '#18181c', roughness: 0.46, metalness: 0.32 })
+	);
 	const lampLensMat = track(new THREE.MeshBasicMaterial({ color: '#fff3dc' }));
 
 	const outerTrackGeo = track(new THREE.TorusGeometry(outerTrackR, 0.024, 8, 160));
@@ -217,9 +265,15 @@ export function buildHallRoom(
 	const benchCount = 6;
 	const benchRadius = (R + RIN) / 2;
 	const benchTopTex = track(createWoodBenchTexture(THREE, maxAniso));
-	const benchTopMat = track(new THREE.MeshBasicMaterial({ map: benchTopTex }));
-	const benchEdgeMat = track(new THREE.MeshBasicMaterial({ color: '#1e1915' }));
-	const benchLegMat = track(new THREE.MeshBasicMaterial({ color: '#101012' }));
+	const benchTopMat = track(
+		new THREE.MeshStandardMaterial({ map: benchTopTex, roughness: 0.46, metalness: 0.04 })
+	);
+	const benchEdgeMat = track(
+		new THREE.MeshStandardMaterial({ color: '#241e19', roughness: 0.56, metalness: 0.06 })
+	);
+	const benchLegMat = track(
+		new THREE.MeshStandardMaterial({ color: '#16161a', roughness: 0.42, metalness: 0.52 })
+	);
 	const benchShadowTex = track(createShadowTexture(THREE));
 	const benchShadowMat = track(
 		new THREE.MeshBasicMaterial({
@@ -265,5 +319,5 @@ export function buildHallRoom(
 		scene.add(benchGroup);
 	}
 
-	return { innerWall };
+	return { innerWall, trackRailY };
 }

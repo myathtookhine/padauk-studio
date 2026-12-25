@@ -38,10 +38,10 @@ export function createCurvedGlowGeo(
 export interface HallSlotMaterials {
 	glowMat: ThreeTypes.MeshBasicMaterial;
 	shadowMat: ThreeTypes.MeshBasicMaterial;
-	frameMat: ThreeTypes.MeshBasicMaterial;
-	frameTopCatchMat: ThreeTypes.MeshBasicMaterial;
-	innerMatteMat: ThreeTypes.MeshBasicMaterial;
-	placeholderMat: ThreeTypes.MeshBasicMaterial;
+	frameMat: ThreeTypes.MeshStandardMaterial;
+	frameTopCatchMat: ThreeTypes.MeshStandardMaterial;
+	innerMatteMat: ThreeTypes.MeshStandardMaterial;
+	placeholderMat: ThreeTypes.MeshStandardMaterial;
 	hitPadMat: ThreeTypes.MeshBasicMaterial;
 }
 
@@ -55,7 +55,7 @@ export interface MountHallSlotParams {
 	RIN: number;
 	PY: number;
 	materials: HallSlotMaterials;
-	artMaterials: Map<string, ThreeTypes.MeshBasicMaterial>;
+	artMaterials: Map<string, ThreeTypes.MeshStandardMaterial>;
 	labelMaterialMap: Map<string, ThreeTypes.MeshBasicMaterial>;
 	loadedImageDims: Map<string, { w: number; h: number }>;
 	slots: HallSlotMeta[];
@@ -129,8 +129,9 @@ export function mountHallSlot(params: MountHallSlotParams): void {
 	matteMesh.position.set(0, PY, 0.045);
 	group.add(matteMesh);
 
-	// 4. Artwork plane
+	// 4. Artwork plane (with uv1 for recessed-frame ambient occlusion overlay)
 	const printGeo = track(new THREE.PlaneGeometry(pw, ph));
+	printGeo.setAttribute('uv1', printGeo.attributes.uv);
 	const printMat = artMaterials.get(artwork.id) ?? materials.placeholderMat;
 	const printMesh = new THREE.Mesh(printGeo, printMat);
 	printMesh.position.set(0, PY, 0.082);
@@ -193,7 +194,9 @@ export function mountHallSlot(params: MountHallSlotParams): void {
 			matteMesh.geometry = track(new THREE.BoxGeometry(pw + 0.026, ph + 0.026, 0.07));
 
 			printMesh.geometry.dispose();
-			printMesh.geometry = track(new THREE.PlaneGeometry(pw, ph));
+			const nextPrintGeo = track(new THREE.PlaneGeometry(pw, ph));
+			nextPrintGeo.setAttribute('uv1', nextPrintGeo.attributes.uv);
+			printMesh.geometry = nextPrintGeo;
 
 			hitPadMesh.geometry.dispose();
 			hitPadMesh.geometry = track(

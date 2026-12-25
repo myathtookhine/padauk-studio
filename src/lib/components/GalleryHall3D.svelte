@@ -19,9 +19,16 @@
 	import { projectPaintingToRect } from '$lib/studio3d/projection';
 	import { createFullResTextureManager, loadArtworkTexture } from '$lib/studio3d/textureLoader';
 	import { isInteractiveTarget } from '$lib/studio3d/a11y';
-	import { createShadowTexture, createSpotlightTexture } from '$lib/hall3d/textures';
+	import {
+		createCanvasWeaveBumpTexture,
+		createPaintingAoOverlayTexture,
+		createPaintingRoughnessTexture,
+		createShadowTexture,
+		createSpotlightTexture
+	} from '$lib/hall3d/textures';
 	import { drawHallLabelCanvas } from '$lib/hall3d/labels';
 	import { buildHallRoom } from '$lib/hall3d/room';
+	import { createHallLighting } from '$lib/hall3d/lighting';
 	import {
 		applyHallPoseToCamera,
 		getHallFocusPose,
@@ -176,7 +183,8 @@
 
 				renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 				renderer.outputColorSpace = THREE.SRGBColorSpace;
-				renderer.toneMapping = THREE.NoToneMapping;
+				renderer.toneMapping = THREE.ACESFilmicToneMapping;
+				renderer.toneMappingExposure = 1.06;
 				renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
 				renderer.domElement.setAttribute('aria-hidden', 'true');
 				container.appendChild(renderer.domElement);
@@ -213,20 +221,32 @@
 				}
 
 				// Build ring corridor architecture, track lights, and benches
-				const { innerWall } = buildHallRoom(
+				const { innerWall, trackRailY } = buildHallRoom(
 					THREE,
 					scene,
 					{ R, RIN, H, PY, OUTER_SLOTS, INNER_SLOTS, outerAngles, innerAngles, maxAniso },
 					track
 				);
 
-				// Shared artwork materials & textures
+				// Realistic museum lighting system (tracks overhead fixtures & focused painting)
+				const hallLighting = createHallLighting(
+					THREE,
+					scene,
+					{ R, RIN, PY, trackRailY, outerAngles, innerAngles },
+					track
+				);
+
+				// Shared artwork materials & natural canvas surface textures
 				const glowTex = track(createSpotlightTexture(THREE));
 				const shadowTex = track(createShadowTexture(THREE));
+				const canvasBumpTex = track(createCanvasWeaveBumpTexture(THREE, maxAniso));
+				const canvasRoughTex = track(createPaintingRoughnessTexture(THREE, maxAniso));
+				const paintingAoTex = track(createPaintingAoOverlayTexture(THREE));
 				const glowMat = track(
 					new THREE.MeshBasicMaterial({
 						map: glowTex,
 						transparent: true,
+						opacity: 0.72,
 						depthWrite: false,
 						fog: true
 					})
@@ -238,10 +258,18 @@
 						depthWrite: false
 					})
 				);
-				const frameMat = track(new THREE.MeshBasicMaterial({ color: '#131315' }));
-				const frameTopCatchMat = track(new THREE.MeshBasicMaterial({ color: '#33302c' }));
-				const innerMatteMat = track(new THREE.MeshBasicMaterial({ color: '#09090a' }));
-				const placeholderMat = track(new THREE.MeshBasicMaterial({ color: '#242424' }));
+				const frameMat = track(
+					new THREE.MeshStandardMaterial({ color: '#18181b', roughness: 0.52, metalness: 0.14 })
+				);
+				const frameTopCatchMat = track(
+					new THREE.MeshStandardMaterial({ color: '#3b3732', roughness: 0.3, metalness: 0.28 })
+				);
+				const innerMatteMat = track(
+					new THREE.MeshStandardMaterial({ color: '#0e0e10', roughness: 0.94, metalness: 0 })
+				);
+				const placeholderMat = track(
+					new THREE.MeshStandardMaterial({ color: '#2a2825', roughness: 0.85, metalness: 0.02 })
+				);
 				const hitPadMat = track(
 					new THREE.MeshBasicMaterial({
 						transparent: true,
@@ -260,7 +288,7 @@
 				const walkMaxDim = isSmallScreen ? 768 : 1024;
 				const fullResManager = createFullResTextureManager(THREE, maxAniso, () => requestRender());
 
-				const artMaterials = new Map<string, ThreeTypes.MeshBasicMaterial>();
+				const artMaterials = new Map<string, ThreeTypes.MeshStandardMaterial>();
 				const labelEntries: Array<{
 					artwork: Artwork;
 					canvas: HTMLCanvasElement;
@@ -345,7 +373,18 @@
 						continue;
 					}
 
-					const mat = track(new THREE.MeshBasicMaterial({ color: '#262626' }));
+					const mat = track(
+						new THREE.MeshStandardMaterial({
+							color: '#2c2925',
+							roughness: 0.82,
+							metalness: 0.02,
+							bumpMap: canvasBumpTex,
+							bumpScale: 0.007,
+							roughnessMap: canvasRoughTex,
+							aoMap: paintingAoTex,
+							aoMapIntensity: 0.54
+						})
+					);
 					artMaterials.set(art.id, mat);
 
 					loadArtworkTexture(THREE, coverUrl, { maxDimension: walkMaxDim, anisotropy: maxAniso })
@@ -356,7 +395,7 @@
 							}
 							track(tex);
 							mat.map = tex;
-							mat.color.set('#ffffff');
+							mat.color.set('#faf6ef');
 							mat.needsUpdate = true;
 
 							loadedImageDims.set(art.id, { w: naturalWidth, h: naturalHeight });
@@ -517,7 +556,10 @@
 				let glideFrom: HallCameraPose = { ...pose };
 				let glideTo: HallCameraPose = { ...pose };
 
-				const applyPoseToCamera = (p: HallCameraPose) => applyHallPoseToCamera(camera, p);
+				const applyPoseToCamera = (p: HallCameraPose) => {
+					applyHallPoseToCamera(camera, p);
+					hallLighting.update(p.th, focusedSlot);
+				};
 
 				const projectSlotRect = (slot: HallSlotMeta): FlyerRect | null =>
 					projectPaintingToRect(THREE, slot.mesh, slot.pw, slot.ph, camera, renderer.domElement);
@@ -1195,6 +1237,16 @@
 		<!-- Bottom Right View Toggle -->
 		<div class={['hall-controls-right', focusedArtwork && 'hall-mobile-hidden']}>
 			<div class="view-toggle" role="group" aria-label="Gallery view mode">
+				<button
+					type="button"
+					class="view-toggle__btn view-toggle__btn--active"
+					aria-pressed="true"
+					aria-label={i18n.t.gallery.viewHall}
+					title={i18n.t.gallery.viewHall}
+				>
+					<Cube size={15} weight="bold" />
+					<span>{i18n.t.gallery.viewHall}</span>
+				</button>
 				{#if onSwitchToStudio}
 					<button
 						type="button"
@@ -1208,16 +1260,6 @@
 						<span>{i18n.t.gallery.viewStudio}</span>
 					</button>
 				{/if}
-				<button
-					type="button"
-					class="view-toggle__btn view-toggle__btn--active"
-					aria-pressed="true"
-					aria-label={i18n.t.gallery.viewHall}
-					title={i18n.t.gallery.viewHall}
-				>
-					<Cube size={15} weight="bold" />
-					<span>{i18n.t.gallery.viewHall}</span>
-				</button>
 				<button
 					type="button"
 					class="view-toggle__btn"

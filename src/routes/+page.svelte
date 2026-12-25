@@ -304,20 +304,6 @@
 
 	{#if artworks.length > 0 && (enableStudio || enableGallery)}
 		<div class="grid-view-toggle" role="group" aria-label="Gallery view mode">
-			{#if enableStudio}
-				<button
-					type="button"
-					class="view-toggle__btn"
-					aria-pressed="false"
-					aria-label={i18n.t.gallery.viewStudio}
-					title={i18n.t.gallery.viewStudio}
-					onpointerenter={preloadThreeModule}
-					onclick={() => switchViewMode('studio')}
-				>
-					<HouseLine size={16} weight="bold" />
-					<span>{i18n.t.gallery.viewStudio}</span>
-				</button>
-			{/if}
 			{#if enableGallery}
 				<button
 					type="button"
@@ -330,6 +316,20 @@
 				>
 					<Cube size={16} weight="bold" />
 					<span>{i18n.t.gallery.viewHall}</span>
+				</button>
+			{/if}
+			{#if enableStudio}
+				<button
+					type="button"
+					class="view-toggle__btn"
+					aria-pressed="false"
+					aria-label={i18n.t.gallery.viewStudio}
+					title={i18n.t.gallery.viewStudio}
+					onpointerenter={preloadThreeModule}
+					onclick={() => switchViewMode('studio')}
+				>
+					<HouseLine size={16} weight="bold" />
+					<span>{i18n.t.gallery.viewStudio}</span>
 				</button>
 			{/if}
 			<button

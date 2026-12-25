@@ -208,9 +208,9 @@ export function createSpotlightTexture(THREE: THREEModule): ThreeTypes.CanvasTex
 		ctx.translate(128, 168);
 		ctx.scale(0.95, 1.45);
 		const grad = ctx.createRadialGradient(0, 0, 6, 0, 0, 132);
-		grad.addColorStop(0, 'rgba(255, 245, 226, 0.42)');
-		grad.addColorStop(0.28, 'rgba(255, 236, 204, 0.24)');
-		grad.addColorStop(0.62, 'rgba(255, 224, 178, 0.08)');
+		grad.addColorStop(0, 'rgba(255, 244, 224, 0.24)');
+		grad.addColorStop(0.32, 'rgba(255, 234, 200, 0.13)');
+		grad.addColorStop(0.65, 'rgba(255, 222, 174, 0.045)');
 		grad.addColorStop(1, 'rgba(255, 218, 168, 0)');
 		ctx.fillStyle = grad;
 		ctx.fillRect(-132, -168, 264, 512);
@@ -229,6 +229,191 @@ export function createSpotlightTexture(THREE: THREEModule): ThreeTypes.CanvasTex
 	}
 	const tex = new THREE.CanvasTexture(canvas);
 	tex.colorSpace = THREE.SRGBColorSpace;
+	tex.needsUpdate = true;
+	return tex;
+}
+
+/** Subtle mineral plaster bump map so track spotlights rake naturally across curved walls. */
+export function createPlasterBumpTexture(
+	THREE: THREEModule,
+	repeatX: number,
+	anisotropy: number
+): ThreeTypes.CanvasTexture {
+	const size = 256;
+	const canvas = document.createElement('canvas');
+	canvas.width = size;
+	canvas.height = size;
+	const ctx = canvas.getContext('2d');
+	if (ctx) {
+		ctx.fillStyle = '#808080';
+		ctx.fillRect(0, 0, size, size);
+		const img = ctx.getImageData(0, 0, size, size);
+		const data = img.data;
+		let seed = 9187;
+		for (let i = 0; i < data.length; i += 4) {
+			seed = (seed * 1664525 + 1013904223) >>> 0;
+			const v = 128 + Math.round(((seed >>> 24) / 255 - 0.5) * 34);
+			data[i] = v;
+			data[i + 1] = v;
+			data[i + 2] = v;
+			data[i + 3] = 255;
+		}
+		ctx.putImageData(img, 0, 0);
+	}
+	const tex = new THREE.CanvasTexture(canvas);
+	tex.wrapS = THREE.RepeatWrapping;
+	tex.wrapT = THREE.RepeatWrapping;
+	tex.repeat.set(repeatX, 2);
+	tex.anisotropy = anisotropy;
+	tex.needsUpdate = true;
+	return tex;
+}
+
+/**
+ * Fine woven artist-canvas bump texture so overhead museum spotlights catch
+ * subtle linen weave grain across every painting naturally.
+ */
+export function createCanvasWeaveBumpTexture(
+	THREE: THREEModule,
+	anisotropy: number
+): ThreeTypes.CanvasTexture {
+	const size = 256;
+	const canvas = document.createElement('canvas');
+	canvas.width = size;
+	canvas.height = size;
+	const ctx = canvas.getContext('2d');
+	if (ctx) {
+		ctx.fillStyle = '#808080';
+		ctx.fillRect(0, 0, size, size);
+
+		// Fine warp & weft linen threads
+		for (let y = 0; y < size; y += 2) {
+			ctx.fillStyle = y % 4 === 0 ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.12)';
+			ctx.fillRect(0, y, size, 1);
+		}
+		for (let x = 0; x < size; x += 2) {
+			ctx.fillStyle = x % 4 === 0 ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.11)';
+			ctx.fillRect(x, 0, 1, size);
+		}
+
+		// Organic painterly micro-texture variation
+		const img = ctx.getImageData(0, 0, size, size);
+		const data = img.data;
+		let seed = 2027;
+		for (let i = 0; i < data.length; i += 4) {
+			seed = (seed * 1664525 + 1013904223) >>> 0;
+			const n = ((seed >>> 24) / 255 - 0.5) * 18;
+			const v = Math.max(0, Math.min(255, Math.round(data[i] + n)));
+			data[i] = v;
+			data[i + 1] = v;
+			data[i + 2] = v;
+		}
+		ctx.putImageData(img, 0, 0);
+	}
+	const tex = new THREE.CanvasTexture(canvas);
+	tex.wrapS = THREE.RepeatWrapping;
+	tex.wrapT = THREE.RepeatWrapping;
+	tex.repeat.set(3.5, 3.5);
+	tex.anisotropy = anisotropy;
+	tex.needsUpdate = true;
+	return tex;
+}
+
+/**
+ * Subtle satin-varnish roughness map (0.68..0.88) so paintings pick up a gentle,
+ * realistic painterly sheen under the overhead track spotlights as the camera moves.
+ */
+export function createPaintingRoughnessTexture(
+	THREE: THREEModule,
+	anisotropy: number
+): ThreeTypes.CanvasTexture {
+	const size = 256;
+	const canvas = document.createElement('canvas');
+	canvas.width = size;
+	canvas.height = size;
+	const ctx = canvas.getContext('2d');
+	if (ctx) {
+		ctx.fillStyle = 'rgb(202, 202, 202)'; // ~0.79 base roughness
+		ctx.fillRect(0, 0, size, size);
+
+		// Soft organic brushstroke varnish variation
+		for (let i = 0; i < 90; i++) {
+			const x = (i * 83 + 17) % size;
+			const y = (i * 127 + 41) % size;
+			const rx = 18 + (i % 34);
+			const ry = 8 + (i % 16);
+			const g = ctx.createRadialGradient(x, y, 2, x, y, rx);
+			g.addColorStop(0, i % 2 === 0 ? 'rgba(170, 170, 170, 0.28)' : 'rgba(228, 228, 228, 0.25)');
+			g.addColorStop(1, 'rgba(202, 202, 202, 0)');
+			ctx.save();
+			ctx.translate(x, y);
+			ctx.rotate((i % 7) * 0.45);
+			ctx.scale(1, ry / rx);
+			ctx.fillStyle = g;
+			ctx.beginPath();
+			ctx.arc(0, 0, rx, 0, Math.PI * 2);
+			ctx.fill();
+			ctx.restore();
+		}
+	}
+	const tex = new THREE.CanvasTexture(canvas);
+	tex.wrapS = THREE.RepeatWrapping;
+	tex.wrapT = THREE.RepeatWrapping;
+	tex.repeat.set(2, 2);
+	tex.anisotropy = anisotropy;
+	tex.needsUpdate = true;
+	return tex;
+}
+
+/**
+ * Natural recessed-frame ambient occlusion & top-lit falloff overlay texture (aoMap).
+ * Grounds every painting inside its matte-black museum frame with soft lip shadow
+ * and gentle overhead directional light falloff.
+ */
+export function createPaintingAoOverlayTexture(THREE: THREEModule): ThreeTypes.CanvasTexture {
+	const size = 256;
+	const canvas = document.createElement('canvas');
+	canvas.width = size;
+	canvas.height = size;
+	const ctx = canvas.getContext('2d');
+	if (ctx) {
+		// Base full illumination with subtle overhead directional falloff toward bottom
+		const baseGrad = ctx.createLinearGradient(0, 0, 0, size);
+		baseGrad.addColorStop(0, '#f0f0f0');
+		baseGrad.addColorStop(0.22, '#ffffff');
+		baseGrad.addColorStop(0.75, '#f2f2f2');
+		baseGrad.addColorStop(1, '#dfdfdf');
+		ctx.fillStyle = baseGrad;
+		ctx.fillRect(0, 0, size, size);
+
+		// Subtle top overhang shadow from the museum frame lip under overhead track light
+		const topLip = ctx.createLinearGradient(0, 0, 0, 26);
+		topLip.addColorStop(0, 'rgba(0, 0, 0, 0.34)');
+		topLip.addColorStop(0.45, 'rgba(0, 0, 0, 0.11)');
+		topLip.addColorStop(1, 'rgba(0, 0, 0, 0)');
+		ctx.fillStyle = topLip;
+		ctx.fillRect(0, 0, size, 26);
+
+		// Gentle inner-edge shadow along left, right, and bottom frame recesses
+		const leftLip = ctx.createLinearGradient(0, 0, 18, 0);
+		leftLip.addColorStop(0, 'rgba(0, 0, 0, 0.22)');
+		leftLip.addColorStop(1, 'rgba(0, 0, 0, 0)');
+		ctx.fillStyle = leftLip;
+		ctx.fillRect(0, 0, 18, size);
+
+		const rightLip = ctx.createLinearGradient(size, 0, size - 18, 0);
+		rightLip.addColorStop(0, 'rgba(0, 0, 0, 0.22)');
+		rightLip.addColorStop(1, 'rgba(0, 0, 0, 0)');
+		ctx.fillStyle = rightLip;
+		ctx.fillRect(size - 18, 0, 18, size);
+
+		const bottomLip = ctx.createLinearGradient(0, size, 0, size - 18);
+		bottomLip.addColorStop(0, 'rgba(0, 0, 0, 0.20)');
+		bottomLip.addColorStop(1, 'rgba(0, 0, 0, 0)');
+		ctx.fillStyle = bottomLip;
+		ctx.fillRect(0, size - 18, size, 18);
+	}
+	const tex = new THREE.CanvasTexture(canvas);
 	tex.needsUpdate = true;
 	return tex;
 }
