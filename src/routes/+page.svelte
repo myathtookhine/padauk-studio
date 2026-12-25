@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { browser } from '$app/environment';
 	import Images from 'phosphor-svelte/lib/Images';
-	import Cube from 'phosphor-svelte/lib/Cube';
-	import HouseLine from 'phosphor-svelte/lib/HouseLine';
+	import Buildings from 'phosphor-svelte/lib/Buildings';
+	import Palette from 'phosphor-svelte/lib/Palette';
 	import SquaresFour from 'phosphor-svelte/lib/SquaresFour';
 	import MasonryGrid from '$components/MasonryGrid.svelte';
 	import GalleryHall3D from '$components/GalleryHall3D.svelte';
@@ -304,20 +304,6 @@
 
 	{#if artworks.length > 0 && (enableStudio || enableGallery)}
 		<div class="grid-view-toggle" role="group" aria-label="Gallery view mode">
-			{#if enableStudio}
-				<button
-					type="button"
-					class="view-toggle__btn"
-					aria-pressed="false"
-					aria-label={i18n.t.gallery.viewStudio}
-					title={i18n.t.gallery.viewStudio}
-					onpointerenter={preloadThreeModule}
-					onclick={() => switchViewMode('studio')}
-				>
-					<HouseLine size={16} weight="bold" />
-					<span>{i18n.t.gallery.viewStudio}</span>
-				</button>
-			{/if}
 			{#if enableGallery}
 				<button
 					type="button"
@@ -328,8 +314,22 @@
 					onpointerenter={preloadThreeModule}
 					onclick={() => switchViewMode('hall')}
 				>
-					<Cube size={16} weight="bold" />
+					<Buildings size={16} weight="bold" />
 					<span>{i18n.t.gallery.viewHall}</span>
+				</button>
+			{/if}
+			{#if enableStudio}
+				<button
+					type="button"
+					class="view-toggle__btn"
+					aria-pressed="false"
+					aria-label={i18n.t.gallery.viewStudio}
+					title={i18n.t.gallery.viewStudio}
+					onpointerenter={preloadThreeModule}
+					onclick={() => switchViewMode('studio')}
+				>
+					<Palette size={16} weight="bold" />
+					<span>{i18n.t.gallery.viewStudio}</span>
 				</button>
 			{/if}
 			<button

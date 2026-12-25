@@ -1,29 +1,37 @@
 <script lang="ts">
+	import { scale, fade } from 'svelte/transition';
+	import { cubicOut } from 'svelte/easing';
 	import { browser } from '$app/environment';
 	import { goto } from '$app/navigation';
 	import ArrowUpRight from 'phosphor-svelte/lib/ArrowUpRight';
-	import Cube from 'phosphor-svelte/lib/Cube';
-	import HouseLine from 'phosphor-svelte/lib/HouseLine';
-	import Pause from 'phosphor-svelte/lib/Pause';
+	import Buildings from 'phosphor-svelte/lib/Buildings';
+	import Footprints from 'phosphor-svelte/lib/Footprints';
+	import HandSwipeLeft from 'phosphor-svelte/lib/HandSwipeLeft';
+	import Info from 'phosphor-svelte/lib/Info';
+	import MagnifyingGlassPlus from 'phosphor-svelte/lib/MagnifyingGlassPlus';
+	import Palette from 'phosphor-svelte/lib/Palette';
 	import Play from 'phosphor-svelte/lib/Play';
-	import Question from 'phosphor-svelte/lib/Question';
 	import SquaresFour from 'phosphor-svelte/lib/SquaresFour';
 	import X from 'phosphor-svelte/lib/X';
-	import BrandLogo from '$components/BrandLogo.svelte';
+	import AudioToneVisualizer from '$components/AudioToneVisualizer.svelte';
 	import { i18n } from '$lib/i18n/index.svelte';
 	import { galleryView, type GalleryViewMode } from '$lib/stores/galleryView.svelte';
 	import { studioLofi } from '$lib/stores/studioLofi.svelte';
 	import { artworkTransition, type FlyerRect } from '$lib/stores/artworkTransition.svelte';
 	import { isUntitledArtwork } from '$lib/utils/artwork';
 	import { hasStoredImageDimensions } from '$lib/studio3d/sizing';
+	import { projectPaintingToRect } from '$lib/studio3d/projection';
+	import { createFullResTextureManager, loadArtworkTexture } from '$lib/studio3d/textureLoader';
 	import { buildStudioRoom } from '$lib/studio3d/room';
 	import { buildStudioProps } from '$lib/studio3d/props';
 	import {
 		buildStudioArtworks,
 		computeFocusPose,
 		MAX_STUDIO_ARTWORKS,
+		selectStudioArtworks,
 		type StudioArtworkSlot
 	} from '$lib/studio3d/placements';
+	import { isInteractiveTarget, trapDialogFocus } from '$lib/studio3d/a11y';
 	import {
 		createInitialNavState,
 		EYE_HEIGHT,
@@ -37,9 +45,6 @@
 	} from '$lib/studio3d/navigation';
 	import type { Artwork } from '$types/studio';
 	import type * as ThreeTypes from 'three';
-
-	const HELP_SEEN_KEY = 'padauk_home_studio_help_seen_v1';
-	const WELCOME_MESSAGE = 'Warmly welcome to Padauk Studio';
 
 	interface Props {
 		artworks: Artwork[];
@@ -66,40 +71,37 @@
 	let doodleColor = $state('#fab304');
 	let isDoodling = false;
 	let helpOpen = $state(false);
-	let typedWelcome = $state('');
-	let welcomeDone = $state(false);
+	let blankDialogEl = $state<HTMLDivElement | null>(null);
+	let keyboardFocusedTitle = $state('');
+
+	const displayedArtworks = $derived(
+		selectStudioArtworks(
+			artworks,
+			artworkTransition.active?.direction === 'to-hall'
+				? artworkTransition.active.artworkId
+				: galleryView.lastArtworkId
+		)
+	);
+
+	function getArtworkTitle(art: Artwork): string {
+		return isUntitledArtwork(art) ? i18n.t.gallery.untitled : i18n.pick(art.title_en, art.title_my);
+	}
 
 	$effect(() => {
-		if (!helpOpen) {
-			typedWelcome = '';
-			welcomeDone = false;
-			return;
-		}
-
-		const reduced =
-			browser && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-		if (reduced) {
-			typedWelcome = WELCOME_MESSAGE;
-			welcomeDone = true;
-			return;
-		}
-
-		typedWelcome = '';
-		welcomeDone = false;
-		let idx = 0;
-		const timer = setInterval(() => {
-			idx += 1;
-			typedWelcome = WELCOME_MESSAGE.slice(0, idx);
-			if (idx >= WELCOME_MESSAGE.length) {
-				clearInterval(timer);
-				setTimeout(() => {
-					welcomeDone = true;
-				}, 180);
-			}
-		}, 42);
-
-		return () => clearInterval(timer);
+		if (!browser || !blankCanvasOpen || !blankDialogEl) return;
+		return trapDialogFocus(blankDialogEl, () => {
+			blankCanvasOpen = false;
+		});
 	});
+
+	function openTour() {
+		helpOpen = true;
+		galleryView.markStudioTourShown();
+	}
+
+	function closeTour() {
+		helpOpen = false;
+	}
 
 	const DOODLE_COLORS = ['#fab304', '#d64531', '#2b5da8', '#3a6b4c', '#26221e'];
 
@@ -176,6 +178,17 @@
 	);
 	let stepBackFn: (() => void) | null = null;
 	let openFocusedFn: (() => void) | null = null;
+	let focusByIdFn: ((id: string) => void) | null = null;
+	let clearPressedKeysFn: (() => void) | null = null;
+	let syncRenderLoopFn: (() => void) | null = null;
+
+	$effect(() => {
+		const dialogCovering = blankCanvasOpen;
+		if (dialogCovering) {
+			clearPressedKeysFn?.();
+		}
+		syncRenderLoopFn?.();
+	});
 
 	// Play cozy studio lofi while in Home Studio mode and fade out when leaving
 	$effect(() => {
@@ -185,15 +198,10 @@
 		};
 	});
 
-	function dismissHelp() {
-		helpOpen = false;
-		if (browser) {
-			try {
-				sessionStorage.setItem(HELP_SEEN_KEY, '1');
-			} catch {
-				// Ignore storage errors
-			}
-		}
+	// Trigger glassmorphism tour overlay once per page load (replays on full page reload)
+	function maybeStartFirstVisitTour() {
+		if (!browser || galleryView.studioTourShown) return;
+		openTour();
 	}
 
 	function openArtworkDetail(art: Artwork, fromRect?: FlyerRect | null) {
@@ -279,6 +287,19 @@
 				const height = container.clientHeight || window.innerHeight;
 				isSmallScreen = width < 768;
 
+				let requestRender = () => {};
+				const reducedMq = window.matchMedia('(prefers-reduced-motion: reduce)');
+				let prefersReducedMotion = reducedMq.matches;
+				const handleReducedMotionChange = (e: MediaQueryListEvent) => {
+					prefersReducedMotion = e.matches;
+					if (prefersReducedMotion) {
+						ringAge = 1;
+						ringMat.opacity = 0;
+					}
+					requestRender();
+				};
+				reducedMq.addEventListener('change', handleReducedMotionChange);
+
 				const scene = new THREE.Scene();
 				partialScene = scene;
 				scene.background = new THREE.Color(0xc5ced4);
@@ -299,6 +320,7 @@
 				renderer.toneMapping = THREE.ACESFilmicToneMapping;
 				renderer.toneMappingExposure = 0.84;
 				renderer.outputColorSpace = THREE.SRGBColorSpace;
+				renderer.domElement.setAttribute('aria-hidden', 'true');
 				container.appendChild(renderer.domElement);
 
 				const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -339,13 +361,13 @@
 				scene.add(walkRing);
 				let ringAge = 1;
 
-				// Navigation & Focus State
-				const nav: NavState = createInitialNavState();
+				// Navigation & Focus State (tailored loading angle for desktop vs mobile portrait)
+				const nav: NavState = createInitialNavState(isSmallScreen && height > width);
 				let focusedSlot: StudioArtworkSlot | null = null;
 				let preFocusNav: { x: number; y: number; z: number; yaw: number; pitch: number } | null = null;
 
-				// Restore last viewed artwork position when returning from detail page
-				if (restoreId) {
+				// Restore last viewed artwork position only when returning from the artwork detail page
+				if (incomingReturn && restoreId) {
 					const matched = slots.find((s) => s.artwork.id === restoreId);
 					if (matched) {
 						const pose = computeFocusPose(matched, camera.fov, width / height);
@@ -354,17 +376,15 @@
 						nav.z = nav.targetZ = pose.z;
 						nav.yaw = nav.targetYaw = pose.yaw;
 						nav.pitch = nav.targetPitch = pose.pitch;
-						if (incomingReturn) {
-							focusedSlot = matched;
-							focusedArtwork = matched.artwork;
-							preFocusNav = {
-								x: 0.2,
-								y: EYE_HEIGHT,
-								z: 2.35,
-								yaw: pose.yaw,
-								pitch: -0.04
-							};
-						}
+						focusedSlot = matched;
+						focusedArtwork = matched.artwork;
+						preFocusNav = {
+							x: 0.2,
+							y: EYE_HEIGHT,
+							z: 2.35,
+							yaw: pose.yaw,
+							pitch: -0.04
+						};
 					}
 				}
 
@@ -375,42 +395,10 @@
 				syncCamera();
 
 				// Project a 3D painting's corners to a 2D viewport rect for seamless flyer transitions
-				const projectSlotRect = (slot: StudioArtworkSlot): FlyerRect | null => {
-					const canvasRect = renderer.domElement.getBoundingClientRect();
-					if (canvasRect.width < 10 || canvasRect.height < 10) return null;
+				const projectSlotRect = (slot: StudioArtworkSlot): FlyerRect | null =>
+					projectPaintingToRect(THREE, slot.mesh, slot.pw, slot.ph, camera, renderer.domElement);
 
-					camera.updateMatrixWorld(true);
-					slot.mesh.updateMatrixWorld(true);
-					const hw = slot.pw / 2;
-					const hh = slot.ph / 2;
-					const corners = [
-						new THREE.Vector3(-hw, -hh, 0),
-						new THREE.Vector3(hw, -hh, 0),
-						new THREE.Vector3(hw, hh, 0),
-						new THREE.Vector3(-hw, hh, 0)
-					];
-
-					let minX = Infinity;
-					let maxX = -Infinity;
-					let minY = Infinity;
-					let maxY = -Infinity;
-
-					for (const c of corners) {
-						c.applyMatrix4(slot.mesh.matrixWorld);
-						c.project(camera);
-						const sx = canvasRect.left + ((c.x + 1) / 2) * canvasRect.width;
-						const sy = canvasRect.top + ((1 - c.y) / 2) * canvasRect.height;
-						minX = Math.min(minX, sx);
-						maxX = Math.max(maxX, sx);
-						minY = Math.min(minY, sy);
-						maxY = Math.max(maxY, sy);
-					}
-
-					const w = maxX - minX;
-					const h = maxY - minY;
-					if (!Number.isFinite(w) || !Number.isFinite(h) || w < 12 || h < 12) return null;
-					return { left: minX, top: minY, width: w, height: h };
-				};
+				const fullResManager = createFullResTextureManager(THREE, maxAniso, () => requestRender());
 
 				const focusOnSlot = (slot: StudioArtworkSlot) => {
 					if (!focusedSlot) {
@@ -432,6 +420,13 @@
 					nav.targetZ = pose.z;
 					nav.targetYaw = pose.yaw;
 					nav.targetPitch = pose.pitch;
+					requestRender();
+
+					const coverUrl = slot.artwork.images?.[0]?.url;
+					const mat = materialsByArtworkId.get(slot.artwork.id);
+					if (coverUrl && mat) {
+						fullResManager.upgrade(slot.artwork.id, coverUrl, mat);
+					}
 				};
 
 				const exitFocus = () => {
@@ -440,6 +435,7 @@
 					focusedArtwork = null;
 					peekingBalcony = false;
 					cursorPillVisible = false;
+					fullResManager.release();
 					if (preFocusNav) {
 						nav.targetX = preFocusNav.x;
 						nav.targetY = EYE_HEIGHT;
@@ -450,6 +446,7 @@
 						nav.targetY = EYE_HEIGHT;
 						nav.targetPitch = -0.04;
 					}
+					requestRender();
 				};
 
 				const peekBalcony = () => {
@@ -464,12 +461,14 @@
 					}
 					focusedSlot = null;
 					focusedArtwork = null;
+					fullResManager.release();
 					peekingBalcony = true;
 					nav.targetX = 0;
 					nav.targetY = 1.62;
 					nav.targetZ = -3.62;
 					nav.targetYaw = 0;
 					nav.targetPitch = -0.22;
+					requestRender();
 				};
 
 				stepBackFn = exitFocus;
@@ -478,12 +477,20 @@
 					const rect = projectSlotRect(focusedSlot);
 					openArtworkDetail(focusedSlot.artwork, rect);
 				};
+				focusByIdFn = (id: string) => {
+					const matched = slots.find((s) => s.artwork.id === id);
+					if (matched) focusOnSlot(matched);
+				};
 
-				// Progressive artwork texture loading (only for artworks placed in Studio)
-				const loader = new THREE.TextureLoader();
-				loader.setCrossOrigin('anonymous');
+				// Progressive downscaled artwork texture loading (returning artwork loaded FIRST)
+				const walkMaxDim = isSmallScreen ? 768 : 1024;
+				const orderedSlots = [...slots].sort((a, b) => {
+					if (restoreId && a.artwork.id === restoreId) return -1;
+					if (restoreId && b.artwork.id === restoreId) return 1;
+					return 0;
+				});
 				const uniqueUrls = new Map<string, string>();
-				for (const slot of slots) {
+				for (const slot of orderedSlots) {
 					const url = slot.artwork.images?.[0]?.url;
 					if (url) uniqueUrls.set(slot.artwork.id, url);
 				}
@@ -491,6 +498,7 @@
 				totalTextures = uniqueUrls.size;
 				loadedTextures = 0;
 				let revealed = false;
+				let returningTextureLoaded = !incomingReturn || !restoreId || !uniqueUrls.has(restoreId);
 
 				const revealScene = () => {
 					if (revealed || disposed) return;
@@ -510,15 +518,9 @@
 						}
 					}
 
-					// Show first-visit instructions once per session (unless returning from detail)
-					if (!incomingReturn && browser) {
-						try {
-							if (!sessionStorage.getItem(HELP_SEEN_KEY)) {
-								helpOpen = true;
-							}
-						} catch {
-							// Ignore storage errors
-						}
+					// Show brief plain icon+text tour once per session (unless returning from detail)
+					if (!incomingReturn) {
+						maybeStartFirstVisitTour();
 					}
 				};
 
@@ -534,23 +536,26 @@
 					revealScene();
 				} else {
 					const revealThreshold = Math.min(uniqueUrls.size, 4);
-					const onTexDone = () => {
+					const onTexDone = (artId: string) => {
 						loadedTextures += 1;
-						if (loadedTextures >= revealThreshold || loadedTextures >= uniqueUrls.size) {
+						if (restoreId && artId === restoreId) {
+							returningTextureLoaded = true;
+						}
+						if (
+							returningTextureLoaded &&
+							(loadedTextures >= revealThreshold || loadedTextures >= uniqueUrls.size)
+						) {
 							revealScene();
 						}
 					};
 
 					for (const [artId, url] of uniqueUrls.entries()) {
-						loader.load(
-							url,
-							(tex) => {
+						loadArtworkTexture(THREE, url, { maxDimension: walkMaxDim, anisotropy: maxAniso })
+							.then(({ texture: tex, naturalWidth, naturalHeight }) => {
 								if (disposed) {
 									tex.dispose();
 									return;
 								}
-								tex.colorSpace = THREE.SRGBColorSpace;
-								tex.anisotropy = maxAniso;
 								const mat = materialsByArtworkId.get(artId);
 								if (mat) {
 									mat.map = tex;
@@ -558,34 +563,34 @@
 									mat.color.setHex(0xded6ca);
 									mat.needsUpdate = true;
 								}
-								const texImg = tex.image as { width?: number; height?: number } | undefined;
-								if (texImg?.width && texImg?.height) {
-									const slot = slots.find((s) => s.artwork.id === artId);
-									if (slot) {
-										const stored = slot.artwork.images?.[0];
-										const missingStored = !hasStoredImageDimensions(stored?.width, stored?.height);
-										const trueRatio = texImg.width / texImg.height;
-										const currentRatio = slot.pw / Math.max(0.001, slot.ph);
-										if (missingStored || Math.abs(currentRatio - trueRatio) / trueRatio > 0.01) {
-											slot.resizeToDimensions(texImg.width, texImg.height);
-											if (focusedSlot && focusedSlot.artwork.id === artId) {
-												const pose = computeFocusPose(slot, camera.fov, camera.aspect);
-												nav.targetX = pose.x;
-												nav.targetY = pose.y;
-												nav.targetZ = pose.z;
-												nav.targetYaw = pose.yaw;
-												nav.targetPitch = pose.pitch;
-											}
+								const slot = slots.find((s) => s.artwork.id === artId);
+								if (slot) {
+									const stored = slot.artwork.images?.[0];
+									const missingStored = !hasStoredImageDimensions(stored?.width, stored?.height);
+									const trueRatio = naturalWidth / naturalHeight;
+									const currentRatio = slot.pw / Math.max(0.001, slot.ph);
+									if (missingStored || Math.abs(currentRatio - trueRatio) / trueRatio > 0.01) {
+										slot.resizeToDimensions(naturalWidth, naturalHeight);
+										if (focusedSlot && focusedSlot.artwork.id === artId) {
+											const pose = computeFocusPose(slot, camera.fov, camera.aspect);
+											nav.targetX = pose.x;
+											nav.targetY = pose.y;
+											nav.targetZ = pose.z;
+											nav.targetYaw = pose.yaw;
+											nav.targetPitch = pose.pitch;
 										}
 									}
 								}
-								onTexDone();
-							},
-							undefined,
-							() => {
-								onTexDone();
-							}
-						);
+								// If already focused on this artwork (e.g. returning from detail), upgrade to full-res
+								if (focusedSlot && focusedSlot.artwork.id === artId && mat) {
+									fullResManager.upgrade(artId, url, mat);
+								}
+								requestRender();
+								onTexDone(artId);
+							})
+							.catch(() => {
+								onTexDone(artId);
+							});
 					}
 				}
 
@@ -595,6 +600,7 @@
 				const pressedKeys = new Set<string>();
 
 				let dragging = false;
+				let activePointerId: number | null = null;
 				let lastPointerX = 0;
 				let lastPointerY = 0;
 				let movedDistance = 0;
@@ -607,8 +613,10 @@
 
 				const handlePointerDown = (e: PointerEvent) => {
 					if (helpOpen || blankCanvasOpen) return;
+					if (!e.isPrimary || activePointerId !== null) return;
 					if (e.pointerType === 'mouse' && e.button !== 0) return;
 					dragging = true;
+					activePointerId = e.pointerId;
 					isDragging = true;
 					lastPointerX = e.clientX;
 					lastPointerY = e.clientY;
@@ -620,19 +628,24 @@
 					if (helpOpen || blankCanvasOpen) return;
 
 					if (dragging) {
+						if (e.pointerId !== activePointerId) return;
 						const dx = e.clientX - lastPointerX;
 						const dy = e.clientY - lastPointerY;
 						lastPointerX = e.clientX;
 						lastPointerY = e.clientY;
 						movedDistance += Math.hypot(dx, dy);
 
-						// Exit focus smoothly if user starts looking around
+						// Exit focus smoothly if user starts looking around, gliding to nearest free standing spot
 						if (focusedSlot && movedDistance > 16) {
 							focusedSlot = null;
 							focusedArtwork = null;
 							preFocusNav = null;
+							const freePos = resolveStudioCollision(nav.targetX, nav.targetZ, obstacles);
+							nav.targetX = freePos.x;
+							nav.targetZ = freePos.z;
 							nav.targetY = EYE_HEIGHT;
 							cursorPillVisible = false;
+							fullResManager.release();
 						}
 
 						const sensitivity = e.pointerType === 'touch' ? 0.0046 : 0.0032;
@@ -641,6 +654,7 @@
 							MIN_PITCH,
 							Math.min(MAX_PITCH, nav.targetPitch + dy * sensitivity)
 						);
+						requestRender();
 						return;
 					}
 
@@ -665,9 +679,21 @@
 					}
 				};
 
-				const handlePointerUp = (e: PointerEvent) => {
-					if (!dragging) return;
+				const handlePointerCancel = (e: PointerEvent) => {
+					if (!dragging || e.pointerId !== activePointerId) return;
 					dragging = false;
+					activePointerId = null;
+					isDragging = false;
+					movedDistance = 0;
+					if (renderer.domElement.hasPointerCapture(e.pointerId)) {
+						renderer.domElement.releasePointerCapture(e.pointerId);
+					}
+				};
+
+				const handlePointerUp = (e: PointerEvent) => {
+					if (!dragging || e.pointerId !== activePointerId) return;
+					dragging = false;
+					activePointerId = null;
 					isDragging = false;
 					if (renderer.domElement.hasPointerCapture(e.pointerId)) {
 						renderer.domElement.releasePointerCapture(e.pointerId);
@@ -725,6 +751,7 @@
 						} else {
 							stepForward(nav, 1.35, obstacles);
 						}
+						requestRender();
 					}
 				};
 
@@ -738,6 +765,29 @@
 					// Scroll up / wheel forward moves forward in look direction
 					const step = Math.max(-0.9, Math.min(0.9, -delta * 0.0045));
 					stepForward(nav, step, obstacles);
+					requestRender();
+				};
+
+				const WALK_CODES = new Set([
+					'KeyW',
+					'KeyA',
+					'KeyS',
+					'KeyD',
+					'ArrowUp',
+					'ArrowDown',
+					'ArrowLeft',
+					'ArrowRight'
+				]);
+
+				const clearPressedKeys = () => {
+					pressedKeys.clear();
+				};
+				clearPressedKeysFn = clearPressedKeys;
+
+				const handleVisibilityChange = () => {
+					if (document.hidden) {
+						clearPressedKeys();
+					}
 				};
 
 				const handleKeyDown = (e: KeyboardEvent) => {
@@ -745,25 +795,25 @@
 						if (blankCanvasOpen) {
 							blankCanvasOpen = false;
 						} else if (helpOpen) {
-							dismissHelp();
+							closeTour();
 						} else if (focusedSlot || peekingBalcony) {
 							exitFocus();
 						}
 						return;
 					}
 					if (helpOpen || blankCanvasOpen) return;
-					const tag = (e.target as HTMLElement | null)?.tagName;
-					if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+					if (e.ctrlKey || e.altKey || e.metaKey) return;
+					if (isInteractiveTarget(e.target)) return;
 
-					const k = e.key.toLowerCase();
-					if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+					if (WALK_CODES.has(e.code)) {
 						if (focusedSlot || peekingBalcony) exitFocus();
-						pressedKeys.add(k);
+						pressedKeys.add(e.code);
+						requestRender();
 					}
 				};
 
 				const handleKeyUp = (e: KeyboardEvent) => {
-					pressedKeys.delete(e.key.toLowerCase());
+					pressedKeys.delete(e.code);
 				};
 
 				const handleResize = () => {
@@ -775,74 +825,123 @@
 					camera.aspect = w / h;
 					camera.updateProjectionMatrix();
 					renderer.setSize(w, h);
+					requestRender();
 				};
 
 				renderer.domElement.addEventListener('pointerdown', handlePointerDown);
 				renderer.domElement.addEventListener('pointermove', handlePointerMove);
 				renderer.domElement.addEventListener('pointerup', handlePointerUp);
-				renderer.domElement.addEventListener('pointercancel', handlePointerUp);
+				renderer.domElement.addEventListener('pointercancel', handlePointerCancel);
 				renderer.domElement.addEventListener('wheel', handleWheel, { passive: false });
 				window.addEventListener('keydown', handleKeyDown);
 				window.addEventListener('keyup', handleKeyUp);
+				window.addEventListener('blur', clearPressedKeys);
+				document.addEventListener('visibilitychange', handleVisibilityChange);
 				window.addEventListener('resize', handleResize);
 
-				// Render Loop
+				// Render Loop (pauses while full modal covers the room; renders on-demand under reduced motion)
 				let rafId = 0;
 				const startTime = performance.now();
-				let prevTime = startTime;
+				let prevTime = 0;
+				const isDialogCovering = () => blankCanvasOpen;
 
 				const animate = (now: number) => {
-					if (disposed) return;
-					rafId = requestAnimationFrame(animate);
-				partialRafId = rafId;
+					rafId = 0;
+					partialRafId = 0;
+					if (disposed || isDialogCovering()) {
+						prevTime = 0;
+						return;
+					}
 
-					const dt = Math.min(0.05, Math.max(0.001, (now - prevTime) / 1000));
+					const dt = prevTime > 0 ? Math.min(0.05, Math.max(0.001, (now - prevTime) / 1000)) : 1 / 60;
 					prevTime = now;
 					const elapsedSec = (now - startTime) / 1000;
-					updateEnvironment(elapsedSec);
-					updateProps(elapsedSec, dt);
+					if (!prefersReducedMotion) {
+						updateEnvironment(elapsedSec);
+						updateProps(elapsedSec, dt);
+					}
 
 					// Continuous keyboard walking
 					const walkSpeed = 2.6 * dt;
-					if (pressedKeys.has('w') || pressedKeys.has('arrowup')) {
+					if (pressedKeys.has('KeyW') || pressedKeys.has('ArrowUp')) {
 						stepForward(nav, walkSpeed, obstacles);
 					}
-					if (pressedKeys.has('s') || pressedKeys.has('arrowdown')) {
+					if (pressedKeys.has('KeyS') || pressedKeys.has('ArrowDown')) {
 						stepForward(nav, -walkSpeed, obstacles);
 					}
-					if (pressedKeys.has('d') || pressedKeys.has('arrowright')) {
+					if (pressedKeys.has('KeyD') || pressedKeys.has('ArrowRight')) {
 						stepStrafe(nav, walkSpeed, obstacles);
 					}
-					if (pressedKeys.has('a') || pressedKeys.has('arrowleft')) {
+					if (pressedKeys.has('KeyA') || pressedKeys.has('ArrowLeft')) {
 						stepStrafe(nav, -walkSpeed, obstacles);
 					}
 
-					// Smooth exponential camera damping
-					const posAlpha = 1 - Math.exp(-7.5 * dt);
-					const rotAlpha = 1 - Math.exp(-10.5 * dt);
+					if (prefersReducedMotion) {
+						nav.x = nav.targetX;
+						nav.y = nav.targetY;
+						nav.z = nav.targetZ;
+						nav.yaw = nav.targetYaw;
+						nav.pitch = nav.targetPitch;
+						if (ringMat.opacity > 0) {
+							ringAge = 1;
+							ringMat.opacity = 0;
+						}
+					} else {
+						// Smooth exponential camera damping
+						const posAlpha = 1 - Math.exp(-7.5 * dt);
+						const rotAlpha = 1 - Math.exp(-10.5 * dt);
 
-					nav.x += (nav.targetX - nav.x) * posAlpha;
-					nav.y += (nav.targetY - nav.y) * posAlpha;
-					nav.z += (nav.targetZ - nav.z) * posAlpha;
-					nav.yaw = lerpAngle(nav.yaw, nav.targetYaw, rotAlpha);
-					nav.pitch += (nav.targetPitch - nav.pitch) * rotAlpha;
+						nav.x += (nav.targetX - nav.x) * posAlpha;
+						nav.y += (nav.targetY - nav.y) * posAlpha;
+						nav.z += (nav.targetZ - nav.z) * posAlpha;
+						nav.yaw = lerpAngle(nav.yaw, nav.targetYaw, rotAlpha);
+						nav.pitch += (nav.targetPitch - nav.pitch) * rotAlpha;
 
-					// Animate floor tap ripple ring
-					if (ringAge < 1) {
-						ringAge = Math.min(1, ringAge + dt * 1.9);
-						const scale = 0.7 + ringAge * 1.5;
-						walkRing.scale.set(scale, scale, 1);
-						ringMat.opacity = (1 - ringAge) * 0.65;
-					} else if (ringMat.opacity > 0) {
-						ringMat.opacity = 0;
+						// Animate floor tap ripple ring
+						if (ringAge < 1) {
+							ringAge = Math.min(1, ringAge + dt * 1.9);
+							const scale = 0.7 + ringAge * 1.5;
+							walkRing.scale.set(scale, scale, 1);
+							ringMat.opacity = (1 - ringAge) * 0.65;
+						} else if (ringMat.opacity > 0) {
+							ringMat.opacity = 0;
+						}
 					}
 
 					syncCamera();
 					renderer.render(scene, camera);
+
+					if (!disposed && !isDialogCovering() && (!prefersReducedMotion || pressedKeys.size > 0)) {
+						rafId = requestAnimationFrame(animate);
+						partialRafId = rafId;
+					} else {
+						prevTime = 0;
+					}
 				};
 
-				rafId = requestAnimationFrame(animate);
-				partialRafId = rafId;
+				requestRender = () => {
+					if (disposed || isDialogCovering() || rafId) return;
+					prevTime = 0;
+					rafId = requestAnimationFrame(animate);
+					partialRafId = rafId;
+				};
+
+				syncRenderLoopFn = () => {
+					if (isDialogCovering()) {
+						if (rafId) {
+							cancelAnimationFrame(rafId);
+							rafId = 0;
+							partialRafId = 0;
+							prevTime = 0;
+						}
+					} else {
+						requestRender();
+					}
+				};
+
+				syncCamera();
+				renderer.render(scene, camera);
+				requestRender();
 
 				cleanupScene = () => {
 					cancelAnimationFrame(rafId);
@@ -851,14 +950,22 @@
 					renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
 					renderer.domElement.removeEventListener('pointermove', handlePointerMove);
 					renderer.domElement.removeEventListener('pointerup', handlePointerUp);
-					renderer.domElement.removeEventListener('pointercancel', handlePointerUp);
+					renderer.domElement.removeEventListener('pointercancel', handlePointerCancel);
 					renderer.domElement.removeEventListener('wheel', handleWheel);
 					window.removeEventListener('keydown', handleKeyDown);
 					window.removeEventListener('keyup', handleKeyUp);
+					window.removeEventListener('blur', clearPressedKeys);
+					document.removeEventListener('visibilitychange', handleVisibilityChange);
 					window.removeEventListener('resize', handleResize);
+					reducedMq.removeEventListener('change', handleReducedMotionChange);
+
+					fullResManager.dispose();
 
 					stepBackFn = null;
 					openFocusedFn = null;
+					focusByIdFn = null;
+					clearPressedKeysFn = null;
+					syncRenderLoopFn = null;
 
 					scene.traverse((obj) => {
 						const mesh = obj as ThreeTypes.Mesh;
@@ -920,7 +1027,45 @@
 		isHoveringPrint && 'studio-stage--pointer'
 	]}
 >
-	<div class="studio-canvas" bind:this={mountEl}></div>
+	<div class="studio-canvas" bind:this={mountEl} aria-hidden="true"></div>
+
+	<!-- Keyboard & screen-reader accessible artwork directory -->
+	<nav class="sr-only-artworks" aria-label={i18n.t.gallery.artworksNavLabel}>
+		<ul>
+			{#each displayedArtworks as art (art.id)}
+				<li>
+					<a
+						href="/artworks/{art.slug}"
+						onfocus={() => {
+							keyboardFocusedTitle = getArtworkTitle(art);
+							focusByIdFn?.(art.id);
+						}}
+						onblur={() => {
+							keyboardFocusedTitle = '';
+						}}
+						onclick={(e) => {
+							if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+							e.preventDefault();
+							if (focusedArtwork?.id === art.id && openFocusedFn) {
+								openFocusedFn();
+							} else {
+								openArtworkDetail(art);
+							}
+						}}
+					>
+						{getArtworkTitle(art)}
+					</a>
+				</li>
+			{/each}
+		</ul>
+	</nav>
+
+	{#if keyboardFocusedTitle}
+		<div class="kbd-focus-pill" aria-live="polite">
+			<strong>{keyboardFocusedTitle}</strong>
+			<span>{i18n.t.gallery.pressEnterToOpen}</span>
+		</div>
+	{/if}
 
 	<!-- Warm entrance veil while textures initialize -->
 	<div class={['studio-veil', veilHidden && 'studio-veil--hidden']} aria-hidden={veilHidden}>
@@ -939,38 +1084,36 @@
 
 	<!-- Glassmorphism HUD -->
 	<div class={['studio-hud', sceneReady && 'studio-hud--ready']}>
-		<!-- Top-Center Lofi Music Pill -->
+		<!-- Bottom-Left Circular Lofi Play / Pause Button (matches mode-tab height) -->
 		<button
 			type="button"
 			data-lofi-toggle
-			class={['studio-lofi-btn', studioLofi.isPlaying && 'studio-lofi-btn--playing']}
-			aria-label={studioLofi.isPlaying ? 'Pause lofi' : 'Play lofi'}
+			class={[
+				'lofi-circle-btn',
+				studioLofi.isPlaying && 'lofi-circle-btn--playing',
+				(focusedArtwork || peekingBalcony) && 'studio-mobile-hidden'
+			]}
+			aria-label={studioLofi.isPlaying ? i18n.t.gallery.lofiPause : i18n.t.gallery.lofiPlay}
 			aria-pressed={studioLofi.isPlaying}
+			title={studioLofi.isPlaying ? i18n.t.gallery.lofiPause : i18n.t.gallery.lofiPlay}
 			onclick={() => studioLofi.toggle()}
 		>
 			{#if studioLofi.isPlaying}
-				<Pause size={13} weight="fill" />
-				<span class="lofi-eq" aria-hidden="true">
-					<span></span>
-					<span></span>
-					<span></span>
-				</span>
-				<span>Lofi playing...</span>
+				<AudioToneVisualizer audio={studioLofi.audioElement} active={studioLofi.isPlaying} bars={4} size={18} />
 			{:else}
-				<Play size={13} weight="fill" />
-				<span>Play lofi</span>
+				<Play size={17} weight="fill" />
 			{/if}
 		</button>
 
-		<!-- Top-Right Instructions Help Button -->
+		<!-- Top-Right Info Button to replay tour -->
 		<button
 			type="button"
 			class="hud-help-btn"
 			aria-label={i18n.t.gallery.studioHelpTitle}
 			title={i18n.t.gallery.studioHelpTitle}
-			onclick={() => (helpOpen = true)}
+			onclick={openTour}
 		>
-			<Question size={17} weight="bold" />
+			<Info size={18} weight="bold" />
 		</button>
 
 		<!-- Focused Painting or Balcony Peek Quick Action Bar -->
@@ -1022,16 +1165,6 @@
 				</button>
 			{/if}
 			<div class="view-toggle" role="group" aria-label="Gallery view mode">
-				<button
-					type="button"
-					class="view-toggle__btn view-toggle__btn--active"
-					aria-pressed="true"
-					aria-label={i18n.t.gallery.viewStudio}
-					title={i18n.t.gallery.viewStudio}
-				>
-					<HouseLine size={16} weight="bold" />
-					<span>{i18n.t.gallery.viewStudio}</span>
-				</button>
 				{#if showHallOption}
 					<button
 						type="button"
@@ -1041,10 +1174,20 @@
 						title={i18n.t.gallery.viewHall}
 						onclick={() => onSwitchMode('hall')}
 					>
-						<Cube size={16} weight="bold" />
+						<Buildings size={16} weight="bold" />
 						<span>{i18n.t.gallery.viewHall}</span>
 					</button>
 				{/if}
+				<button
+					type="button"
+					class="view-toggle__btn view-toggle__btn--active"
+					aria-pressed="true"
+					aria-label={i18n.t.gallery.viewStudio}
+					title={i18n.t.gallery.viewStudio}
+				>
+					<Palette size={16} weight="bold" />
+					<span>{i18n.t.gallery.viewStudio}</span>
+				</button>
 				<button
 					type="button"
 					class="view-toggle__btn"
@@ -1060,61 +1203,57 @@
 		</div>
 	</div>
 
-	<!-- First-visit / On-demand Studio Navigation Instructions Overlay -->
+	<!-- Centered glassmorphism icon + short text tour box with zoom in/out animation -->
 	{#if helpOpen}
-		<div class="help-backdrop" role="dialog" aria-modal="true" aria-label={i18n.t.gallery.studioHelpTitle}>
-			<div class="help-card">
-				<div class="help-card__head">
-					<BrandLogo variant="gold" showWordmark={false} size="md" />
-					<button type="button" class="help-close" aria-label="Close" onclick={dismissHelp}>
-						<X size={18} weight="bold" />
-					</button>
-				</div>
-
-				<p class="help-welcome" aria-live="polite">
-					<span>{typedWelcome}</span>{#if !welcomeDone}<span class="help-cursor" aria-hidden="true"></span>{/if}
-				</p>
-
-				<div class={['help-section', welcomeDone && 'help-section--visible']}>
-					<h2 class="help-section__title">{i18n.t.gallery.studioHelpTitle}</h2>
-
-					<div class="help-grid">
-						<div class="help-item help-stagger-1">
-							<span class="help-item__badge">360°</span>
-							<strong>{i18n.t.gallery.studioHelpLookTitle}</strong>
-							<p>{i18n.t.gallery.studioHelpLookDesc}</p>
-						</div>
-						<div class="help-item help-stagger-2">
-							<span class="help-item__badge">↗</span>
-							<strong>{i18n.t.gallery.studioHelpWalkTitle}</strong>
-							<p>{i18n.t.gallery.studioHelpWalkDesc}</p>
-						</div>
-						<div class="help-item help-stagger-3">
-							<span class="help-item__badge">⊕</span>
-							<strong>{i18n.t.gallery.studioHelpZoomTitle}</strong>
-							<p>{i18n.t.gallery.studioHelpZoomDesc}</p>
-						</div>
-					</div>
-				</div>
-
+		<div class="studio-tour" role="region" aria-label={i18n.t.gallery.studioHelpTitle}>
+			<div
+				class="studio-tour__card"
+				transition:scale={{ start: 0.88, duration: 360, opacity: 0, easing: cubicOut }}
+			>
 				<button
 					type="button"
-					class={['help-cta', welcomeDone && 'help-cta--visible']}
-					onclick={dismissHelp}
+					class="studio-tour__close"
+					aria-label={i18n.t.gallery.closeDialog}
+					onclick={closeTour}
 				>
-					{i18n.t.gallery.studioHelpStart}
+					<X size={16} weight="bold" />
 				</button>
+				<div class="studio-tour__items">
+					<div class="studio-tour__item">
+						<HandSwipeLeft size={26} weight="light" />
+						<span>{i18n.t.gallery.studioTourLook}</span>
+					</div>
+					<div class="studio-tour__item">
+						<Footprints size={26} weight="light" />
+						<span>{i18n.t.gallery.studioTourWalk}</span>
+					</div>
+					<div class="studio-tour__item">
+						<MagnifyingGlassPlus size={26} weight="light" />
+						<span>{i18n.t.gallery.studioTourZoom}</span>
+					</div>
+				</div>
 			</div>
 		</div>
 	{/if}
 
 	<!-- Interactive Unpainted Blank Canvas Modal -->
 	{#if blankCanvasOpen}
-		<div class="help-backdrop" role="dialog" aria-modal="true" aria-label={i18n.t.gallery.blankCanvasTitle}>
-			<div class="help-card blank-card">
+		<div
+			class="help-backdrop"
+			role="dialog"
+			aria-modal="true"
+			aria-label={i18n.t.gallery.blankCanvasTitle}
+			transition:fade={{ duration: 300 }}
+		>
+			<div
+				class="help-card blank-card"
+				bind:this={blankDialogEl}
+				tabindex="-1"
+				transition:scale={{ start: 0.88, duration: 360, opacity: 0, easing: cubicOut }}
+			>
 				<div class="help-card__head">
 					<h2>{i18n.t.gallery.blankCanvasTitle}</h2>
-					<button type="button" class="help-close" aria-label="Close" onclick={() => (blankCanvasOpen = false)}>
+					<button type="button" class="help-close" aria-label={i18n.t.gallery.closeDialog} onclick={() => (blankCanvasOpen = false)}>
 						<X size={18} weight="bold" />
 					</button>
 				</div>
@@ -1196,6 +1335,41 @@
 		height: 100%;
 	}
 
+	.sr-only-artworks {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip: rect(0, 0, 0, 0);
+		white-space: nowrap;
+		border: 0;
+	}
+
+	.kbd-focus-pill {
+		position: fixed;
+		left: 50%;
+		top: calc(var(--nav-height) + 3.7rem);
+		transform: translateX(-50%);
+		z-index: 28;
+		pointer-events: none;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.55rem;
+		padding: 0.4rem 0.9rem;
+		border-radius: var(--radius-pill);
+		background-color: rgba(24, 20, 16, 0.9);
+		border: 1.5px solid var(--color-primary);
+		box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+		font-size: var(--text-xs);
+		color: #f8f5ef;
+	}
+
+	.kbd-focus-pill span {
+		color: rgba(246, 241, 231, 0.72);
+	}
+
 	.studio-veil {
 		position: absolute;
 		inset: 0;
@@ -1253,81 +1427,44 @@
 		opacity: 1;
 	}
 
-	.studio-lofi-btn {
+	.lofi-circle-btn {
 		position: fixed;
-		top: calc(var(--nav-height) + 0.85rem);
-		left: 50%;
-		transform: translateX(-50%);
+		left: 1rem;
+		bottom: calc(64px + env(safe-area-inset-bottom, 0px) + 0.9rem);
+		width: 44px;
+		height: 44px;
+		border-radius: var(--radius-pill);
 		pointer-events: auto;
 		display: inline-flex;
 		align-items: center;
-		gap: 0.45rem;
-		height: 36px;
-		padding: 0 0.9rem;
-		border-radius: var(--radius-pill);
-		background-color: rgba(26, 22, 18, 0.72);
+		justify-content: center;
+		color: rgba(255, 255, 255, 0.9);
+		background-color: rgba(24, 20, 16, 0.74);
 		backdrop-filter: blur(16px);
 		-webkit-backdrop-filter: blur(16px);
 		border: 1px solid rgba(255, 255, 255, 0.16);
-		color: rgba(255, 255, 255, 0.88);
-		font-size: var(--text-xs);
-		font-weight: 600;
-		white-space: nowrap;
 		box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
 		transition:
 			background-color var(--duration-fast) var(--ease-out),
 			border-color var(--duration-fast) var(--ease-out),
-			color var(--duration-fast) var(--ease-out);
+			color var(--duration-fast) var(--ease-out),
+			transform var(--duration-fast) var(--ease-out);
 
 		&:hover {
-			background-color: rgba(26, 22, 18, 0.9);
+			background-color: rgba(24, 20, 16, 0.92);
 			border-color: rgba(250, 179, 4, 0.55);
 			color: var(--color-primary);
+			transform: translateY(-1px);
+		}
+
+		&:active {
+			transform: scale(0.96);
 		}
 	}
 
-	.studio-lofi-btn--playing {
-		border-color: rgba(250, 179, 4, 0.42);
-		color: #f8f5ef;
-	}
-
-	.lofi-eq {
-		display: inline-flex;
-		align-items: flex-end;
-		gap: 2px;
-		height: 11px;
-	}
-
-	.lofi-eq span {
-		width: 2px;
-		border-radius: 2px;
-		background-color: var(--color-primary);
-		animation: lofiBounce 0.9s ease-in-out infinite;
-	}
-
-	.lofi-eq span:nth-child(1) {
-		height: 5px;
-		animation-delay: 0s;
-	}
-
-	.lofi-eq span:nth-child(2) {
-		height: 10px;
-		animation-delay: 0.2s;
-	}
-
-	.lofi-eq span:nth-child(3) {
-		height: 7px;
-		animation-delay: 0.4s;
-	}
-
-	@keyframes lofiBounce {
-		0%,
-		100% {
-			transform: scaleY(0.45);
-		}
-		50% {
-			transform: scaleY(1);
-		}
+	.lofi-circle-btn--playing {
+		border-color: rgba(250, 179, 4, 0.55);
+		color: var(--color-primary);
 	}
 
 	.hud-help-btn {
@@ -1359,85 +1496,86 @@
 	}
 
 	@media (min-width: 768px) {
-		.studio-lofi-btn {
+		.lofi-circle-btn {
+			left: 1.5rem;
+			bottom: 5.75rem;
+		}
+
+		.hud-help-btn {
+			right: 1.5rem;
+		}
+	}
+
+	/* Centered glassmorphism icon + short text tour box (no dimmed backdrop) */
+	.studio-tour {
 		position: fixed;
-		top: calc(var(--nav-height) + 0.85rem);
-		left: 50%;
-		transform: translateX(-50%);
+		inset: 0;
+		z-index: 26;
+		pointer-events: none;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 1rem;
+	}
+
+	.studio-tour__card {
+		position: relative;
 		pointer-events: auto;
+		padding: 1.5rem 2.25rem 1.35rem;
+		border-radius: 18px;
+		background-color: rgba(24, 20, 16, 0.56);
+		backdrop-filter: blur(20px) saturate(160%);
+		-webkit-backdrop-filter: blur(20px) saturate(160%);
+		border: 1px solid rgba(255, 255, 255, 0.16);
+		box-shadow:
+			0 16px 40px rgba(0, 0, 0, 0.36),
+			inset 0 1px 0 rgba(255, 255, 255, 0.12);
+	}
+
+	.studio-tour__close {
+		position: absolute;
+		top: 0.6rem;
+		right: 0.6rem;
+		width: 28px;
+		height: 28px;
+		border-radius: var(--radius-pill);
 		display: inline-flex;
 		align-items: center;
-		gap: 0.45rem;
-		height: 36px;
-		padding: 0 0.9rem;
-		border-radius: var(--radius-pill);
-		background-color: rgba(26, 22, 18, 0.72);
-		backdrop-filter: blur(16px);
-		-webkit-backdrop-filter: blur(16px);
-		border: 1px solid rgba(255, 255, 255, 0.16);
-		color: rgba(255, 255, 255, 0.88);
-		font-size: var(--text-xs);
-		font-weight: 600;
-		white-space: nowrap;
-		box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+		justify-content: center;
+		color: rgba(248, 245, 239, 0.72);
 		transition:
 			background-color var(--duration-fast) var(--ease-out),
-			border-color var(--duration-fast) var(--ease-out),
 			color var(--duration-fast) var(--ease-out);
 
 		&:hover {
-			background-color: rgba(26, 22, 18, 0.9);
-			border-color: rgba(250, 179, 4, 0.55);
-			color: var(--color-primary);
+			background-color: rgba(255, 255, 255, 0.14);
+			color: #ffffff;
 		}
 	}
 
-	.studio-lofi-btn--playing {
-		border-color: rgba(250, 179, 4, 0.42);
-		color: #f8f5ef;
+	.studio-tour__items {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		gap: clamp(1.1rem, 4vw, 2.2rem);
 	}
 
-	.lofi-eq {
-		display: inline-flex;
-		align-items: flex-end;
-		gap: 2px;
-		height: 11px;
+	.studio-tour__item {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.45rem;
+		color: rgba(248, 245, 239, 0.94);
+		text-align: center;
+		font-size: 12px;
+		font-weight: 500;
+		letter-spacing: 0.02em;
 	}
 
-	.lofi-eq span {
-		width: 2px;
-		border-radius: 2px;
-		background-color: var(--color-primary);
-		animation: lofiBounce 0.9s ease-in-out infinite;
-	}
-
-	.lofi-eq span:nth-child(1) {
-		height: 5px;
-		animation-delay: 0s;
-	}
-
-	.lofi-eq span:nth-child(2) {
-		height: 10px;
-		animation-delay: 0.2s;
-	}
-
-	.lofi-eq span:nth-child(3) {
-		height: 7px;
-		animation-delay: 0.4s;
-	}
-
-	@keyframes lofiBounce {
-		0%,
-		100% {
-			transform: scaleY(0.45);
-		}
-		50% {
-			transform: scaleY(1);
-		}
-	}
-
-	.hud-help-btn {
-			right: 1.5rem;
+	@media (max-width: 480px) {
+		.studio-tour__card {
+			padding: 1.5rem 1.25rem 1.25rem;
 		}
 	}
 
@@ -1663,8 +1801,8 @@
 	.view-toggle {
 		display: inline-flex;
 		align-items: center;
-		gap: 2px;
-		padding: 3px;
+		gap: 3px;
+		padding: 4px;
 		border-radius: var(--radius-pill);
 		background-color: rgba(24, 20, 16, 0.74);
 		backdrop-filter: blur(16px);
@@ -1677,8 +1815,8 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 0.35rem;
-		min-height: 32px;
-		padding: 0 0.75rem;
+		height: 36px;
+		padding: 0 0.85rem;
 		border-radius: var(--radius-pill);
 		font-size: var(--text-xs);
 		font-weight: 600;
@@ -1763,156 +1901,6 @@
 		}
 	}
 
-	.help-grid {
-		display: flex;
-		flex-direction: column;
-		gap: 0.65rem;
-	}
-
-	.help-welcome {
-		min-height: 2.8rem;
-		font-family: var(--font-display);
-		font-size: clamp(1.35rem, 4.2vw, 1.85rem);
-		font-weight: 700;
-		line-height: 1.2;
-		text-align: center;
-		color: #f8f5ef;
-		letter-spacing: -0.02em;
-		margin: 0.1rem auto 0.25rem;
-	}
-
-	.help-cursor {
-		display: inline-block;
-		width: 2.5px;
-		height: 0.95em;
-		margin-left: 3px;
-		vertical-align: -0.1em;
-		background-color: var(--color-primary);
-		animation: cursorBlink 0.75s step-end infinite;
-	}
-
-	@keyframes cursorBlink {
-		0%,
-		100% {
-			opacity: 1;
-		}
-		50% {
-			opacity: 0;
-		}
-	}
-
-	.help-section {
-		display: flex;
-		flex-direction: column;
-		gap: 0.55rem;
-	}
-
-	.help-section__title {
-		font-size: var(--text-xs);
-		font-weight: 600;
-		letter-spacing: 0.08em;
-		text-transform: uppercase;
-		text-align: center;
-		color: rgba(246, 241, 231, 0.6);
-		opacity: 0;
-		transform: translateY(10px);
-		transition:
-			opacity 320ms var(--ease-out),
-			transform 320ms var(--ease-out);
-	}
-
-	.help-section--visible .help-section__title {
-		opacity: 1;
-		transform: translateY(0);
-	}
-
-	.help-item {
-		display: grid;
-		grid-template-columns: 36px 1fr;
-		column-gap: 0.75rem;
-		row-gap: 0.1rem;
-		align-items: center;
-		padding: 0.65rem 0.75rem;
-		border-radius: var(--radius-md);
-		background-color: rgba(255, 255, 255, 0.05);
-		border: 1px solid rgba(255, 255, 255, 0.08);
-		opacity: 0;
-		transform: translateY(14px);
-		transition:
-			opacity 360ms var(--ease-out),
-			transform 360ms var(--ease-out);
-	}
-
-	.help-section--visible .help-item {
-		opacity: 1;
-		transform: translateY(0);
-	}
-
-	.help-section--visible .help-stagger-1 {
-		transition-delay: 80ms;
-	}
-
-	.help-section--visible .help-stagger-2 {
-		transition-delay: 200ms;
-	}
-
-	.help-section--visible .help-stagger-3 {
-		transition-delay: 320ms;
-	}
-
-	.help-item__badge {
-		grid-row: span 2;
-		width: 36px;
-		height: 36px;
-		border-radius: var(--radius-sm);
-		background-color: rgba(250, 179, 4, 0.16);
-		color: var(--color-primary);
-		font-size: 12px;
-		font-weight: 700;
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-	}
-
-	.help-item strong {
-		font-size: var(--text-sm);
-		font-weight: 600;
-		color: #f8f5ef;
-	}
-
-	.help-item p {
-		font-size: var(--text-xs);
-		color: rgba(246, 241, 231, 0.68);
-		line-height: 1.45;
-	}
-
-	.help-cta {
-		width: 100%;
-		min-height: 40px;
-		border-radius: var(--radius-pill);
-		background-color: var(--color-primary);
-		color: var(--color-primary-ink);
-		font-size: var(--text-sm);
-		font-weight: 600;
-		opacity: 0;
-		transform: translateY(14px);
-		pointer-events: none;
-		transition:
-			filter var(--duration-fast) var(--ease-out),
-			opacity 360ms var(--ease-out) 420ms,
-			transform 360ms var(--ease-out) 420ms;
-
-		&:hover {
-			filter: brightness(1.06);
-		}
-	}
-
-	.help-cta--visible {
-		opacity: 1;
-		transform: translateY(0);
-		pointer-events: auto;
-	}
-
 	.cursor-pill {
 		position: fixed;
 		z-index: 25;
@@ -1937,5 +1925,14 @@
 	.cursor-pill--visible {
 		opacity: 1;
 		transform: translate(14px, 14px) scale(1);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.studio-tour__card,
+		.studio-veil,
+		.studio-hud {
+			animation: none;
+			transition: none;
+		}
 	}
 </style>

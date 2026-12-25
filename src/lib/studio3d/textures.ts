@@ -202,30 +202,6 @@ export function createWovenRugTexture(THREE: THREEModule): ThreeTypes.CanvasText
 	return tex;
 }
 
-/** Golden afternoon sky & sunlit exterior window gradient. */
-export function createGoldenSkyTexture(THREE: THREEModule): ThreeTypes.CanvasTexture {
-	const [canvas, ctx] = makeCanvas(512, 512);
-	const grad = ctx.createLinearGradient(0, 0, 0, 512);
-	grad.addColorStop(0, '#ffd48a');
-	grad.addColorStop(0.35, '#ffe8b8');
-	grad.addColorStop(0.7, '#fff4dc');
-	grad.addColorStop(1, '#f4d39c');
-	ctx.fillStyle = grad;
-	ctx.fillRect(0, 0, 512, 512);
-
-	// Soft sun halo
-	const sun = ctx.createRadialGradient(340, 150, 12, 340, 150, 200);
-	sun.addColorStop(0, 'rgba(255, 252, 235, 0.95)');
-	sun.addColorStop(0.45, 'rgba(255, 220, 140, 0.45)');
-	sun.addColorStop(1, 'rgba(255, 210, 120, 0)');
-	ctx.fillStyle = sun;
-	ctx.fillRect(0, 0, 512, 512);
-
-	const tex = new THREE.CanvasTexture(canvas);
-	tex.colorSpace = THREE.SRGBColorSpace;
-	return tex;
-}
-
 /** Soft radial contact shadow texture for grounding furniture and leaning canvases. */
 export function createContactShadowTexture(THREE: THREEModule): ThreeTypes.CanvasTexture {
 	const [canvas, ctx] = makeCanvas(256, 256);
@@ -237,25 +213,6 @@ export function createContactShadowTexture(THREE: THREEModule): ThreeTypes.Canva
 	ctx.fillRect(0, 0, 256, 256);
 
 	const tex = new THREE.CanvasTexture(canvas);
-	return tex;
-}
-
-/** Soft golden sunlight patch cast on floorboards from the window. */
-export function createSunPatchTexture(THREE: THREEModule): ThreeTypes.CanvasTexture {
-	const [canvas, ctx] = makeCanvas(512, 512);
-	const grad = ctx.createLinearGradient(0, 0, 0, 512);
-	grad.addColorStop(0, 'rgba(255, 224, 150, 0.34)');
-	grad.addColorStop(0.65, 'rgba(255, 214, 130, 0.18)');
-	grad.addColorStop(1, 'rgba(255, 205, 110, 0)');
-	ctx.fillStyle = grad;
-	ctx.fillRect(28, 18, 456, 476);
-
-	// Soft window mullion shadows across the sun patch
-	ctx.clearRect(248, 0, 16, 512);
-	ctx.clearRect(0, 228, 512, 16);
-
-	const tex = new THREE.CanvasTexture(canvas);
-	tex.colorSpace = THREE.SRGBColorSpace;
 	return tex;
 }
 

@@ -10,6 +10,7 @@ const dictionary = {
 		nav: {
 			artworks: 'Artworks',
 			lab: 'Lab',
+			products: 'Products',
 			about: 'About',
 			admin: 'Admin'
 		},
@@ -72,7 +73,20 @@ const dictionary = {
 			studioHelpZoomTitle: 'Inspect a painting',
 			studioHelpZoomDesc: 'Tap any painting to zoom in, then tap again for full details.',
 			studioHelpStart: 'Enter Studio',
+			studioTourLook: 'Swipe to look',
+			studioTourWalk: 'Tap or scroll',
+			studioTourZoom: 'Tap artwork to zoom',
+			hallTourScroll: 'Scroll to walk',
+			hallTourZoom: 'Tap artwork to zoom',
+			welcomeTitle: 'Warmly welcome to Padauk Studio',
+			welcomeSubtitle: 'Greetings from MHK',
 			viewAllInGallery: 'View all {count} in Gallery',
+			artworksNavLabel: 'Displayed artworks',
+			closeDialog: 'Close dialog',
+			pressEnterToOpen: 'Press Enter to open',
+			lofiPlay: 'Play lofi',
+			lofiPause: 'Pause lofi',
+			lofiPlaying: 'Lofi playing...',
 			blankCanvasTitle: 'Blank Canvas',
 			blankCanvasNote: 'An unpainted linen canvas waiting for the next piece. Leave a brushstroke while you visit.',
 			blankCanvasClear: 'Clear',
@@ -99,6 +113,12 @@ const dictionary = {
 				archived: 'Archived',
 				draft: 'Draft'
 			}
+		},
+		products: {
+			title: 'Products',
+			subtitle: 'Products built by the studio and upcoming releases.',
+			emptyTitle: 'Products coming soon',
+			emptySubtitle: 'Apps, tools, and studio releases will appear here once launched.'
 		},
 		about: {
 			title: `About ${studioConfig.name}`,
@@ -142,6 +162,7 @@ const dictionary = {
 		nav: {
 			artworks: 'ပန်းချီများ',
 			lab: 'Lab',
+			products: 'Products',
 			about: 'အကြောင်း',
 			admin: 'Admin'
 		},
@@ -152,7 +173,7 @@ const dictionary = {
 			emptySubtitle: 'ပန်းချီကားများ တင်ပြီးပါက ဤနေရာတွင် ပြသပေးပါမည်။',
 			openAdmin: 'Admin ဖွင့်ရန်',
 			category: 'အမျိုးအစား',
-			artist: 'ပန်းချီဆရာ',
+			artist: 'Artist',
 			medium: 'အသုံးပြုပစ္စည်း',
 			dimensions: 'အရွယ်အစား',
 			year: 'ခုနှစ်',
@@ -204,12 +225,25 @@ const dictionary = {
 			studioHelpZoomTitle: 'ပန်းချီကားအနီးကပ်ကြည့်ရန်',
 			studioHelpZoomDesc: 'ပန်းချီကားကိုထောက်လျှင် Zoom ဆွဲပြပြီး ထပ်နှိပ်လျှင် အသေးစိတ်ကြည့်နိုင်ပါသည်။',
 			studioHelpStart: 'စတူဒီယိုထဲဝင်ရန်',
+			studioTourLook: 'ပွတ်ဆွဲ၍ လှည့်ကြည့်',
+			studioTourWalk: 'ထောက်၍ လျှောက်',
+			studioTourZoom: 'ပန်းချီကိုထောက်၍ ချဲ့',
+			hallTourScroll: 'စခရင်ကိုပွတ်ဆွဲ၍ လျှောက်ကြည့်ပါ',
+			hallTourZoom: 'ပန်းချီကိုထောက်၍ ချဲ့',
+			welcomeTitle: 'Warmly welcome to Padauk Studio',
+			welcomeSubtitle: 'Greetings from MHK',
 			viewAllInGallery: 'ပြခန်းတွင် {count} ကားလုံးကြည့်ရန်',
+			artworksNavLabel: 'ပြသထားသော ပန်းချီကားများ',
+			closeDialog: 'ပိတ်ရန်',
+			pressEnterToOpen: 'အသေးစိတ်ကြည့်ရန် Enter နှိပ်ပါ',
+			lofiPlay: 'Lofi ဖွင့်ရန်',
+			lofiPause: 'Lofi ခဏရပ်ရန်',
+			lofiPlaying: 'Lofi playing...',
 			blankCanvasTitle: 'မဆွဲရသေးသော ပန်းချီကားအလွတ်',
 			blankCanvasNote: 'နောက်ထပ်ဖန်တီးမှုအတွက် အသင့်ပြင်ထားတဲ့ ပန်းချီကားအလွတ်လေးပါ။ အမှတ်တရ စုတ်ချက်လေး ဆွဲသွားနိုင်ပါတယ်။',
 			blankCanvasClear: 'ပြန်ဖျက်ရန်',
 			balconyViewLabel: 'ကလော နံနက်ခင်းမြင်ကွင်း',
-			hallHintWalk1: 'Scroll (သို့) ဆွဲ၍ လျှောက်ကြည့်ပါ',
+			hallHintWalk1: 'စခရင်ကိုပွတ်ဆွဲ၍ လျှောက်ကြည့်ပါ',
 			hallHintWalk2: 'ပန်းချီကားကို နှိပ်၍ အနီးကပ်ကြည့်ပါ',
 			hallHintFocus1: 'အသေးစိတ်ကြည့်ရန် ထပ်နှိပ်ပါ',
 			hallHintFocus2: 'ပြန်ဆုတ်ရန် Esc (သို့) အလွတ်နေရာနှိပ်ပါ',
@@ -232,10 +266,16 @@ const dictionary = {
 				draft: 'မူကြမ်း'
 			}
 		},
+		products: {
+			title: 'Products',
+			subtitle: 'စတူဒီယိုမှ ဖန်တီးထားသော Product များနှင့် မကြာမီထွက်ရှိမည့် အသစ်များ။',
+			emptyTitle: 'Products များ မကြာမီလာမည်',
+			emptySubtitle: 'App များနှင့် စတူဒီယိုထုတ်ကုန်များ ထွက်ရှိပြီးပါက ဤနေရာတွင် ပြသပေးပါမည်။'
+		},
 		about: {
 			title: 'ပိတောက်စတူဒီယို အကြောင်း',
 			subtitle: 'တစ်ကိုယ်တော် ပန်းချီစတူဒီယိုနှင့် ဖန်တီးမှုစမ်းသပ်ခန်း။',
-			artistLabel: 'ပန်းချီဆရာ',
+			artistLabel: 'Artist',
 			contact: 'ဆက်သွယ်ရန်',
 			socials: 'လူမှုကွန်ရက်'
 		},

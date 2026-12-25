@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { browser } from '$app/environment';
 	import X from 'phosphor-svelte/lib/X';
 
 	interface Props {
@@ -23,21 +24,58 @@
 	}: Props = $props();
 
 	let dialogEl = $state<HTMLDialogElement | null>(null);
+	let rendered = $state(false);
+	let closing = $state(false);
+	let closeTimer: ReturnType<typeof setTimeout> | null = null;
 
 	$effect(() => {
 		const el = dialogEl;
 		if (!el) return;
-		if (open && !el.open) {
-			el.showModal();
-		} else if (!open && el.open) {
-			el.close();
+		if (open) {
+			if (closeTimer) {
+				clearTimeout(closeTimer);
+				closeTimer = null;
+			}
+			closing = false;
+			rendered = true;
+			if (!el.open) {
+				el.showModal();
+			}
+		} else if (el.open && !closing) {
+			const reduced =
+				browser && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+			if (reduced) {
+				el.close();
+				rendered = false;
+			} else {
+				closing = true;
+				closeTimer = setTimeout(() => {
+					closing = false;
+					if (el.open) el.close();
+					rendered = false;
+					closeTimer = null;
+				}, 280);
+			}
 		}
 	});
+
+	$effect(() => {
+		return () => {
+			if (closeTimer) clearTimeout(closeTimer);
+		};
+	});
+
+	function handleCancel(e: Event) {
+		e.preventDefault();
+		open = false;
+	}
 
 	function handleClose() {
 		if (open) {
 			open = false;
 		}
+		rendered = false;
+		closing = false;
 		onclose?.();
 	}
 
@@ -49,13 +87,14 @@
 </script>
 
 <dialog
-	class={['modal', `modal--${size}`]}
+	class={['modal', `modal--${size}`, closing && 'modal--closing']}
 	bind:this={dialogEl}
+	oncancel={handleCancel}
 	onclose={handleClose}
 	onclick={handleBackdropClick}
 	aria-labelledby="modal-title"
 >
-	{#if open}
+	{#if rendered}
 		<div class="modal__panel">
 			<header class="modal__header">
 				<div class="modal__heading">
@@ -102,6 +141,36 @@
 		overflow: hidden;
 	}
 
+	.modal[open] {
+		animation: modalZoomIn 360ms cubic-bezier(0.16, 1, 0.3, 1) both;
+	}
+
+	.modal.modal--closing {
+		animation: modalZoomOut 280ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+	}
+
+	@keyframes modalZoomIn {
+		from {
+			opacity: 0;
+			transform: scale(0.88);
+		}
+		to {
+			opacity: 1;
+			transform: scale(1);
+		}
+	}
+
+	@keyframes modalZoomOut {
+		from {
+			opacity: 1;
+			transform: scale(1);
+		}
+		to {
+			opacity: 0;
+			transform: scale(0.88);
+		}
+	}
+
 	.modal--sm {
 		max-width: min(440px, calc(100vw - 1.5rem));
 	}
@@ -121,6 +190,41 @@
 	.modal::backdrop {
 		background-color: rgba(10, 10, 10, 0.72);
 		backdrop-filter: blur(6px);
+	}
+
+	.modal[open]::backdrop {
+		animation: backdropFadeIn 320ms ease-out both;
+	}
+
+	.modal.modal--closing::backdrop {
+		animation: backdropFadeOut 280ms ease-in forwards;
+	}
+
+	@keyframes backdropFadeIn {
+		from {
+			opacity: 0;
+		}
+		to {
+			opacity: 1;
+		}
+	}
+
+	@keyframes backdropFadeOut {
+		from {
+			opacity: 1;
+		}
+		to {
+			opacity: 0;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.modal[open],
+		.modal.modal--closing,
+		.modal[open]::backdrop,
+		.modal.modal--closing::backdrop {
+			animation: none;
+		}
 	}
 
 	.modal__panel {

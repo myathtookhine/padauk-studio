@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
+	import { browser } from '$app/environment';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import House from 'phosphor-svelte/lib/House';
@@ -8,16 +9,27 @@
 	import Button from '$components/ui/Button.svelte';
 	import Alert from '$components/ui/Alert.svelte';
 	import { auth } from '$lib/stores/auth.svelte';
+	import { studioFeatures } from '$lib/stores/studioFeatures.svelte';
 	import { isSupabaseConfigured } from '$lib/supabase';
-	import { adminNavItems } from '$lib/config/admin-nav';
+	import { getAdminNavItems } from '$lib/config/admin-nav';
 	import { studioConfig } from '$lib/config/studio.config';
 
-	let { children } = $props();
+	let { children, data } = $props();
 
 	const configured = isSupabaseConfigured();
+	const isStandaloneApp = browser && window.matchMedia('(display-mode: standalone)').matches;
 	const isLoginPage = $derived(page.url.pathname === '/admin/login');
 	const pathname = $derived(page.url.pathname);
+	const navItems = $derived(getAdminNavItems());
 	let navEl = $state<HTMLElement | null>(null);
+
+	$effect(() => {
+		studioFeatures.load();
+	});
+
+	$effect(() => {
+		auth.hydrate(data.session ?? null, data.user ?? null);
+	});
 
 	$effect(() => {
 		auth.init();
@@ -82,7 +94,7 @@
 				</div>
 
 				<div class="admin-header__right">
-					<Button href="/" variant="ghost" size="sm">
+					<Button href="/" target={isStandaloneApp ? undefined : '_blank'} variant="ghost" size="sm">
 						<House size={16} />
 						<span>Homepage</span>
 					</Button>
@@ -97,7 +109,7 @@
 			</div>
 
 			<nav class="admin-nav" bind:this={navEl} aria-label="Admin sections">
-				{#each adminNavItems as item (item.id)}
+				{#each navItems as item (item.id)}
 					<a
 						href={item.href}
 						class={['admin-nav__link', isNavActive(item.href) && 'admin-nav__link--active']}
@@ -125,7 +137,7 @@
 	</div>
 
 	<nav class="admin-bottom-nav" aria-label="Admin sections">
-		{#each adminNavItems as item (item.id)}
+		{#each navItems as item (item.id)}
 			<a
 				href={item.href}
 				class={['bottom-nav__item', isNavActive(item.href) && 'bottom-nav__item--active']}
@@ -328,6 +340,7 @@
 		gap: 0.2rem;
 		min-width: 0;
 		padding: 0 0.2rem;
+		overflow: hidden;
 		color: var(--text-secondary);
 		transition: color var(--duration-fast) var(--ease-out);
 
@@ -337,20 +350,52 @@
 	}
 
 	.bottom-nav__item--active {
-		color: var(--text-primary);
+		color: #ffd666;
 	}
 
 	.bottom-nav__item--active::before {
 		content: '';
 		position: absolute;
 		top: 0;
-		left: 16%;
-		right: 16%;
-		height: 2px;
-		background-color: var(--color-primary);
+		left: 18%;
+		right: 18%;
+		height: 2.5px;
+		border-radius: 0 0 2px 2px;
+		background: linear-gradient(
+			90deg,
+			rgba(255, 220, 115, 0.72),
+			#ffd666 30%,
+			#ffe496 50%,
+			#ffd666 70%,
+			rgba(255, 220, 115, 0.72)
+		);
+		box-shadow: 0 1px 10px rgba(250, 179, 4, 0.65);
+		z-index: 2;
+	}
+
+	.bottom-nav__item--active::after {
+		content: '';
+		position: absolute;
+		top: 0;
+		left: 50%;
+		width: min(120px, 96%);
+		height: 100%;
+		transform: translateX(-50%);
+		pointer-events: none;
+		z-index: 0;
+		clip-path: polygon(22% 0%, 78% 0%, 100% 100%, 0% 100%);
+		background: radial-gradient(
+			ellipse 70% 82% at 50% 0%,
+			rgba(255, 218, 112, 0.24) 0%,
+			rgba(250, 179, 4, 0.1) 42%,
+			rgba(250, 179, 4, 0.02) 72%,
+			transparent 92%
+		);
 	}
 
 	.bottom-nav__icon {
+		position: relative;
+		z-index: 1;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -359,7 +404,13 @@
 		flex-shrink: 0;
 	}
 
+	.bottom-nav__item--active .bottom-nav__icon {
+		filter: drop-shadow(0 0 8px rgba(255, 214, 102, 0.35));
+	}
+
 	.bottom-nav__label {
+		position: relative;
+		z-index: 1;
 		font-size: 11px;
 		font-weight: 500;
 		line-height: 1.2;

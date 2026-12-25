@@ -12,6 +12,7 @@
 	import ConfirmDialog from '$components/ui/ConfirmDialog.svelte';
 	import { studioConfig } from '$lib/config/studio.config';
 	import { galleryView } from '$lib/stores/galleryView.svelte';
+	import { studioFeatures } from '$lib/stores/studioFeatures.svelte';
 	import { trackPageView } from '$lib/utils/analytics';
 
 	let { children } = $props();
@@ -67,6 +68,18 @@
 			};
 		}
 
+		if (pathname === '/products') {
+			return {
+				title: `Products — ${studioConfig.name}`,
+				description: `Prints, editions, and studio products from ${studioConfig.name}.`,
+				image: defaultOgImage,
+				imageWidth: 1200,
+				imageHeight: 630,
+				imageAlt: `${studioConfig.name} — Products`,
+				type: 'website' as const
+			};
+		}
+
 		if (pathname === '/about') {
 			return {
 				title: `About — ${studioConfig.name}`,
@@ -88,6 +101,10 @@
 			imageAlt: `${studioConfig.name} — ${studioConfig.description}`,
 			type: 'website' as const
 		};
+	});
+
+	$effect(() => {
+		studioFeatures.load();
 	});
 
 	$effect(() => {

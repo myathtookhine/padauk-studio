@@ -3,11 +3,14 @@ import type { Artwork, Category } from '$types/studio';
 
 export type GalleryViewMode = 'studio' | 'hall' | 'grid';
 
-const STORAGE_KEY = 'padauk_gallery_view_v2';
+const STORAGE_KEY = 'padauk_gallery_view_v3';
 const LAST_ARTWORK_KEY = 'padauk_hall_last_artwork_v1';
 
 class GalleryViewStore {
-	mode = $state<GalleryViewMode>('studio');
+	mode = $state<GalleryViewMode>('hall');
+	welcomeShown = $state(false);
+	hallTourShown = $state(false);
+	studioTourShown = $state(false);
 	lastArtworkId = $state<string | null>(null);
 	cachedArtworks = $state<Artwork[]>([]);
 	cachedCategories = $state<Category[]>([]);
@@ -54,6 +57,18 @@ class GalleryViewStore {
 				// Ignore storage errors
 			}
 		}
+	}
+
+	markWelcomeShown() {
+		this.welcomeShown = true;
+	}
+
+	markHallTourShown() {
+		this.hallTourShown = true;
+	}
+
+	markStudioTourShown() {
+		this.studioTourShown = true;
 	}
 
 	setCache(artworks: Artwork[], categories: Category[]) {

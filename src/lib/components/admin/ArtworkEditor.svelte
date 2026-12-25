@@ -511,7 +511,7 @@
 					<Input label="အသုံးပြုပစ္စည်း (မြန်မာ)" bind:value={mediumMy} placeholder="ကင်းဗတ်ပေါ် အခရိုင်းလစ်" />
 				</div>
 				<Input
-					label="ပန်းချီဆရာအမည် (မထည့်ပါက Studio Settings အမည်သုံးမည်)"
+					label="Artist အမည် (မထည့်ပါက Studio Settings အမည်သုံးမည်)"
 					bind:value={artistNameMy}
 					placeholder="Studio Settings မှ အမည်ကို အလိုအလျောက်သုံးမည်"
 				/>

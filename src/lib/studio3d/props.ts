@@ -10,6 +10,7 @@ import {
 	createZenBookTexture
 } from './textures';
 import { ROOM_BOUNDS } from './room';
+import { mergeStaticMeshes } from './merge';
 
 type THREEModule = typeof ThreeTypes;
 
@@ -1302,6 +1303,9 @@ export function buildStudioProps(THREE: THREEModule): BuiltStudioProps {
 			rad.position.x = side * (0.106 + bass);
 		}
 	};
+
+	// Merge static furniture & prop meshes that share a material (keeping interactive/animated objects separate)
+	mergeStaticMeshes(THREE, group, [blankCanvas, vac, ...jblRadiators]);
 
 	return { group, obstacles, blankCanvasMesh: blankCanvas, updateProps };
 }
