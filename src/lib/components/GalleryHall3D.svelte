@@ -650,6 +650,7 @@
 				);
 				const innerWall = new THREE.Mesh(innerWallGeo, innerWallMat);
 				innerWall.position.y = H / 2;
+				innerWall.userData.blocking = true;
 				scene.add(innerWall);
 
 				// 2. Dark polished concrete floor with baked 3000K artwork light pools
@@ -879,7 +880,7 @@
 
 				// Unique artwork texture cache (loads each painting image only ONCE)
 				const slots: SlotMeta[] = [];
-				const raycastTargets: ThreeTypes.Mesh[] = [];
+				const raycastTargets: ThreeTypes.Mesh[] = [innerWall];
 				const loadedImageDims = new Map<string, { w: number; h: number }>();
 				let onArtworkResized: ((artworkId: string) => void) | null = null;
 
@@ -1504,6 +1505,7 @@
 					raycaster.setFromCamera(pointerNdc, camera);
 					const hits = raycaster.intersectObjects(raycastTargets, false);
 					if (hits.length === 0) return null;
+					if (hits[0].object.userData.blocking) return null;
 					return (hits[0].object.userData.slot as SlotMeta) ?? null;
 				};
 
