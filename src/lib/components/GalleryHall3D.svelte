@@ -15,9 +15,20 @@
 	import { galleryAudio } from '$lib/stores/galleryAudio.svelte';
 	import { artworkTransition, type FlyerRect } from '$lib/stores/artworkTransition.svelte';
 	import { isUntitledArtwork } from '$lib/utils/artwork';
-	import { fitPaintingSize, hasStoredImageDimensions } from '$lib/studio3d/sizing';
+	import { hasStoredImageDimensions } from '$lib/studio3d/sizing';
+	import { projectPaintingToRect } from '$lib/studio3d/projection';
 	import { createFullResTextureManager, loadArtworkTexture } from '$lib/studio3d/textureLoader';
 	import { isInteractiveTarget } from '$lib/studio3d/a11y';
+	import { createShadowTexture, createSpotlightTexture } from '$lib/hall3d/textures';
+	import { drawHallLabelCanvas } from '$lib/hall3d/labels';
+	import { buildHallRoom } from '$lib/hall3d/room';
+	import {
+		applyHallPoseToCamera,
+		getHallFocusPose,
+		getHallWalkPose
+	} from '$lib/hall3d/camera';
+	import { mountHallSlot } from '$lib/hall3d/slots';
+	import type { HallCameraPose, HallSlotMeta } from '$lib/hall3d/types';
 	import type { Artwork, Locale } from '$types/studio';
 	import type * as ThreeTypes from 'three';
 
@@ -45,24 +56,6 @@
 	let cursorPillX = $state(0);
 	let cursorPillY = $state(0);
 	let isSmallScreen = $state(false);
-
-	interface SlotMeta {
-		artwork: Artwork;
-		wall: 'outer' | 'inner';
-		angle: number;
-		pw: number;
-		ph: number;
-		mesh: ThreeTypes.Mesh;
-		resizeToDimensions: (imgW: number, imgH: number) => void;
-	}
-
-	interface CameraPose {
-		th: number;
-		r: number;
-		yaw: number;
-		y: number;
-		pitch: number;
-	}
 
 	// Hooks exposed from the WebGL effect so buttons/keys can drive the hall
 	let stepHallFn: ((dir: 1 | -1) => void) | null = null;
@@ -118,394 +111,6 @@
 		}
 
 		goto(`/artworks/${art.slug}`);
-	}
-
-	function createPlasterWallTexture(
-		THREE: typeof ThreeTypes,
-		stops: Array<[number, string]>,
-		repeatX: number,
-		anisotropy: number
-	): ThreeTypes.CanvasTexture {
-		const size = 512;
-		const canvas = document.createElement('canvas');
-		canvas.width = size;
-		canvas.height = size;
-		const ctx = canvas.getContext('2d');
-		if (ctx) {
-			const grad = ctx.createLinearGradient(0, 0, 0, size);
-			for (const [pos, col] of stops) grad.addColorStop(pos, col);
-			ctx.fillStyle = grad;
-			ctx.fillRect(0, 0, size, size);
-
-			// Subtle Venetian plaster mottling
-			for (let i = 0; i < 110; i++) {
-				const x = ((i * 197 + 31) % size);
-				const y = ((i * 113 + 73) % size);
-				const rad = 28 + ((i * 29) % 68);
-				const light = i % 2 === 0;
-				const g = ctx.createRadialGradient(x, y, 2, x, y, rad);
-				g.addColorStop(0, light ? 'rgba(255, 250, 242, 0.022)' : 'rgba(0, 0, 0, 0.032)');
-				g.addColorStop(1, 'rgba(0, 0, 0, 0)');
-				ctx.fillStyle = g;
-				ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
-			}
-
-			// Fine matte mineral plaster micro-grain
-			const img = ctx.getImageData(0, 0, size, size);
-			const data = img.data;
-			let seed = 1337;
-			for (let i = 0; i < data.length; i += 4) {
-				seed = (seed * 1664525 + 1013904223) >>> 0;
-				const grain = ((seed >>> 24) / 255 - 0.5) * 8;
-				data[i] = Math.max(0, Math.min(255, data[i] + grain));
-				data[i + 1] = Math.max(0, Math.min(255, data[i + 1] + grain));
-				data[i + 2] = Math.max(0, Math.min(255, data[i + 2] + grain));
-			}
-			ctx.putImageData(img, 0, 0);
-
-			// Subtle vertical architectural plaster panel seams
-			for (const sx of [0, size / 2]) {
-				ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
-				ctx.fillRect(sx, 0, 2, size);
-				ctx.fillStyle = 'rgba(255, 255, 255, 0.025)';
-				ctx.fillRect(sx + 2, 0, 1, size);
-			}
-		}
-		const tex = new THREE.CanvasTexture(canvas);
-		tex.colorSpace = THREE.SRGBColorSpace;
-		tex.wrapS = THREE.RepeatWrapping;
-		tex.wrapT = THREE.ClampToEdgeWrapping;
-		tex.repeat.set(repeatX, 1);
-		tex.anisotropy = anisotropy;
-		tex.needsUpdate = true;
-		return tex;
-	}
-
-	function createPolishedConcreteFloorTexture(
-		THREE: typeof ThreeTypes,
-		innerRadiusRatio: number,
-		outerSlotAngles: number[],
-		innerSlotAngles: number[],
-		outerRadius: number,
-		innerRadius: number,
-		anisotropy: number
-	): ThreeTypes.CanvasTexture {
-		const size = 1024;
-		const half = size / 2;
-		const canvas = document.createElement('canvas');
-		canvas.width = size;
-		canvas.height = size;
-		const ctx = canvas.getContext('2d');
-		if (ctx) {
-			// Base dark polished concrete radial ambient occlusion
-			const grad = ctx.createRadialGradient(half, half, half * innerRadiusRatio, half, half, half);
-			grad.addColorStop(0, '#111113');
-			grad.addColorStop(0.18, '#1a1a1d');
-			grad.addColorStop(0.55, '#202023');
-			grad.addColorStop(0.86, '#19191c');
-			grad.addColorStop(1, '#101012');
-			ctx.fillStyle = grad;
-			ctx.fillRect(0, 0, size, size);
-
-			// Organic concrete trowel clouding
-			for (let i = 0; i < 220; i++) {
-				const a = (i * 2.39996) % (Math.PI * 2);
-				const rr = innerRadiusRatio + ((i * 73) % 100) / 100 * (1 - innerRadiusRatio);
-				const x = half + Math.cos(a) * half * rr;
-				const y = half + Math.sin(a) * half * rr;
-				const rad = 18 + ((i * 31) % 52);
-				const g = ctx.createRadialGradient(x, y, 2, x, y, rad);
-				g.addColorStop(0, i % 2 === 0 ? 'rgba(255, 252, 246, 0.024)' : 'rgba(0, 0, 0, 0.04)');
-				g.addColorStop(1, 'rgba(0, 0, 0, 0)');
-				ctx.fillStyle = g;
-				ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
-			}
-
-			// Fine mineral aggregate micro-grain
-			const img = ctx.getImageData(0, 0, size, size);
-			const data = img.data;
-			let seed = 4242;
-			for (let i = 0; i < data.length; i += 4) {
-				seed = (seed * 1664525 + 1013904223) >>> 0;
-				const g = ((seed >>> 24) / 255 - 0.5) * 7;
-				data[i] = Math.max(0, Math.min(255, data[i] + g));
-				data[i + 1] = Math.max(0, Math.min(255, data[i + 1] + g));
-				data[i + 2] = Math.max(0, Math.min(255, data[i + 2] + g));
-			}
-			ctx.putImageData(img, 0, 0);
-
-			// Architectural radial concrete expansion joints + concentric seam
-			ctx.strokeStyle = 'rgba(0, 0, 0, 0.28)';
-			ctx.lineWidth = 1.5;
-			const joints = 24;
-			for (let j = 0; j < joints; j++) {
-				const ang = (j / joints) * Math.PI * 2;
-				ctx.beginPath();
-				ctx.moveTo(half + Math.cos(ang) * half * innerRadiusRatio, half + Math.sin(ang) * half * innerRadiusRatio);
-				ctx.lineTo(half + Math.cos(ang) * half, half + Math.sin(ang) * half);
-				ctx.stroke();
-			}
-			ctx.strokeStyle = 'rgba(255, 255, 255, 0.025)';
-			ctx.lineWidth = 1;
-			ctx.beginPath();
-			ctx.arc(half, half, half * ((1 + innerRadiusRatio) / 2), 0, Math.PI * 2);
-			ctx.stroke();
-
-			// Baked 3000K warm-white floor light pools beneath every outer & inner artwork
-			const paintLightPool = (angle: number, worldR: number, rx: number, ry: number, alpha: number) => {
-				const ratio = worldR / outerRadius;
-				const cx = half + Math.cos(angle) * half * ratio;
-				const cy = half + Math.sin(angle) * half * ratio;
-				ctx.save();
-				ctx.translate(cx, cy);
-				ctx.rotate(angle);
-				ctx.scale(rx / ry, 1);
-				const pool = ctx.createRadialGradient(0, 0, 2, 0, 0, ry);
-				pool.addColorStop(0, `rgba(255, 241, 214, ${alpha})`);
-				pool.addColorStop(0.45, `rgba(255, 232, 194, ${alpha * 0.42})`);
-				pool.addColorStop(1, 'rgba(255, 224, 180, 0)');
-				ctx.fillStyle = pool;
-				ctx.beginPath();
-				ctx.arc(0, 0, ry, 0, Math.PI * 2);
-				ctx.fill();
-				ctx.restore();
-			};
-
-			for (const a of outerSlotAngles) {
-				paintLightPool(a, outerRadius - 0.95, 26, 46, 0.14);
-			}
-			for (const a of innerSlotAngles) {
-				paintLightPool(a, innerRadius + 0.95, 24, 42, 0.12);
-			}
-		}
-		const tex = new THREE.CanvasTexture(canvas);
-		tex.colorSpace = THREE.SRGBColorSpace;
-		tex.anisotropy = anisotropy;
-		tex.needsUpdate = true;
-		return tex;
-	}
-
-	function createWoodBenchTexture(
-		THREE: typeof ThreeTypes,
-		anisotropy: number
-	): ThreeTypes.CanvasTexture {
-		const canvas = document.createElement('canvas');
-		canvas.width = 256;
-		canvas.height = 128;
-		const ctx = canvas.getContext('2d');
-		if (ctx) {
-			ctx.fillStyle = '#29221c';
-			ctx.fillRect(0, 0, 256, 128);
-			for (let y = 0; y < 128; y += 2) {
-				const shade = Math.sin(y * 0.24) * 6 + Math.cos(y * 0.67) * 3;
-				const r = Math.round(42 + shade);
-				const g = Math.round(35 + shade * 0.85);
-				const b = Math.round(29 + shade * 0.7);
-				ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
-				ctx.fillRect(0, y, 256, 2);
-			}
-			// Soft overhead gallery sheen across bench top
-			const sheen = ctx.createLinearGradient(0, 0, 256, 0);
-			sheen.addColorStop(0, 'rgba(255, 244, 224, 0)');
-			sheen.addColorStop(0.5, 'rgba(255, 244, 224, 0.06)');
-			sheen.addColorStop(1, 'rgba(255, 244, 224, 0)');
-			ctx.fillStyle = sheen;
-			ctx.fillRect(0, 0, 256, 128);
-		}
-		const tex = new THREE.CanvasTexture(canvas);
-		tex.colorSpace = THREE.SRGBColorSpace;
-		tex.anisotropy = anisotropy;
-		tex.needsUpdate = true;
-		return tex;
-	}
-
-	function createSpotlightTexture(THREE: typeof ThreeTypes): ThreeTypes.CanvasTexture {
-		const canvas = document.createElement('canvas');
-		canvas.width = 256;
-		canvas.height = 512;
-		const ctx = canvas.getContext('2d');
-		if (ctx) {
-			// Realistic 3000K warm-white museum track-light wall wash cone
-			ctx.save();
-			ctx.translate(128, 168);
-			ctx.scale(0.95, 1.45);
-			const grad = ctx.createRadialGradient(0, 0, 6, 0, 0, 132);
-			grad.addColorStop(0, 'rgba(255, 245, 226, 0.42)');
-			grad.addColorStop(0.28, 'rgba(255, 236, 204, 0.24)');
-			grad.addColorStop(0.62, 'rgba(255, 224, 178, 0.08)');
-			grad.addColorStop(1, 'rgba(255, 218, 168, 0)');
-			ctx.fillStyle = grad;
-			ctx.fillRect(-132, -168, 264, 512);
-			ctx.restore();
-
-			// Vertical beam falloff mask (soft scalloped top above frame, fading cleanly below)
-			ctx.globalCompositeOperation = 'destination-in';
-			const mask = ctx.createLinearGradient(0, 0, 0, 512);
-			mask.addColorStop(0, 'rgba(255,255,255,0)');
-			mask.addColorStop(0.14, 'rgba(255,255,255,0.85)');
-			mask.addColorStop(0.36, 'rgba(255,255,255,1)');
-			mask.addColorStop(0.76, 'rgba(255,255,255,0.28)');
-			mask.addColorStop(0.96, 'rgba(255,255,255,0)');
-			mask.addColorStop(1, 'rgba(255,255,255,0)');
-			ctx.fillStyle = mask;
-			ctx.fillRect(0, 0, 256, 512);
-		}
-		const tex = new THREE.CanvasTexture(canvas);
-		tex.colorSpace = THREE.SRGBColorSpace;
-		tex.needsUpdate = true;
-		return tex;
-	}
-
-	function createShadowTexture(THREE: typeof ThreeTypes): ThreeTypes.CanvasTexture {
-		const canvas = document.createElement('canvas');
-		canvas.width = 256;
-		canvas.height = 256;
-		const ctx = canvas.getContext('2d');
-		if (ctx) {
-			const grad = ctx.createRadialGradient(128, 128, 36, 128, 128, 128);
-			grad.addColorStop(0, 'rgba(0, 0, 0, 0.68)');
-			grad.addColorStop(0.52, 'rgba(0, 0, 0, 0.34)');
-			grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-			ctx.fillStyle = grad;
-			ctx.fillRect(0, 0, 256, 256);
-		}
-		const tex = new THREE.CanvasTexture(canvas);
-		tex.needsUpdate = true;
-		return tex;
-	}
-
-	function drawLabelCanvas(
-		canvas: HTMLCanvasElement,
-		artwork: Artwork,
-		locale: Locale
-	) {
-		const ctx = canvas.getContext('2d');
-		if (!ctx) return;
-		ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-		const pickText = (en?: string | null, my?: string | null) => {
-			const e = en?.trim() ?? '';
-			const m = my?.trim() ?? '';
-			return locale === 'my' ? m || e : e || m;
-		};
-
-		const untitled = isUntitledArtwork(artwork);
-		const title = untitled ? 'Untitled' : pickText(artwork.title_en, artwork.title_my);
-		const medium = pickText(artwork.medium_en, artwork.medium_my);
-		const metaParts = [medium, artwork.year ? String(artwork.year) : ''].filter(Boolean);
-		const metaLine = metaParts.join(' · ') || studioConfig.name;
-
-		// Truncate gracefully so long titles never clip harshly
-		const clipText = (text: string, maxW: number) => {
-			if (ctx.measureText(text).width <= maxW) return text;
-			let out = text;
-			while (out.length > 3 && ctx.measureText(`${out}…`).width > maxW) {
-				out = out.slice(0, -1);
-			}
-			return `${out.trimEnd()}…`;
-		};
-
-		const availability = artwork.availability ?? null;
-		const isSold = availability === 'sold';
-
-		ctx.textBaseline = 'alphabetic';
-		ctx.fillStyle = untitled ? 'rgba(245, 245, 245, 0.62)' : '#F5F5F5';
-		ctx.font = untitled
-			? 'italic 500 50px "Space Grotesk", "Myanmar Sagar", "Noto Sans Myanmar", sans-serif'
-			: '600 52px "Space Grotesk", "Myanmar Sagar", "Noto Sans Myanmar", sans-serif';
-		const renderedTitle = clipText(title, isSold ? 540 : 580);
-		ctx.fillText(renderedTitle, 24, 84);
-
-		// Classic gallery red dot beside title when artwork is Sold
-		if (isSold) {
-			const titleW = ctx.measureText(renderedTitle).width;
-			const dotX = Math.min(608, 24 + titleW + 24);
-			const dotY = 68;
-			ctx.save();
-			ctx.beginPath();
-			ctx.arc(dotX, dotY, 13, 0, Math.PI * 2);
-			ctx.fillStyle = 'rgba(239, 68, 68, 0.24)';
-			ctx.fill();
-			ctx.beginPath();
-			ctx.arc(dotX, dotY, 8.5, 0, Math.PI * 2);
-			ctx.fillStyle = '#EF4444';
-			ctx.fill();
-			ctx.restore();
-		}
-
-		ctx.fillStyle = 'rgba(250, 179, 4, 0.88)';
-		ctx.font = '500 30px "Inter", "Myanmar Sagar", "Noto Sans Myanmar", sans-serif';
-		ctx.fillText(clipText(metaLine, 580), 24, 144);
-
-		if (artwork.dimensions) {
-			ctx.fillStyle = 'rgba(245, 245, 245, 0.45)';
-			ctx.font = '400 26px "Inter", "Myanmar Sagar", system-ui, sans-serif';
-			ctx.fillText(clipText(artwork.dimensions, 580), 24, 192);
-		}
-
-		// Subtle pill for non-sold availability statuses (Available, Not for sale, Reserved)
-		if (availability && !isSold) {
-			const pillText =
-				availability === 'available'
-					? locale === 'my'
-						? 'ဝယ်ယူနိုင်'
-						: 'Available'
-					: availability === 'not_for_sale'
-						? 'Not For Sale'
-						: locale === 'my'
-							? 'ကြိုတင်မှာထား'
-							: 'Reserved';
-
-			ctx.save();
-			ctx.font = '500 22px "Inter", "Myanmar Sagar", "Noto Sans Myanmar", sans-serif';
-			const textW = ctx.measureText(pillText).width;
-			const padX = 18;
-			const pillW = textW + padX * 2;
-			const pillH = 38;
-			const pillX = 24;
-			const pillY = artwork.dimensions ? 214 : 176;
-			const r = pillH / 2;
-
-			ctx.beginPath();
-			ctx.moveTo(pillX + r, pillY);
-			ctx.lineTo(pillX + pillW - r, pillY);
-			ctx.arcTo(pillX + pillW, pillY, pillX + pillW, pillY + r, r);
-			ctx.arcTo(pillX + pillW, pillY + pillH, pillX + pillW - r, pillY + pillH, r);
-			ctx.lineTo(pillX + r, pillY + pillH);
-			ctx.arcTo(pillX, pillY + pillH, pillX, pillY + r, r);
-			ctx.arcTo(pillX, pillY, pillX + r, pillY, r);
-			ctx.closePath();
-
-			ctx.fillStyle =
-				availability === 'available'
-					? 'rgba(250, 179, 4, 0.14)'
-					: 'rgba(255, 255, 255, 0.08)';
-			ctx.fill();
-			ctx.strokeStyle =
-				availability === 'available'
-					? 'rgba(250, 179, 4, 0.36)'
-					: 'rgba(255, 255, 255, 0.2)';
-			ctx.lineWidth = 1.5;
-			ctx.stroke();
-
-			ctx.fillStyle =
-				availability === 'available'
-					? 'rgba(253, 214, 110, 0.92)'
-					: 'rgba(245, 245, 245, 0.68)';
-			ctx.textBaseline = 'middle';
-			ctx.fillText(pillText, pillX + padX, pillY + pillH / 2 + 1);
-			ctx.restore();
-		}
-	}
-
-	const HALL_MAX_W = 1.76;
-	const HALL_MAX_H = 1.76;
-
-	function computeFrameSize(artwork: Artwork, overrideW?: number, overrideH?: number) {
-		const img = artwork.images?.[0];
-		const w = overrideW ?? img?.width;
-		const h = overrideH ?? img?.height;
-		return fitPaintingSize(w, h, HALL_MAX_W, HALL_MAX_H, 0.72);
 	}
 
 	$effect(() => {
@@ -607,246 +212,13 @@
 					innerAngles.push(((k + 0.5) * Math.PI * 2) / INNER_SLOTS);
 				}
 
-				// 1. Matte plaster / micro-cement curved walls
-				const outerWallTex = track(
-					createPlasterWallTexture(
-						THREE,
-						[
-							[0, '#121214'],
-							[0.14, '#212124'],
-							[0.52, '#252528'],
-							[0.84, '#1e1e21'],
-							[1, '#101012']
-						],
-						18,
-						maxAniso
-					)
+				// Build ring corridor architecture, track lights, and benches
+				const { innerWall } = buildHallRoom(
+					THREE,
+					scene,
+					{ R, RIN, H, PY, OUTER_SLOTS, INNER_SLOTS, outerAngles, innerAngles, maxAniso },
+					track
 				);
-				const outerWallGeo = track(new THREE.CylinderGeometry(R, R, H, 160, 1, true));
-				const outerWallMat = track(
-					new THREE.MeshBasicMaterial({ map: outerWallTex, side: THREE.BackSide })
-				);
-				const outerWall = new THREE.Mesh(outerWallGeo, outerWallMat);
-				outerWall.position.y = H / 2;
-				scene.add(outerWall);
-
-				const innerWallTex = track(
-					createPlasterWallTexture(
-						THREE,
-						[
-							[0, '#131315'],
-							[0.16, '#232326'],
-							[0.58, '#27272a'],
-							[0.86, '#1f1f22'],
-							[1, '#111113']
-						],
-						12,
-						maxAniso
-					)
-				);
-				const innerWallGeo = track(new THREE.CylinderGeometry(RIN, RIN, H, 120, 1, true));
-				const innerWallMat = track(
-					new THREE.MeshBasicMaterial({ map: innerWallTex, side: THREE.FrontSide })
-				);
-				const innerWall = new THREE.Mesh(innerWallGeo, innerWallMat);
-				innerWall.position.y = H / 2;
-				innerWall.userData.blocking = true;
-				scene.add(innerWall);
-
-				// 2. Dark polished concrete floor with baked 3000K artwork light pools
-				const floorTex = track(
-					createPolishedConcreteFloorTexture(
-						THREE,
-						RIN / R,
-						outerAngles,
-						innerAngles,
-						R,
-						RIN,
-						maxAniso
-					)
-				);
-				const floorGeo = track(new THREE.CircleGeometry(R, 160));
-				const floorMat = track(new THREE.MeshBasicMaterial({ map: floorTex }));
-				const floor = new THREE.Mesh(floorGeo, floorMat);
-				floor.rotation.x = -Math.PI / 2;
-				scene.add(floor);
-
-				const ceilGeo = track(new THREE.CircleGeometry(R, 160));
-				const ceilMat = track(
-					new THREE.MeshBasicMaterial({ color: '#141416', side: THREE.BackSide })
-				);
-				const ceiling = new THREE.Mesh(ceilGeo, ceilMat);
-				ceiling.rotation.x = -Math.PI / 2;
-				ceiling.position.y = H;
-				scene.add(ceiling);
-
-				// 3. Architectural Trim — Recessed Shadow-Gap Skirting & Ceiling Cove Reveal
-				const skirtingMat = track(new THREE.MeshBasicMaterial({ color: '#0c0c0e', side: THREE.DoubleSide }));
-				const trimCatchMat = track(new THREE.MeshBasicMaterial({ color: '#2b2b2f', side: THREE.DoubleSide }));
-				const coveGlowMat = track(new THREE.MeshBasicMaterial({ color: '#473f34', side: THREE.DoubleSide }));
-
-				const outerSkirtGeo = track(new THREE.CylinderGeometry(R - 0.014, R - 0.014, 0.16, 160, 1, true));
-				const outerSkirt = new THREE.Mesh(outerSkirtGeo, skirtingMat);
-				outerSkirt.position.y = 0.08;
-				scene.add(outerSkirt);
-
-				const outerTrimGeo = track(new THREE.CylinderGeometry(R - 0.016, R - 0.016, 0.014, 160, 1, true));
-				const outerTrim = new THREE.Mesh(outerTrimGeo, trimCatchMat);
-				outerTrim.position.y = 0.166;
-				scene.add(outerTrim);
-
-				const innerSkirtGeo = track(new THREE.CylinderGeometry(RIN + 0.014, RIN + 0.014, 0.16, 120, 1, true));
-				const innerSkirt = new THREE.Mesh(innerSkirtGeo, skirtingMat);
-				innerSkirt.position.y = 0.08;
-				scene.add(innerSkirt);
-
-				const innerTrimGeo = track(new THREE.CylinderGeometry(RIN + 0.016, RIN + 0.016, 0.014, 120, 1, true));
-				const innerTrim = new THREE.Mesh(innerTrimGeo, trimCatchMat);
-				innerTrim.position.y = 0.166;
-				scene.add(innerTrim);
-
-				// Subtle ceiling perimeter cove indirect light strips
-				const outerCoveGeo = track(new THREE.TorusGeometry(R - 0.09, 0.016, 6, 160));
-				const outerCove = new THREE.Mesh(outerCoveGeo, coveGlowMat);
-				outerCove.rotation.x = Math.PI / 2;
-				outerCove.position.y = H - 0.04;
-				scene.add(outerCove);
-
-				const innerCoveGeo = track(new THREE.TorusGeometry(RIN + 0.09, 0.016, 6, 120));
-				const innerCove = new THREE.Mesh(innerCoveGeo, coveGlowMat);
-				innerCove.rotation.x = Math.PI / 2;
-				innerCove.position.y = H - 0.04;
-				scene.add(innerCove);
-
-				// 4. Overhead Curved Track-Light Rails & Instanced Matte-Black Spotlights
-				const trackRailY = 5.42;
-				const outerTrackR = R - 1.48;
-				const innerTrackR = RIN + 1.48;
-				const trackRailMat = track(new THREE.MeshBasicMaterial({ color: '#111113' }));
-				const rodMat = track(new THREE.MeshBasicMaterial({ color: '#1b1b1e' }));
-				const lampBodyMat = track(new THREE.MeshBasicMaterial({ color: '#141416' }));
-				const lampLensMat = track(new THREE.MeshBasicMaterial({ color: '#fff3dc' }));
-
-				const outerTrackGeo = track(new THREE.TorusGeometry(outerTrackR, 0.024, 8, 160));
-				const outerTrack = new THREE.Mesh(outerTrackGeo, trackRailMat);
-				outerTrack.rotation.x = Math.PI / 2;
-				outerTrack.position.y = trackRailY;
-				scene.add(outerTrack);
-
-				const innerTrackGeo = track(new THREE.TorusGeometry(innerTrackR, 0.024, 8, 120));
-				const innerTrack = new THREE.Mesh(innerTrackGeo, trackRailMat);
-				innerTrack.rotation.x = Math.PI / 2;
-				innerTrack.position.y = trackRailY;
-				scene.add(innerTrack);
-
-				// Suspension rods holding track rails from ceiling
-				const rodHeight = H - trackRailY;
-				const rodGeo = track(new THREE.CylinderGeometry(0.008, 0.008, rodHeight, 6));
-				const rodCount = 20;
-				const rodInst = track(new THREE.InstancedMesh(rodGeo, rodMat, rodCount));
-				const rodDummy = new THREE.Object3D();
-				for (let i = 0; i < 12; i++) {
-					const a = (i / 12) * Math.PI * 2;
-					rodDummy.position.set(outerTrackR * Math.cos(a), trackRailY + rodHeight / 2, outerTrackR * Math.sin(a));
-					rodDummy.rotation.set(0, 0, 0);
-					rodDummy.updateMatrix();
-					rodInst.setMatrixAt(i, rodDummy.matrix);
-				}
-				for (let i = 0; i < 8; i++) {
-					const a = (i / 8) * Math.PI * 2;
-					rodDummy.position.set(innerTrackR * Math.cos(a), trackRailY + rodHeight / 2, innerTrackR * Math.sin(a));
-					rodDummy.rotation.set(0, 0, 0);
-					rodDummy.updateMatrix();
-					rodInst.setMatrixAt(12 + i, rodDummy.matrix);
-				}
-				rodInst.instanceMatrix.needsUpdate = true;
-				scene.add(rodInst);
-
-				// Instanced cylindrical gallery spotlight cans + glowing 3000K lenses aimed at every painting
-				const totalLights = OUTER_SLOTS + INNER_SLOTS;
-				const lampBodyGeo = track(new THREE.CylinderGeometry(0.04, 0.05, 0.19, 10));
-				lampBodyGeo.rotateX(Math.PI / 2); // Align cylinder along +Z so lookAt aims lens at target
-				const lampLensGeo = track(new THREE.CircleGeometry(0.036, 10));
-				lampLensGeo.translate(0, 0, 0.098);
-
-				const lampBodyInst = track(new THREE.InstancedMesh(lampBodyGeo, lampBodyMat, totalLights));
-				const lampLensInst = track(new THREE.InstancedMesh(lampLensGeo, lampLensMat, totalLights));
-				const lampDummy = new THREE.Object3D();
-
-				let lightIdx = 0;
-				for (const a of outerAngles) {
-					lampDummy.position.set(outerTrackR * Math.cos(a), trackRailY - 0.12, outerTrackR * Math.sin(a));
-					lampDummy.lookAt((R - 0.02) * Math.cos(a), PY + 0.1, (R - 0.02) * Math.sin(a));
-					lampDummy.updateMatrix();
-					lampBodyInst.setMatrixAt(lightIdx, lampDummy.matrix);
-					lampLensInst.setMatrixAt(lightIdx, lampDummy.matrix);
-					lightIdx += 1;
-				}
-				for (const a of innerAngles) {
-					lampDummy.position.set(innerTrackR * Math.cos(a), trackRailY - 0.12, innerTrackR * Math.sin(a));
-					lampDummy.lookAt((RIN + 0.02) * Math.cos(a), PY + 0.1, (RIN + 0.02) * Math.sin(a));
-					lampDummy.updateMatrix();
-					lampBodyInst.setMatrixAt(lightIdx, lampDummy.matrix);
-					lampLensInst.setMatrixAt(lightIdx, lampDummy.matrix);
-					lightIdx += 1;
-				}
-				lampBodyInst.instanceMatrix.needsUpdate = true;
-				lampLensInst.instanceMatrix.needsUpdate = true;
-				scene.add(lampBodyInst);
-				scene.add(lampLensInst);
-
-				// 5. Minimalist Low Gallery Benches spaced cleanly along corridor midline
-				const benchCount = 6;
-				const benchRadius = (R + RIN) / 2;
-				const benchTopTex = track(createWoodBenchTexture(THREE, maxAniso));
-				const benchTopMat = track(new THREE.MeshBasicMaterial({ map: benchTopTex }));
-				const benchEdgeMat = track(new THREE.MeshBasicMaterial({ color: '#1e1915' }));
-				const benchLegMat = track(new THREE.MeshBasicMaterial({ color: '#101012' }));
-				const benchShadowTex = track(createShadowTexture(THREE));
-				const benchShadowMat = track(
-					new THREE.MeshBasicMaterial({
-						map: benchShadowTex,
-						transparent: true,
-						depthWrite: false,
-						opacity: 0.85
-					})
-				);
-
-				const benchTopGeo = track(new THREE.BoxGeometry(2.15, 0.068, 0.56));
-				const benchBevelGeo = track(new THREE.BoxGeometry(2.16, 0.014, 0.57));
-				const benchLegGeo = track(new THREE.BoxGeometry(0.11, 0.36, 0.44));
-				const benchShadowGeo = track(new THREE.PlaneGeometry(2.7, 1.15));
-				benchShadowGeo.rotateX(-Math.PI / 2);
-
-				for (let b = 0; b < benchCount; b++) {
-					const a = ((b + 0.5) / benchCount) * Math.PI * 2;
-					const benchGroup = new THREE.Group();
-					benchGroup.position.set(benchRadius * Math.cos(a), 0, benchRadius * Math.sin(a));
-					// Orient bench lengthwise along corridor tangent
-					benchGroup.rotation.y = -a + Math.PI / 2;
-
-					const bShadow = new THREE.Mesh(benchShadowGeo, benchShadowMat);
-					bShadow.position.y = 0.005;
-					benchGroup.add(bShadow);
-
-					const seat = new THREE.Mesh(benchTopGeo, benchTopMat);
-					seat.position.y = 0.394;
-					benchGroup.add(seat);
-
-					const seatRim = new THREE.Mesh(benchBevelGeo, benchEdgeMat);
-					seatRim.position.y = 0.358;
-					benchGroup.add(seatRim);
-
-					const legL = new THREE.Mesh(benchLegGeo, benchLegMat);
-					legL.position.set(-0.74, 0.18, 0);
-					benchGroup.add(legL);
-
-					const legR = new THREE.Mesh(benchLegGeo, benchLegMat);
-					legR.position.set(0.74, 0.18, 0);
-					benchGroup.add(legR);
-
-					scene.add(benchGroup);
-				}
 
 				// Shared artwork materials & textures
 				const glowTex = track(createSpotlightTexture(THREE));
@@ -879,7 +251,7 @@
 				);
 
 				// Unique artwork texture cache (loads each painting image only ONCE)
-				const slots: SlotMeta[] = [];
+				const slots: HallSlotMeta[] = [];
 				const raycastTargets: ThreeTypes.Mesh[] = [innerWall];
 				const loadedImageDims = new Map<string, { w: number; h: number }>();
 				let onArtworkResized: ((artworkId: string) => void) | null = null;
@@ -1013,32 +385,13 @@
 						});
 				}
 
-				// Build curved glow plane geometry helper
-				const createCurvedGlowGeo = (
-					pw: number,
-					ph: number,
-					wallRadius: number,
-					sign: 1 | -1
-				) => {
-					const geo = track(new THREE.PlaneGeometry(pw * 1.75, ph * 1.6, 32, 1));
-					const pos = geo.attributes.position;
-					for (let i = 0; i < pos.count; i++) {
-						const x = pos.getX(i);
-						const clampedX = Math.min(Math.abs(x), wallRadius - 0.1);
-						const zBend = sign * (wallRadius - Math.sqrt(wallRadius * wallRadius - clampedX * clampedX));
-						pos.setZ(i, zBend);
-					}
-					pos.needsUpdate = true;
-					return geo;
-				};
-
 				// Build unique label textures per artwork (reused across slots)
 				const labelMaterialMap = new Map<string, ThreeTypes.MeshBasicMaterial>();
 				for (const art of currentArtworks) {
 					const canvas = document.createElement('canvas');
 					canvas.width = 640;
 					canvas.height = 268;
-					drawLabelCanvas(canvas, art, i18n.locale);
+					drawHallLabelCanvas(canvas, art, i18n.locale);
 					const tex = track(new THREE.CanvasTexture(canvas));
 					tex.colorSpace = THREE.SRGBColorSpace;
 					tex.anisotropy = maxAniso;
@@ -1055,7 +408,7 @@
 
 				rebuildLabelsFn = (loc: Locale) => {
 					for (const entry of labelEntries) {
-						drawLabelCanvas(entry.canvas, entry.artwork, loc);
+						drawHallLabelCanvas(entry.canvas, entry.artwork, loc);
 						entry.texture.needsUpdate = true;
 					}
 					requestRender();
@@ -1068,146 +421,34 @@
 					});
 				}
 
-				const mountSlot = (
-					artwork: Artwork,
-					wall: 'outer' | 'inner',
-					angle: number
-				) => {
-					const knownDims = loadedImageDims.get(artwork.id);
-					const initSize = computeFrameSize(artwork, knownDims?.w, knownDims?.h);
-					let pw = initSize.pw;
-					let ph = initSize.ph;
-					const group = new THREE.Group();
-					const radius = wall === 'outer' ? R - 0.02 : RIN + 0.02;
-					const wallSign: 1 | -1 = wall === 'outer' ? 1 : -1;
-					const px = radius * Math.cos(angle);
-					const pz = radius * Math.sin(angle);
-					group.position.set(px, 0, pz);
+				const slotMaterials = {
+					glowMat,
+					shadowMat,
+					frameMat,
+					frameTopCatchMat,
+					innerMatteMat,
+					placeholderMat,
+					hitPadMat
+				};
 
-					if (wall === 'outer') {
-						group.lookAt(0, 0, 0);
-					} else {
-						group.lookAt(px * 2, 0, pz * 2);
-					}
-
-					// 1. Curved 3000K warm-white museum track-light wall wash
-					const glowGeo = createCurvedGlowGeo(pw, ph, radius, wallSign);
-					const glowMesh = new THREE.Mesh(glowGeo, glowMat);
-					glowMesh.position.set(0, PY + 0.3 * ph, 0.005);
-					group.add(glowMesh);
-
-					// 2. Soft gallery wall drop shadow
-					const shadowGeo = track(new THREE.PlaneGeometry(pw * 1.24, ph * 1.18));
-					const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
-					shadowMesh.position.set(0.03, PY - 0.06, 0.01);
-					group.add(shadowMesh);
-
-					// 3. Sleek Matte Black museum frame + top bevel catch-light + shadow-gap recess
-					const frameW = pw + 0.088;
-					const frameH = ph + 0.088;
-					const frameGeo = track(new THREE.BoxGeometry(frameW, frameH, 0.064));
-					const frameMesh = new THREE.Mesh(frameGeo, frameMat);
-					frameMesh.position.set(0, PY, 0.044);
-					group.add(frameMesh);
-
-					const topBevelGeo = track(new THREE.BoxGeometry(frameW, 0.01, 0.066));
-					const topBevelMesh = new THREE.Mesh(topBevelGeo, frameTopCatchMat);
-					topBevelMesh.position.set(0, PY + frameH / 2 - 0.005, 0.045);
-					group.add(topBevelMesh);
-
-					const matteGeo = track(new THREE.BoxGeometry(pw + 0.026, ph + 0.026, 0.07));
-					const matteMesh = new THREE.Mesh(matteGeo, innerMatteMat);
-					matteMesh.position.set(0, PY, 0.045);
-					group.add(matteMesh);
-
-					// 4. Artwork plane
-					const printGeo = track(new THREE.PlaneGeometry(pw, ph));
-					const printMat = artMaterials.get(artwork.id) ?? placeholderMat;
-					const printMesh = new THREE.Mesh(printGeo, printMat);
-					printMesh.position.set(0, PY, 0.082);
-					group.add(printMesh);
-
-					// 5. Wall label aligned with painting's left edge
-					const labelW = 0.96;
-					const labelH = (labelW * 268) / 640;
-					const labelGeo = track(new THREE.PlaneGeometry(labelW, labelH));
-					const labelMat = labelMaterialMap.get(artwork.id);
-					let labelMesh: ThreeTypes.Mesh | null = null;
-					if (labelMat) {
-						labelMesh = new THREE.Mesh(labelGeo, labelMat);
-						labelMesh.position.set(-pw / 2 + labelW / 2, PY - ph / 2 - 0.34, 0.022);
-						group.add(labelMesh);
-					}
-
-					// 6. Forgiving invisible tap hitbox extending around frame for easier mobile tapping
-					const hitPadGeo = track(
-						new THREE.PlaneGeometry(Math.max(initSize.hitW, pw + 0.34), Math.max(initSize.hitH, ph + 0.34))
-					);
-					const hitPadMesh = new THREE.Mesh(hitPadGeo, hitPadMat);
-					hitPadMesh.position.set(0, PY, 0.084);
-					group.add(hitPadMesh);
-
-					scene.add(group);
-
-					const slot: SlotMeta = {
+				const mountSlot = (artwork: Artwork, wall: 'outer' | 'inner', angle: number) =>
+					mountHallSlot({
+						THREE,
+						scene,
 						artwork,
 						wall,
 						angle,
-						pw,
-						ph,
-						mesh: printMesh,
-						resizeToDimensions(imgW: number, imgH: number) {
-							const next = computeFrameSize(artwork, imgW, imgH);
-							pw = next.pw;
-							ph = next.ph;
-							slot.pw = pw;
-							slot.ph = ph;
-
-							const nextFrameW = pw + 0.088;
-							const nextFrameH = ph + 0.088;
-
-							glowMesh.geometry.dispose();
-							glowMesh.geometry = createCurvedGlowGeo(pw, ph, radius, wallSign);
-							glowMesh.position.set(0, PY + 0.3 * ph, 0.005);
-
-							shadowMesh.geometry.dispose();
-							shadowMesh.geometry = track(new THREE.PlaneGeometry(pw * 1.24, ph * 1.18));
-
-							frameMesh.geometry.dispose();
-							frameMesh.geometry = track(new THREE.BoxGeometry(nextFrameW, nextFrameH, 0.064));
-
-							topBevelMesh.geometry.dispose();
-							topBevelMesh.geometry = track(new THREE.BoxGeometry(nextFrameW, 0.01, 0.066));
-							topBevelMesh.position.set(0, PY + nextFrameH / 2 - 0.005, 0.045);
-
-							matteMesh.geometry.dispose();
-							matteMesh.geometry = track(new THREE.BoxGeometry(pw + 0.026, ph + 0.026, 0.07));
-
-							printMesh.geometry.dispose();
-							printMesh.geometry = track(new THREE.PlaneGeometry(pw, ph));
-
-							hitPadMesh.geometry.dispose();
-							hitPadMesh.geometry = track(
-								new THREE.PlaneGeometry(
-									Math.max(next.hitW, pw + 0.34),
-									Math.max(next.hitH, ph + 0.34)
-								)
-							);
-
-							if (labelMesh) {
-								labelMesh.position.set(-pw / 2 + labelW / 2, PY - ph / 2 - 0.34, 0.022);
-							}
-						}
-					};
-					printMesh.userData.slot = slot;
-					hitPadMesh.userData.slot = slot;
-					slots.push(slot);
-					raycastTargets.push(printMesh, hitPadMesh);
-					if (labelMesh) {
-						labelMesh.userData.slot = slot;
-						raycastTargets.push(labelMesh);
-					}
-				};
+						R,
+						RIN,
+						PY,
+						materials: slotMaterials,
+						artMaterials,
+						labelMaterialMap,
+						loadedImageDims,
+						slots,
+						raycastTargets,
+						track
+					});
 
 				// Populate Outer wall (36+ slots) and Inner wall (24+ slots)
 				for (let s = 0; s < OUTER_SLOTS; s++) {
@@ -1223,63 +464,28 @@
 				// Camera pose system
 				const isPortraitSmall = () => smallMq.matches && window.innerHeight > window.innerWidth;
 				const getWalkOffset = () => (isPortraitSmall() ? 0.14 + 0.52 * STEP : 0.14);
+				const cameraGeom = { R, RIN, PY };
 
-				const getWalkPose = (th: number): CameraPose => {
-					if (isPortraitSmall()) {
-						return { th, r: R - 2.3, yaw: -0.14, y: 1.94, pitch: -0.04 };
-					}
-					return { th, r: R - 2.4, yaw: -0.3, y: 1.92, pitch: -0.12 };
-				};
+				const getWalkPose = (th: number): HallCameraPose =>
+					getHallWalkPose(th, R, isPortraitSmall());
 
-				const getFocusPose = (slot: SlotMeta, currentTh: number): CameraPose => {
-					// Pick the equivalent angle closest to currentTh so camera glides the short way
-					const twoPi = Math.PI * 2;
-					let targetTh = slot.angle;
-					while (targetTh - currentTh > Math.PI) targetTh -= twoPi;
-					while (targetTh - currentTh < -Math.PI) targetTh += twoPi;
-
-					const portrait = isPortraitSmall();
-					const w = container.clientWidth || window.innerWidth;
-					const h = Math.max(1, container.clientHeight || window.innerHeight);
-					const aspect = w / h;
-
-					let dist: number;
-					if (portrait) {
-						const vRad = (camera.fov * Math.PI) / 180;
-						const halfTanV = Math.tan(vRad / 2);
-						const halfTanH = halfTanV * aspect;
-						const distForW = slot.pw / 2 / (halfTanH * 0.82);
-						const distForH = slot.ph / 2 / (halfTanV * 0.5);
-						dist = Math.min(5.2, Math.max(2.75, distForW, distForH));
-					} else {
-						const widthPad = Math.max(0, (slot.pw - 1.55) * 0.85);
-						dist = Math.min(5.2, 3.95 + widthPad);
-					}
-
-					if (slot.wall === 'outer') {
-						return {
-							th: targetTh,
-							r: R - dist,
-							yaw: Math.PI / 2,
-							y: portrait ? PY - 0.26 : PY - 0.34,
-							pitch: 0
-						};
-					}
-					return {
-						th: targetTh,
-						r: RIN + dist,
-						yaw: -Math.PI / 2,
-						y: portrait ? PY - 0.26 : PY - 0.34,
-						pitch: 0
-					};
-				};
+				const getFocusPose = (slot: HallSlotMeta, currentTh: number): HallCameraPose =>
+					getHallFocusPose(
+						slot,
+						currentTh,
+						cameraGeom,
+						isPortraitSmall(),
+						camera.fov,
+						container.clientWidth || window.innerWidth,
+						container.clientHeight || window.innerHeight
+					);
 
 				// Starting angle & return-from-detail state
 				const returningTransition =
 					artworkTransition.active?.direction === 'to-hall' ? artworkTransition.active : null;
 				const returnArtId = returningTransition?.artworkId ?? galleryView.lastArtworkId;
 
-				let matchingReturnSlot: SlotMeta | null = null;
+				let matchingReturnSlot: HallSlotMeta | null = null;
 				if (returnArtId) {
 					matchingReturnSlot =
 						slots.find((s) => s.wall === 'outer' && s.artwork.id === returnArtId) ?? null;
@@ -1287,7 +493,7 @@
 
 				const startSlotAngle = matchingReturnSlot ? matchingReturnSlot.angle : 0;
 				let targetTh = startSlotAngle + getWalkOffset();
-				let pose: CameraPose =
+				let pose: HallCameraPose =
 					returningTransition && matchingReturnSlot
 						? getFocusPose(matchingReturnSlot, matchingReturnSlot.angle)
 						: getWalkPose(targetTh);
@@ -1296,11 +502,11 @@
 				let introActive = false;
 				let introStart = 0;
 				const introDuration = 1.3;
-				let introFrom: CameraPose = { ...pose, th: pose.th + 0.16, r: pose.r - 0.35 };
-				let introTo: CameraPose = { ...pose };
+				let introFrom: HallCameraPose = { ...pose, th: pose.th + 0.16, r: pose.r - 0.35 };
+				let introTo: HallCameraPose = { ...pose };
 
 				// Focus glide state
-				let focusedSlot: SlotMeta | null =
+				let focusedSlot: HallSlotMeta | null =
 					returningTransition && matchingReturnSlot ? matchingReturnSlot : null;
 				if (focusedSlot) {
 					focusedArtwork = focusedSlot.artwork;
@@ -1308,65 +514,15 @@
 				let glideActive = false;
 				let glideStart = 0;
 				const glideDuration = 0.95;
-				let glideFrom: CameraPose = { ...pose };
-				let glideTo: CameraPose = { ...pose };
+				let glideFrom: HallCameraPose = { ...pose };
+				let glideTo: HallCameraPose = { ...pose };
 
-				const applyPoseToCamera = (p: CameraPose) => {
-					const cx = p.r * Math.cos(p.th);
-					const cz = p.r * Math.sin(p.th);
-					camera.position.set(cx, p.y, cz);
+				const applyPoseToCamera = (p: HallCameraPose) => applyHallPoseToCamera(camera, p);
 
-					const tx = Math.sin(p.th);
-					const tz = -Math.cos(p.th);
-					const nx = Math.cos(p.th);
-					const nz = Math.sin(p.th);
+				const projectSlotRect = (slot: HallSlotMeta): FlyerRect | null =>
+					projectPaintingToRect(THREE, slot.mesh, slot.pw, slot.ph, camera, renderer.domElement);
 
-					const dx = Math.cos(p.yaw) * tx + Math.sin(p.yaw) * nx;
-					const dz = Math.cos(p.yaw) * tz + Math.sin(p.yaw) * nz;
-					camera.lookAt(cx + dx, p.y + p.pitch, cz + dz);
-				};
-
-				const projectSlotRect = (slot: SlotMeta): FlyerRect | null => {
-					const rect = renderer.domElement.getBoundingClientRect();
-					if (rect.width <= 0 || rect.height <= 0) return null;
-
-					slot.mesh.updateWorldMatrix(true, false);
-					camera.updateMatrixWorld(true);
-
-					const hw = slot.pw / 2;
-					const hh = slot.ph / 2;
-					const corners = [
-						new THREE.Vector3(-hw, -hh, 0),
-						new THREE.Vector3(hw, -hh, 0),
-						new THREE.Vector3(-hw, hh, 0),
-						new THREE.Vector3(hw, hh, 0)
-					];
-
-					let minX = Infinity;
-					let maxX = -Infinity;
-					let minY = Infinity;
-					let maxY = -Infinity;
-
-					for (const corner of corners) {
-						corner.applyMatrix4(slot.mesh.matrixWorld).project(camera);
-						const sx = rect.left + ((corner.x + 1) / 2) * rect.width;
-						const sy = rect.top + ((1 - corner.y) / 2) * rect.height;
-						if (sx < minX) minX = sx;
-						if (sx > maxX) maxX = sx;
-						if (sy < minY) minY = sy;
-						if (sy > maxY) maxY = sy;
-					}
-
-					const width = maxX - minX;
-					const height = maxY - minY;
-					if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 4 || height <= 4) {
-						return null;
-					}
-
-					return { left: minX, top: minY, width, height };
-				};
-
-				const openSlot = (slot: SlotMeta) => {
+				const openSlot = (slot: HallSlotMeta) => {
 					cursorPillVisible = false;
 					const projected = projectSlotRect(slot);
 					openArtworkDetail(slot.artwork, projected);
@@ -1418,7 +574,7 @@
 				}, 6000);
 				partialFailsafeTimer = failsafeTimer;
 
-				const startGlideTo = (nextPose: CameraPose) => {
+				const startGlideTo = (nextPose: HallCameraPose) => {
 					introActive = false;
 					if (reducedMq.matches) {
 						pose = { ...nextPose };
@@ -1435,7 +591,7 @@
 					requestRender();
 				};
 
-				const focusSlot = (slot: SlotMeta) => {
+				const focusSlot = (slot: HallSlotMeta) => {
 					focusedSlot = slot;
 					focusedArtwork = slot.artwork;
 					cursorPillVisible = false;
@@ -1497,7 +653,7 @@
 				const raycaster = new THREE.Raycaster();
 				const pointerNdc = new THREE.Vector2();
 
-				const hitTestSlot = (clientX: number, clientY: number): SlotMeta | null => {
+				const hitTestSlot = (clientX: number, clientY: number): HallSlotMeta | null => {
 					const rect = renderer.domElement.getBoundingClientRect();
 					if (rect.width <= 0 || rect.height <= 0) return null;
 					pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
@@ -1506,7 +662,7 @@
 					const hits = raycaster.intersectObjects(raycastTargets, false);
 					if (hits.length === 0) return null;
 					if (hits[0].object.userData.blocking) return null;
-					return (hits[0].object.userData.slot as SlotMeta) ?? null;
+					return (hits[0].object.userData.slot as HallSlotMeta) ?? null;
 				};
 
 				// Input handling (wheel + pointer drag + tap/click)

@@ -16,6 +16,7 @@
 	import { artworkTransition, type FlyerRect } from '$lib/stores/artworkTransition.svelte';
 	import { isUntitledArtwork } from '$lib/utils/artwork';
 	import { hasStoredImageDimensions } from '$lib/studio3d/sizing';
+	import { projectPaintingToRect } from '$lib/studio3d/projection';
 	import { createFullResTextureManager, loadArtworkTexture } from '$lib/studio3d/textureLoader';
 	import { buildStudioRoom } from '$lib/studio3d/room';
 	import { buildStudioProps } from '$lib/studio3d/props';
@@ -431,42 +432,8 @@
 				syncCamera();
 
 				// Project a 3D painting's corners to a 2D viewport rect for seamless flyer transitions
-				const projectSlotRect = (slot: StudioArtworkSlot): FlyerRect | null => {
-					const canvasRect = renderer.domElement.getBoundingClientRect();
-					if (canvasRect.width < 10 || canvasRect.height < 10) return null;
-
-					camera.updateMatrixWorld(true);
-					slot.mesh.updateMatrixWorld(true);
-					const hw = slot.pw / 2;
-					const hh = slot.ph / 2;
-					const corners = [
-						new THREE.Vector3(-hw, -hh, 0),
-						new THREE.Vector3(hw, -hh, 0),
-						new THREE.Vector3(hw, hh, 0),
-						new THREE.Vector3(-hw, hh, 0)
-					];
-
-					let minX = Infinity;
-					let maxX = -Infinity;
-					let minY = Infinity;
-					let maxY = -Infinity;
-
-					for (const c of corners) {
-						c.applyMatrix4(slot.mesh.matrixWorld);
-						c.project(camera);
-						const sx = canvasRect.left + ((c.x + 1) / 2) * canvasRect.width;
-						const sy = canvasRect.top + ((1 - c.y) / 2) * canvasRect.height;
-						minX = Math.min(minX, sx);
-						maxX = Math.max(maxX, sx);
-						minY = Math.min(minY, sy);
-						maxY = Math.max(maxY, sy);
-					}
-
-					const w = maxX - minX;
-					const h = maxY - minY;
-					if (!Number.isFinite(w) || !Number.isFinite(h) || w < 12 || h < 12) return null;
-					return { left: minX, top: minY, width: w, height: h };
-				};
+				const projectSlotRect = (slot: StudioArtworkSlot): FlyerRect | null =>
+					projectPaintingToRect(THREE, slot.mesh, slot.pw, slot.ph, camera, renderer.domElement);
 
 				const fullResManager = createFullResTextureManager(THREE, maxAniso, () => requestRender());
 
