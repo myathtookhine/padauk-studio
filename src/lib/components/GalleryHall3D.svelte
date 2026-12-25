@@ -16,6 +16,7 @@
 	import { artworkTransition, type FlyerRect } from '$lib/stores/artworkTransition.svelte';
 	import { isUntitledArtwork } from '$lib/utils/artwork';
 	import { fitPaintingSize, hasStoredImageDimensions } from '$lib/studio3d/sizing';
+	import { isInteractiveTarget } from '$lib/studio3d/a11y';
 	import type { Artwork, Locale } from '$types/studio';
 	import type * as ThreeTypes from 'three';
 
@@ -38,6 +39,7 @@
 	let isDragging = $state(false);
 	let isHoveringPrint = $state(false);
 	let focusedArtwork = $state<Artwork | null>(null);
+	let keyboardFocusedTitle = $state('');
 	let cursorPillVisible = $state(false);
 	let cursorPillX = $state(0);
 	let cursorPillY = $state(0);
@@ -65,7 +67,12 @@
 	let stepHallFn: ((dir: 1 | -1) => void) | null = null;
 	let stepBackFn: (() => void) | null = null;
 	let openFocusedFn: (() => void) | null = null;
+	let focusByIdFn: ((id: string) => void) | null = null;
 	let rebuildLabelsFn: ((locale: Locale) => void) | null = null;
+
+	function getArtworkTitle(art: Artwork): string {
+		return isUntitledArtwork(art) ? i18n.t.gallery.untitled : i18n.pick(art.title_en, art.title_my);
+	}
 
 	// Re-draw 3D canvas wall labels whenever user switches EN / MM
 	$effect(() => {
@@ -565,6 +572,7 @@
 				renderer.outputColorSpace = THREE.SRGBColorSpace;
 				renderer.toneMapping = THREE.NoToneMapping;
 				renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
+				renderer.domElement.setAttribute('aria-hidden', 'true');
 				container.appendChild(renderer.domElement);
 
 				const scene = new THREE.Scene();
@@ -1469,6 +1477,10 @@
 						openSlot(focusedSlot);
 					}
 				};
+				focusByIdFn = (id: string) => {
+					const matched = slots.find((s) => s.artwork.id === id);
+					if (matched) focusSlot(matched);
+				};
 
 				// Raycaster
 				const raycaster = new THREE.Raycaster();
@@ -1593,13 +1605,14 @@
 				};
 
 				const handleKeydown = (e: KeyboardEvent) => {
-					const target = e.target as HTMLElement | null;
-					if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
-
 					if (e.key === 'Escape' && focusedSlot) {
 						e.preventDefault();
 						stepBack();
-					} else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+						return;
+					}
+					if (isInteractiveTarget(e.target)) return;
+
+					if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
 						e.preventDefault();
 						stepHall(1);
 					} else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
@@ -1773,6 +1786,7 @@
 					stepHallFn = null;
 					stepBackFn = null;
 					openFocusedFn = null;
+					focusByIdFn = null;
 					rebuildLabelsFn = null;
 					partialRenderer = null;
 					partialRafId = 0;
@@ -1817,7 +1831,45 @@
 		!isDragging && isHoveringPrint && 'hall-stage--pointer'
 	]}
 >
-	<div class="hall-canvas" bind:this={mountEl}></div>
+	<div class="hall-canvas" bind:this={mountEl} aria-hidden="true"></div>
+
+	<!-- Keyboard & screen-reader accessible artwork directory -->
+	<nav class="sr-only-artworks" aria-label={i18n.t.gallery.artworksNavLabel}>
+		<ul>
+			{#each artworks as art (art.id)}
+				<li>
+					<a
+						href="/artworks/{art.slug}"
+						onfocus={() => {
+							keyboardFocusedTitle = getArtworkTitle(art);
+							focusByIdFn?.(art.id);
+						}}
+						onblur={() => {
+							keyboardFocusedTitle = '';
+						}}
+						onclick={(e) => {
+							if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+							e.preventDefault();
+							if (focusedArtwork?.id === art.id && openFocusedFn) {
+								openFocusedFn();
+							} else {
+								openArtworkDetail(art);
+							}
+						}}
+					>
+						{getArtworkTitle(art)}
+					</a>
+				</li>
+			{/each}
+		</ul>
+	</nav>
+
+	{#if keyboardFocusedTitle}
+		<div class="kbd-focus-pill" aria-live="polite">
+			<strong>{keyboardFocusedTitle}</strong>
+			<span>{i18n.t.gallery.pressEnterToOpen}</span>
+		</div>
+	{/if}
 	<div class={['hall-veil', veilHidden && 'hall-veil--hidden']} aria-hidden={veilHidden}>
 		{#if showLoader && !veilHidden}
 			<div class="hall-loader">
@@ -2004,6 +2056,41 @@
 		inset: 0;
 		width: 100%;
 		height: 100%;
+	}
+
+	.sr-only-artworks {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip: rect(0, 0, 0, 0);
+		white-space: nowrap;
+		border: 0;
+	}
+
+	.kbd-focus-pill {
+		position: fixed;
+		left: 50%;
+		top: calc(var(--nav-height) + 1rem);
+		transform: translateX(-50%);
+		z-index: 28;
+		pointer-events: none;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.55rem;
+		padding: 0.4rem 0.9rem;
+		border-radius: var(--radius-pill);
+		background-color: rgba(24, 24, 24, 0.9);
+		border: 1.5px solid var(--color-primary);
+		box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+		font-size: var(--text-xs);
+		color: #f8f5ef;
+	}
+
+	.kbd-focus-pill span {
+		color: rgba(246, 241, 231, 0.72);
 	}
 
 	.hall-canvas :global(canvas) {

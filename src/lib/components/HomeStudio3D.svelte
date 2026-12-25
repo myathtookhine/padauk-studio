@@ -22,8 +22,10 @@
 		buildStudioArtworks,
 		computeFocusPose,
 		MAX_STUDIO_ARTWORKS,
+		selectStudioArtworks,
 		type StudioArtworkSlot
 	} from '$lib/studio3d/placements';
+	import { isInteractiveTarget, trapDialogFocus } from '$lib/studio3d/a11y';
 	import {
 		createInitialNavState,
 		EYE_HEIGHT,
@@ -66,8 +68,36 @@
 	let doodleColor = $state('#fab304');
 	let isDoodling = false;
 	let helpOpen = $state(false);
+	let helpDialogEl = $state<HTMLDivElement | null>(null);
+	let blankDialogEl = $state<HTMLDivElement | null>(null);
+	let keyboardFocusedTitle = $state('');
 	let typedWelcome = $state('');
 	let welcomeDone = $state(false);
+
+	const displayedArtworks = $derived(
+		selectStudioArtworks(
+			artworks,
+			artworkTransition.active?.direction === 'to-hall'
+				? artworkTransition.active.artworkId
+				: galleryView.lastArtworkId
+		)
+	);
+
+	function getArtworkTitle(art: Artwork): string {
+		return isUntitledArtwork(art) ? i18n.t.gallery.untitled : i18n.pick(art.title_en, art.title_my);
+	}
+
+	$effect(() => {
+		if (!browser || !helpOpen || !helpDialogEl) return;
+		return trapDialogFocus(helpDialogEl, dismissHelp);
+	});
+
+	$effect(() => {
+		if (!browser || !blankCanvasOpen || !blankDialogEl) return;
+		return trapDialogFocus(blankDialogEl, () => {
+			blankCanvasOpen = false;
+		});
+	});
 
 	$effect(() => {
 		if (!helpOpen) {
@@ -176,6 +206,7 @@
 	);
 	let stepBackFn: (() => void) | null = null;
 	let openFocusedFn: (() => void) | null = null;
+	let focusByIdFn: ((id: string) => void) | null = null;
 
 	// Play cozy studio lofi while in Home Studio mode and fade out when leaving
 	$effect(() => {
@@ -299,6 +330,7 @@
 				renderer.toneMapping = THREE.ACESFilmicToneMapping;
 				renderer.toneMappingExposure = 0.84;
 				renderer.outputColorSpace = THREE.SRGBColorSpace;
+				renderer.domElement.setAttribute('aria-hidden', 'true');
 				container.appendChild(renderer.domElement);
 
 				const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -477,6 +509,10 @@
 					if (!focusedSlot) return;
 					const rect = projectSlotRect(focusedSlot);
 					openArtworkDetail(focusedSlot.artwork, rect);
+				};
+				focusByIdFn = (id: string) => {
+					const matched = slots.find((s) => s.artwork.id === id);
+					if (matched) focusOnSlot(matched);
 				};
 
 				// Progressive artwork texture loading (only for artworks placed in Studio)
@@ -752,8 +788,7 @@
 						return;
 					}
 					if (helpOpen || blankCanvasOpen) return;
-					const tag = (e.target as HTMLElement | null)?.tagName;
-					if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+					if (isInteractiveTarget(e.target)) return;
 
 					const k = e.key.toLowerCase();
 					if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
@@ -859,6 +894,7 @@
 
 					stepBackFn = null;
 					openFocusedFn = null;
+					focusByIdFn = null;
 
 					scene.traverse((obj) => {
 						const mesh = obj as ThreeTypes.Mesh;
@@ -920,7 +956,45 @@
 		isHoveringPrint && 'studio-stage--pointer'
 	]}
 >
-	<div class="studio-canvas" bind:this={mountEl}></div>
+	<div class="studio-canvas" bind:this={mountEl} aria-hidden="true"></div>
+
+	<!-- Keyboard & screen-reader accessible artwork directory -->
+	<nav class="sr-only-artworks" aria-label={i18n.t.gallery.artworksNavLabel}>
+		<ul>
+			{#each displayedArtworks as art (art.id)}
+				<li>
+					<a
+						href="/artworks/{art.slug}"
+						onfocus={() => {
+							keyboardFocusedTitle = getArtworkTitle(art);
+							focusByIdFn?.(art.id);
+						}}
+						onblur={() => {
+							keyboardFocusedTitle = '';
+						}}
+						onclick={(e) => {
+							if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+							e.preventDefault();
+							if (focusedArtwork?.id === art.id && openFocusedFn) {
+								openFocusedFn();
+							} else {
+								openArtworkDetail(art);
+							}
+						}}
+					>
+						{getArtworkTitle(art)}
+					</a>
+				</li>
+			{/each}
+		</ul>
+	</nav>
+
+	{#if keyboardFocusedTitle}
+		<div class="kbd-focus-pill" aria-live="polite">
+			<strong>{keyboardFocusedTitle}</strong>
+			<span>{i18n.t.gallery.pressEnterToOpen}</span>
+		</div>
+	{/if}
 
 	<!-- Warm entrance veil while textures initialize -->
 	<div class={['studio-veil', veilHidden && 'studio-veil--hidden']} aria-hidden={veilHidden}>
@@ -944,7 +1018,7 @@
 			type="button"
 			data-lofi-toggle
 			class={['studio-lofi-btn', studioLofi.isPlaying && 'studio-lofi-btn--playing']}
-			aria-label={studioLofi.isPlaying ? 'Pause lofi' : 'Play lofi'}
+			aria-label={studioLofi.isPlaying ? i18n.t.gallery.lofiPause : i18n.t.gallery.lofiPlay}
 			aria-pressed={studioLofi.isPlaying}
 			onclick={() => studioLofi.toggle()}
 		>
@@ -955,10 +1029,10 @@
 					<span></span>
 					<span></span>
 				</span>
-				<span>Lofi playing...</span>
+				<span>{i18n.t.gallery.lofiPlaying}</span>
 			{:else}
 				<Play size={13} weight="fill" />
-				<span>Play lofi</span>
+				<span>{i18n.t.gallery.lofiPlay}</span>
 			{/if}
 		</button>
 
@@ -1063,10 +1137,10 @@
 	<!-- First-visit / On-demand Studio Navigation Instructions Overlay -->
 	{#if helpOpen}
 		<div class="help-backdrop" role="dialog" aria-modal="true" aria-label={i18n.t.gallery.studioHelpTitle}>
-			<div class="help-card">
+			<div class="help-card" bind:this={helpDialogEl} tabindex="-1">
 				<div class="help-card__head">
 					<BrandLogo variant="gold" showWordmark={false} size="md" />
-					<button type="button" class="help-close" aria-label="Close" onclick={dismissHelp}>
+					<button type="button" class="help-close" aria-label={i18n.t.gallery.closeDialog} onclick={dismissHelp}>
 						<X size={18} weight="bold" />
 					</button>
 				</div>
@@ -1111,10 +1185,10 @@
 	<!-- Interactive Unpainted Blank Canvas Modal -->
 	{#if blankCanvasOpen}
 		<div class="help-backdrop" role="dialog" aria-modal="true" aria-label={i18n.t.gallery.blankCanvasTitle}>
-			<div class="help-card blank-card">
+			<div class="help-card blank-card" bind:this={blankDialogEl} tabindex="-1">
 				<div class="help-card__head">
 					<h2>{i18n.t.gallery.blankCanvasTitle}</h2>
-					<button type="button" class="help-close" aria-label="Close" onclick={() => (blankCanvasOpen = false)}>
+					<button type="button" class="help-close" aria-label={i18n.t.gallery.closeDialog} onclick={() => (blankCanvasOpen = false)}>
 						<X size={18} weight="bold" />
 					</button>
 				</div>
@@ -1194,6 +1268,41 @@
 		inset: 0;
 		width: 100%;
 		height: 100%;
+	}
+
+	.sr-only-artworks {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip: rect(0, 0, 0, 0);
+		white-space: nowrap;
+		border: 0;
+	}
+
+	.kbd-focus-pill {
+		position: fixed;
+		left: 50%;
+		top: calc(var(--nav-height) + 3.7rem);
+		transform: translateX(-50%);
+		z-index: 28;
+		pointer-events: none;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.55rem;
+		padding: 0.4rem 0.9rem;
+		border-radius: var(--radius-pill);
+		background-color: rgba(24, 20, 16, 0.9);
+		border: 1.5px solid var(--color-primary);
+		box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+		font-size: var(--text-xs);
+		color: #f8f5ef;
+	}
+
+	.kbd-focus-pill span {
+		color: rgba(246, 241, 231, 0.72);
 	}
 
 	.studio-veil {
