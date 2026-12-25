@@ -16,6 +16,7 @@
 	import { artworkTransition, type FlyerRect } from '$lib/stores/artworkTransition.svelte';
 	import { isUntitledArtwork } from '$lib/utils/artwork';
 	import { fitPaintingSize, hasStoredImageDimensions } from '$lib/studio3d/sizing';
+	import { createFullResTextureManager, loadArtworkTexture } from '$lib/studio3d/textureLoader';
 	import { isInteractiveTarget } from '$lib/studio3d/a11y';
 	import type { Artwork, Locale } from '$types/studio';
 	import type * as ThreeTypes from 'three';
@@ -882,8 +883,8 @@
 				const loadedImageDims = new Map<string, { w: number; h: number }>();
 				let onArtworkResized: ((artworkId: string) => void) | null = null;
 
-				const textureLoader = new THREE.TextureLoader();
-				textureLoader.setCrossOrigin('anonymous');
+				const walkMaxDim = isSmallScreen ? 768 : 1024;
+				const fullResManager = createFullResTextureManager(THREE, maxAniso);
 
 				const artMaterials = new Map<string, ThreeTypes.MeshBasicMaterial>();
 				const labelEntries: Array<{
@@ -972,46 +973,41 @@
 					const mat = track(new THREE.MeshBasicMaterial({ color: '#262626' }));
 					artMaterials.set(art.id, mat);
 
-					textureLoader.load(
-						coverUrl,
-						(tex) => {
+					loadArtworkTexture(THREE, coverUrl, { maxDimension: walkMaxDim, anisotropy: maxAniso })
+						.then(({ texture: tex, naturalWidth, naturalHeight }) => {
 							if (disposed) {
 								tex.dispose();
 								return;
 							}
 							track(tex);
-							tex.colorSpace = THREE.SRGBColorSpace;
-							tex.anisotropy = maxAniso;
 							mat.map = tex;
 							mat.color.set('#ffffff');
 							mat.needsUpdate = true;
 
-							const texImg = tex.image as { width?: number; height?: number } | undefined;
-							if (texImg?.width && texImg?.height) {
-								loadedImageDims.set(art.id, { w: texImg.width, h: texImg.height });
-								const stored = art.images?.[0];
-								const missingStored = !hasStoredImageDimensions(stored?.width, stored?.height);
-								const trueRatio = texImg.width / texImg.height;
-								let resizedAny = false;
-								for (const s of slots) {
-									if (s.artwork.id !== art.id) continue;
-									const currentRatio = s.pw / Math.max(0.001, s.ph);
-									if (missingStored || Math.abs(currentRatio - trueRatio) / trueRatio > 0.01) {
-										s.resizeToDimensions(texImg.width, texImg.height);
-										resizedAny = true;
-									}
-								}
-								if (resizedAny) {
-									onArtworkResized?.(art.id);
+							loadedImageDims.set(art.id, { w: naturalWidth, h: naturalHeight });
+							const stored = art.images?.[0];
+							const missingStored = !hasStoredImageDimensions(stored?.width, stored?.height);
+							const trueRatio = naturalWidth / naturalHeight;
+							let resizedAny = false;
+							for (const s of slots) {
+								if (s.artwork.id !== art.id) continue;
+								const currentRatio = s.pw / Math.max(0.001, s.ph);
+								if (missingStored || Math.abs(currentRatio - trueRatio) / trueRatio > 0.01) {
+									s.resizeToDimensions(naturalWidth, naturalHeight);
+									resizedAny = true;
 								}
 							}
+							if (resizedAny) {
+								onArtworkResized?.(art.id);
+							}
+							if (focusedSlot && focusedSlot.artwork.id === art.id) {
+								fullResManager.upgrade(art.id, coverUrl, mat);
+							}
 							markTextureDone(art.id);
-						},
-						undefined,
-						() => {
+						})
+						.catch(() => {
 							markTextureDone(art.id);
-						}
-					);
+						});
 				}
 
 				// Build curved glow plane geometry helper
@@ -1438,6 +1434,12 @@
 					cursorPillVisible = false;
 					const targetPose = getFocusPose(slot, pose.th);
 					startGlideTo(targetPose);
+
+					const coverUrl = slot.artwork.images?.[0]?.url;
+					const mat = artMaterials.get(slot.artwork.id);
+					if (coverUrl && mat && mat !== placeholderMat) {
+						fullResManager.upgrade(slot.artwork.id, coverUrl, mat);
+					}
 				};
 
 				onArtworkResized = (artworkId: string) => {
@@ -1452,6 +1454,7 @@
 					focusedSlot = null;
 					focusedArtwork = null;
 					cursorPillVisible = false;
+					fullResManager.release();
 					targetTh = currentTh + getWalkOffset();
 					startGlideTo(getWalkPose(targetTh));
 				};
@@ -1784,6 +1787,7 @@
 					window.removeEventListener('resize', handleResize);
 					smallMq.removeEventListener('change', handleResize);
 
+					fullResManager.dispose();
 					for (const res of disposables) {
 						res.dispose();
 					}

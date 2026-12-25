@@ -16,6 +16,7 @@
 	import { artworkTransition, type FlyerRect } from '$lib/stores/artworkTransition.svelte';
 	import { isUntitledArtwork } from '$lib/utils/artwork';
 	import { hasStoredImageDimensions } from '$lib/studio3d/sizing';
+	import { createFullResTextureManager, loadArtworkTexture } from '$lib/studio3d/textureLoader';
 	import { buildStudioRoom } from '$lib/studio3d/room';
 	import { buildStudioProps } from '$lib/studio3d/props';
 	import {
@@ -462,6 +463,8 @@
 					return { left: minX, top: minY, width: w, height: h };
 				};
 
+				const fullResManager = createFullResTextureManager(THREE, maxAniso);
+
 				const focusOnSlot = (slot: StudioArtworkSlot) => {
 					if (!focusedSlot) {
 						preFocusNav = {
@@ -482,6 +485,12 @@
 					nav.targetZ = pose.z;
 					nav.targetYaw = pose.yaw;
 					nav.targetPitch = pose.pitch;
+
+					const coverUrl = slot.artwork.images?.[0]?.url;
+					const mat = materialsByArtworkId.get(slot.artwork.id);
+					if (coverUrl && mat) {
+						fullResManager.upgrade(slot.artwork.id, coverUrl, mat);
+					}
 				};
 
 				const exitFocus = () => {
@@ -490,6 +499,7 @@
 					focusedArtwork = null;
 					peekingBalcony = false;
 					cursorPillVisible = false;
+					fullResManager.release();
 					if (preFocusNav) {
 						nav.targetX = preFocusNav.x;
 						nav.targetY = EYE_HEIGHT;
@@ -514,6 +524,7 @@
 					}
 					focusedSlot = null;
 					focusedArtwork = null;
+					fullResManager.release();
 					peekingBalcony = true;
 					nav.targetX = 0;
 					nav.targetY = 1.62;
@@ -533,11 +544,15 @@
 					if (matched) focusOnSlot(matched);
 				};
 
-				// Progressive artwork texture loading (only for artworks placed in Studio)
-				const loader = new THREE.TextureLoader();
-				loader.setCrossOrigin('anonymous');
+				// Progressive downscaled artwork texture loading (returning artwork loaded FIRST)
+				const walkMaxDim = isSmallScreen ? 768 : 1024;
+				const orderedSlots = [...slots].sort((a, b) => {
+					if (restoreId && a.artwork.id === restoreId) return -1;
+					if (restoreId && b.artwork.id === restoreId) return 1;
+					return 0;
+				});
 				const uniqueUrls = new Map<string, string>();
-				for (const slot of slots) {
+				for (const slot of orderedSlots) {
 					const url = slot.artwork.images?.[0]?.url;
 					if (url) uniqueUrls.set(slot.artwork.id, url);
 				}
@@ -545,6 +560,7 @@
 				totalTextures = uniqueUrls.size;
 				loadedTextures = 0;
 				let revealed = false;
+				let returningTextureLoaded = !incomingReturn || !restoreId || !uniqueUrls.has(restoreId);
 
 				const revealScene = () => {
 					if (revealed || disposed) return;
@@ -588,23 +604,26 @@
 					revealScene();
 				} else {
 					const revealThreshold = Math.min(uniqueUrls.size, 4);
-					const onTexDone = () => {
+					const onTexDone = (artId: string) => {
 						loadedTextures += 1;
-						if (loadedTextures >= revealThreshold || loadedTextures >= uniqueUrls.size) {
+						if (restoreId && artId === restoreId) {
+							returningTextureLoaded = true;
+						}
+						if (
+							returningTextureLoaded &&
+							(loadedTextures >= revealThreshold || loadedTextures >= uniqueUrls.size)
+						) {
 							revealScene();
 						}
 					};
 
 					for (const [artId, url] of uniqueUrls.entries()) {
-						loader.load(
-							url,
-							(tex) => {
+						loadArtworkTexture(THREE, url, { maxDimension: walkMaxDim, anisotropy: maxAniso })
+							.then(({ texture: tex, naturalWidth, naturalHeight }) => {
 								if (disposed) {
 									tex.dispose();
 									return;
 								}
-								tex.colorSpace = THREE.SRGBColorSpace;
-								tex.anisotropy = maxAniso;
 								const mat = materialsByArtworkId.get(artId);
 								if (mat) {
 									mat.map = tex;
@@ -612,34 +631,33 @@
 									mat.color.setHex(0xded6ca);
 									mat.needsUpdate = true;
 								}
-								const texImg = tex.image as { width?: number; height?: number } | undefined;
-								if (texImg?.width && texImg?.height) {
-									const slot = slots.find((s) => s.artwork.id === artId);
-									if (slot) {
-										const stored = slot.artwork.images?.[0];
-										const missingStored = !hasStoredImageDimensions(stored?.width, stored?.height);
-										const trueRatio = texImg.width / texImg.height;
-										const currentRatio = slot.pw / Math.max(0.001, slot.ph);
-										if (missingStored || Math.abs(currentRatio - trueRatio) / trueRatio > 0.01) {
-											slot.resizeToDimensions(texImg.width, texImg.height);
-											if (focusedSlot && focusedSlot.artwork.id === artId) {
-												const pose = computeFocusPose(slot, camera.fov, camera.aspect);
-												nav.targetX = pose.x;
-												nav.targetY = pose.y;
-												nav.targetZ = pose.z;
-												nav.targetYaw = pose.yaw;
-												nav.targetPitch = pose.pitch;
-											}
+								const slot = slots.find((s) => s.artwork.id === artId);
+								if (slot) {
+									const stored = slot.artwork.images?.[0];
+									const missingStored = !hasStoredImageDimensions(stored?.width, stored?.height);
+									const trueRatio = naturalWidth / naturalHeight;
+									const currentRatio = slot.pw / Math.max(0.001, slot.ph);
+									if (missingStored || Math.abs(currentRatio - trueRatio) / trueRatio > 0.01) {
+										slot.resizeToDimensions(naturalWidth, naturalHeight);
+										if (focusedSlot && focusedSlot.artwork.id === artId) {
+											const pose = computeFocusPose(slot, camera.fov, camera.aspect);
+											nav.targetX = pose.x;
+											nav.targetY = pose.y;
+											nav.targetZ = pose.z;
+											nav.targetYaw = pose.yaw;
+											nav.targetPitch = pose.pitch;
 										}
 									}
 								}
-								onTexDone();
-							},
-							undefined,
-							() => {
-								onTexDone();
-							}
-						);
+								// If already focused on this artwork (e.g. returning from detail), upgrade to full-res
+								if (focusedSlot && focusedSlot.artwork.id === artId && mat) {
+									fullResManager.upgrade(artId, url, mat);
+								}
+								onTexDone(artId);
+							})
+							.catch(() => {
+								onTexDone(artId);
+							});
 					}
 				}
 
@@ -691,6 +709,7 @@
 							preFocusNav = null;
 							nav.targetY = EYE_HEIGHT;
 							cursorPillVisible = false;
+							fullResManager.release();
 						}
 
 						const sensitivity = e.pointerType === 'touch' ? 0.0046 : 0.0032;
@@ -966,6 +985,8 @@
 					document.removeEventListener('visibilitychange', handleVisibilityChange);
 					window.removeEventListener('resize', handleResize);
 					reducedMq.removeEventListener('change', handleReducedMotionChange);
+
+					fullResManager.dispose();
 
 					stepBackFn = null;
 					openFocusedFn = null;
