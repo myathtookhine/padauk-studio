@@ -7,6 +7,7 @@ import {
 	createSteamTexture,
 	createWoodFloorTexture
 } from './textures';
+import { mergeStaticMeshes } from './merge';
 
 type THREEModule = typeof ThreeTypes;
 
@@ -868,6 +869,17 @@ export function buildStudioRoom(THREE: THREEModule, maxAniso: number): BuiltRoom
 		}
 		posAttr.needsUpdate = true;
 	};
+
+	// Merge static room & Kalaw town meshes that share a material to minimize draw calls
+	mergeStaticMeshes(THREE, group, [
+		floorMesh,
+		balconyTarget,
+		vistaBackdrop,
+		snowPoints,
+		...animatedCurtains,
+		...steamWisps.map((s) => s.mesh),
+		...mistMeshes.map((m) => m.mesh)
+	]);
 
 	return { group, floorMesh, balconyTarget, updateEnvironment };
 }
